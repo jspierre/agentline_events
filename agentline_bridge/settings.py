@@ -30,7 +30,7 @@ _HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 @dataclass(frozen=True)
 class Setting:
     name: str                # Config attribute and database key
-    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url | urls
+    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url | urls | words | sms
     label: str
     help: str = ""
     section: str = "General"
@@ -77,6 +77,38 @@ SETTINGS: list[Setting] = [
             help="The sender name shown in your inbox, e.g. Dante Gateway. Leave empty to show only the address."),
     Setting("smtp_from", "email", "From address", section="Email (SMTP)",
             help="Must be an address the SMTP server is allowed to send as."),
+    Setting("approval_notify", "choice", "How to tell you a contact is waiting for approval", section="Approvals",
+            choices={"both": "Text and email", "text": "Text to the OWNER contact's phone",
+                     "email": "Email only (with a link to the contact)"},
+            help="With text on, reply APPROVED 1234, REJECT 1234 or DROP 1234 (the code is in the notice) from "
+                 "the OWNER number. If a text can't be sent (no OWNER contact, or it fails), you get the email."),
+    Setting("approval_email_to", "email", "Approval email to", section="Approvals",
+            help="Blank: the call email address."),
+    Setting("msg_optout_confirm", "sms", "Reply to an opt-out keyword", section="Approvals", advanced=True),
+    Setting("msg_restricted", "sms", "Reply to a Reject contact who texts or calls", section="Approvals",
+            advanced=True),
+    Setting("msg_approved", "sms", "Text when you approve someone who messaged in", section="Approvals",
+            advanced=True),
+    Setting("msg_rejected", "sms", "Text when you reject someone who messaged in", section="Approvals",
+            advanced=True),
+    Setting("msg_dropped", "sms", "One-time text when you drop someone who messaged in", section="Approvals",
+            advanced=True),
+    Setting("optout_keywords", "words", "Opt-out keywords", section="Approvals", advanced=True,
+            help="A text that is exactly one of these (any case) opts the sender out. Comma-separated.",
+            warn="Common words like END or CANCEL opt out an Active contact who sends just that word; this is "
+                 "the carrier standard."),
+    Setting("optin_keywords", "words", "Opt-in (re-subscribe) keywords", section="Approvals", advanced=True,
+            help="From someone not Active, puts them in Pending and asks you. From an Active contact it is an "
+                 "ordinary message for Dante."),
+    Setting("restricted_reply_cooldown_h", "int", "Restricted reply at most once per number every",
+            section="Approvals", advanced=True, min=1, max=720, unit="hours",
+            help="Limits the cost of a Reject number texting or calling repeatedly."),
+    Setting("admin_notice_texts_per_hour", "int", "Most approval texts to you per hour", section="Approvals",
+            advanced=True, min=1, max=100, help="Beyond this, approval notices go by email only."),
+    Setting("sms_sends_per_hour", "int", "Most texts Dante may send per hour", section="Approvals",
+            advanced=True, min=1, max=1000),
+    Setting("sms_max_attempts", "int", "Attempts for a system text before giving up", section="Approvals",
+            advanced=True, min=1, max=20),
     Setting("dante_contacts_access", "choice", "Dante's access to contacts", section="Contacts",
             choices=CONTACTS_ACCESS_CHOICES,
             help="Dante never writes your User notes or Instructions, and never changes the owner contact except "
@@ -170,7 +202,7 @@ SETTINGS: list[Setting] = [
             min=1024, max=16 * 1024 * 1024, unit="bytes"),
 ]
 BY_NAME = {s.name: s for s in SETTINGS}
-SECTION_ORDER = ["Calls", "Email (SMTP)", "Contacts", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
+SECTION_ORDER = ["Calls", "Email (SMTP)", "Contacts", "Approvals", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
 
 
 class SettingError(ValueError):
@@ -204,6 +236,25 @@ def parse(s: Setting, raw: str):
             if not _HOST_RE.match(h):
                 raise SettingError(f"{h!r} is not a host name")
         return hosts
+    if s.kind == "words":
+        words = []
+        for w in v.replace("\n", ",").split(","):
+            w = " ".join(w.split()).upper()
+            if w and w not in words:
+                if not re.fullmatch(r"[A-Z0-9][A-Z0-9 '-]{0,29}", w):
+                    raise SettingError(f"{w!r}: use letters, digits and spaces only")
+                words.append(w)
+        if not words:
+            raise SettingError("give at least one word")
+        return words
+    if s.kind == "sms":
+        if not v:
+            raise SettingError("can't be empty")
+        if len(v) > 320:
+            raise SettingError("keep it to 320 characters (two text segments)")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in v):
+            raise SettingError("contains control characters")
+        return v
     if s.kind == "urls":
         urls = [u.strip() for u in v.replace("\n", ",").split(",") if u.strip()]
         for u in urls:
@@ -233,6 +284,8 @@ def to_text(s: Setting, value) -> str:
         return "true" if value else "false"
     if s.kind in ("hosts", "urls"):
         return ",".join(value or [])
+    if s.kind == "words":
+        return ", ".join(value or [])
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return "" if value is None else str(value)

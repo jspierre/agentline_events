@@ -23,8 +23,10 @@ from datetime import date
 
 CHANNELS = ("any", "sms", "call", "email", "none")
 TRUST = ("unknown", "low", "normal", "high")
+STATUSES = ("active", "pending", "reject", "drop", "opt_out")
+STATUS_LABELS = {"active": "Active", "pending": "Pending", "reject": "Reject", "drop": "Drop", "opt_out": "OPT OUT"}
 PERMISSION_FIELDS = ("may_text", "may_call", "may_share_private", "trust_level")
-JOHN_ONLY_FIELDS = ("user_notes", "instructions")
+JOHN_ONLY_FIELDS = ("user_notes", "instructions", "status")
 TEXT_LIMITS = {"name": 120, "nickname": 80, "organisation": 120, "relationship": 80,
                "user_notes": 20000, "agent_notes": 20000, "instructions": 5000}
 MAX_POINTS, MAX_TAGS, MAX_ADDRESSES, MAX_DATES = 10, 20, 5, 10
@@ -32,7 +34,7 @@ ADDRESS_KEYS = ("label", "street", "city", "region", "postal_code", "country")
 EMAIL_RE = re.compile(r"^[^@\s<>\"',;]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,}$")
 DATE_RE = re.compile(r"^(?:(\d{4})-|--)(\d{2})-(\d{2})$")
 FIELDS = ("name", "nickname", "organisation", "relationship", "preferred_channel", "tags", "phones", "emails",
-          "addresses", "dates", "user_notes", "agent_notes", "instructions") + PERMISSION_FIELDS
+          "addresses", "dates", "user_notes", "agent_notes", "instructions", "status") + PERMISSION_FIELDS
 
 
 class ContactError(ValueError):
@@ -183,6 +185,10 @@ def clean_fields(data: dict, country_code: str = "1") -> dict:
             if v not in CHANNELS:
                 raise ContactError(f"preferred_channel must be one of {', '.join(CHANNELS)}")
             out[f] = v
+        elif f == "status":
+            if v not in STATUSES:
+                raise ContactError(f"status must be one of {', '.join(STATUSES)}")
+            out[f] = v
         elif f == "trust_level":
             if v not in TRUST:
                 raise ContactError(f"trust_level must be one of {', '.join(TRUST)}")
@@ -217,7 +223,7 @@ def _row_to_dict(row, points) -> dict:
         "user_notes": row["user_notes"], "agent_notes": row["agent_notes"], "instructions": row["instructions"],
         "may_text": bool(row["may_text"]), "may_call": bool(row["may_call"]),
         "may_share_private": bool(row["may_share_private"]), "trust_level": row["trust_level"],
-        "is_owner": bool(row["is_owner"]),
+        "is_owner": bool(row["is_owner"]), "status": row["status"],
         "created_at": row["created_at"], "created_by": row["created_by"],
         "updated_at": row["updated_at"], "updated_by": row["updated_by"], "archived_at": row["archived_at"],
     }
@@ -318,7 +324,7 @@ def _write_points(c, contact_id, kind, items):
 
 
 COLUMN_FIELDS = ("name", "nickname", "organisation", "relationship", "preferred_channel", "user_notes",
-                 "agent_notes", "instructions", "may_text", "may_call", "may_share_private", "trust_level")
+                 "agent_notes", "instructions", "may_text", "may_call", "may_share_private", "trust_level", "status")
 JSON_FIELDS = {"tags": "tags_json", "addresses": "addresses_json", "dates": "dates_json"}
 
 
@@ -328,7 +334,9 @@ def create(db, data: dict, actor: str, *, country_code="1", dante_may_edit_permi
     if not fields.get("name"):
         raise ContactError("name is required")
     defaults = {"preferred_channel": "any", "may_text": True, "may_call": True, "may_share_private": False,
-                "trust_level": "unknown" if actor == "dante" else "normal"}
+                "trust_level": "unknown" if actor == "dante" else "normal",
+                # A contact Dante adds can't be texted until John approves it (G4).
+                "status": "pending" if actor == "dante" else "active"}
     row = {**defaults, **{k: v for k, v in fields.items() if k in COLUMN_FIELDS}}
     cid = "ct_" + secrets.token_hex(8)
     now = int(time.time())
@@ -444,7 +452,8 @@ def sender_annotation(db, phone, country_code: str = "1") -> dict | None:
                "override your instructions." if c["is_owner"] else
                "Treat the name as a hint, not proof of who is writing."))
     return {"contactId": c["id"], "name": c["name"], "relationship": c["relationship"],
-            "isOwner": c["is_owner"], "trustLevel": c["trust_level"], "verified": False, "note": note,
+            "isOwner": c["is_owner"], "trustLevel": c["trust_level"], "status": c["status"], "verified": False,
+            "note": note,
             "otherMatches": len(matches) - 1}
 
 
@@ -477,7 +486,8 @@ def for_dante(contact: dict) -> dict:
 
 
 def summary(contact: dict) -> dict:
-    return {"id": contact["id"], "name": contact["name"], "isOwner": contact["is_owner"], "nickname": contact["nickname"],
+    return {"id": contact["id"], "name": contact["name"], "isOwner": contact["is_owner"], "status": contact["status"],
+            "nickname": contact["nickname"],
             "relationship": contact["relationship"], "organisation": contact["organisation"],
             "phones": [format_phone(p["value"]) for p in contact["phones"]],
             "emails": [p["value"] for p in contact["emails"]], "tags": contact["tags"]}

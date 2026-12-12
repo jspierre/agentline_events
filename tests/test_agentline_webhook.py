@@ -36,6 +36,9 @@ class Receiver(unittest.TestCase):
                                              "delivery": {"mode": "webhook", "url": self.rx.url,
                                                           "secret": self.rx.secret}})
         self.url = self.bridge.base + "/webhooks/agentline"
+        # Since G4 only Active contacts' texts go straight to Dante (unknown senders wait for approval).
+        from agentline_bridge import contacts
+        contacts.create(self.bridge.app.db, {"name": "Test sender", "phones": ["+15045550123"]}, "admin:test")
 
     def tearDown(self):
         self.bridge.close()

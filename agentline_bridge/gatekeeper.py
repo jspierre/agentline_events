@@ -1,0 +1,482 @@
+"""Contact status, opt-out keywords, approvals, held messages and outgoing texts (G4).
+
+John's rules (2026-12-12; the table is in docs/FUTURE-GATEWAY-PLAN.md, "G4 design"):
+- Status per contact: active | pending | reject | drop | opt_out. Only John changes it (panel or a text
+  command from the OWNER number carrying the request's code); Dante never can.
+- Opt-out keywords switch the sender to opt_out (contact created if missing) and send a final text.
+  Opt-in keywords put a non-active sender in Pending and ask John. Unknown senders are treated like JOIN.
+- Pending: texts in are held until approved; Dante's texts out are held too.
+- Reject: Dante's texts refused; their texts and calls get the "restricted" reply (with a cooldown).
+- Drop: Dante's texts refused; their texts logged only; their calls hung up (best effort).
+- OPT OUT: Dante's texts refused; their texts ignored; calls unaffected (John's choice).
+Incoming message text is untrusted: it is matched against keyword lists and never interpreted otherwise.
+Contact data never goes to the logs (ids and masked numbers only).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import secrets
+import time
+import urllib.error
+import urllib.request
+
+from . import contacts as C
+from .config import Config
+from .db import Database
+from .logutil import mask_phone
+
+log = logging.getLogger("bridge")
+API = "https://api.agentline.cloud"
+NO_RETRY = {400, 401, 403, 404, 409, 410, 422}
+COMMAND_RE = re.compile(r"^(APPROVED?|REJECT(?:ED)?|DROP(?:PED)?)\s+(\d{4})$")
+COMMAND_RESOLUTION = {"APPROVE": "approved", "APPROVED": "approved", "REJECT": "reject", "REJECTED": "reject",
+                      "DROP": "drop", "DROPPED": "drop"}
+POLICY_OUTCOMES = ("forwarded", "held", "join", "opted_out", "ignored_opt_out", "restricted", "dropped",
+                   "admin_command", "call_hangup")
+SYSTEM = "system"
+
+
+class SendRefused(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def keyword(body) -> str:
+    """The message as a keyword candidate: punctuation dropped, spaces collapsed, upper case."""
+    if not isinstance(body, str) or len(body) > 40:
+        return ""
+    return " ".join(re.sub(r"[^\w\s]", " ", body).split()).upper()
+
+
+# --- AgentLine sending ---------------------------------------------------------------
+
+def post_sms(cfg: Config, to: str, body: str) -> tuple[int | None, dict | None, str | None]:
+    """POST /v1/messages. Returns (http_status, json, error). Replaced in tests."""
+    raw = json.dumps({"agent_id": cfg.agentline_agent_id, "to_number": to, "body": body}).encode()
+    req = urllib.request.Request(f"{API}/v1/messages", data=raw, method="POST", headers={
+        "Authorization": "Bearer " + cfg.agentline_api_key, "Content-Type": "application/json",
+        "User-Agent": "dante-gateway"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read() or b"{}"), None
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read() or b"{}")
+        except ValueError:
+            detail = None
+        return e.code, detail, f"HTTP {e.code}"
+    except Exception as e:  # network error, timeout
+        return None, None, type(e).__name__
+
+
+def queue_sms(conn, *, dedup_key: str, kind: str, to: str, body: str, contact_id: str | None = None) -> bool:
+    now = int(time.time())
+    if conn.execute("SELECT 1 FROM sms_outbox WHERE dedup_key=?", (dedup_key[:191],)).fetchone():
+        return False
+    conn.execute("INSERT INTO sms_outbox(dedup_key, kind, contact_id, to_number, body, status, attempts, "
+                  "next_attempt_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                  (dedup_key[:191], kind, contact_id, to, body, "pending", 0, now, now))
+    return True
+
+
+def _record_result(db: Database, cfg: Config, row, status, detail, error) -> str:
+    now = int(time.time())
+    attempts = row["attempts"] + 1
+    if status is not None and 200 <= status < 300:
+        mid = (detail or {}).get("id") or (detail or {}).get("message_id")
+        db.execute("UPDATE sms_outbox SET status='sent', attempts=?, sent_at=?, provider_message_id=?, http_status=?, "
+                   "last_error=NULL WHERE id=?", (attempts, now, str(mid)[:64] if mid else None, status, row["id"]))
+        log.info("sms %s sent kind=%s to=%s", row["id"], row["kind"], mask_phone(row["to_number"]))
+        return "sent"
+    if status == 409 and row["contact_id"] and row["kind"] != "optout_confirm":
+        # AgentLine says the recipient opted out (texted STOP): mirror it on the contact.
+        _set_status_quietly(db, row["contact_id"], "opt_out", "agentline")
+    final = status in NO_RETRY or attempts >= cfg.sms_max_attempts
+    new = ("failed" if status in NO_RETRY else "dead") if final else "pending"
+    db.execute("UPDATE sms_outbox SET status=?, attempts=?, next_attempt_at=?, http_status=?, last_error=? WHERE id=?",
+               (new, attempts, now + 60 * attempts * attempts, status, (error or "")[:255], row["id"]))
+    log.warning("sms %s kind=%s to=%s: %s (%s)", row["id"], row["kind"], mask_phone(row["to_number"]),
+                new, error or status)
+    return new
+
+
+def send_outbox_row(db: Database, cfg: Config, row) -> str:
+    status, detail, error = post_sms(cfg, row["to_number"], row["body"])
+    return _record_result(db, cfg, row, status, detail, error)
+
+
+class SmsSender:
+    """Worker step: send due texts from sms_outbox (system texts and released held texts)."""
+
+    def __init__(self, cfg: Config, db: Database):
+        self.cfg, self.db = cfg, db
+
+    def run_once(self, limit: int = 20) -> int:
+        if not (self.cfg.agentline_api_key and self.cfg.agentline_agent_id):
+            return 0
+        rows = self.db.query("SELECT * FROM sms_outbox WHERE status='pending' AND next_attempt_at<=? "
+                             "ORDER BY id LIMIT ?", (int(time.time()), limit))
+        for row in rows:
+            send_outbox_row(self.db, self.cfg, row)
+        return len(rows)
+
+
+# --- contacts helpers ------------------------------------------------------------------
+
+def _set_status_quietly(db, contact_id, status, actor):
+    try:
+        C.update(db, contact_id, {"status": status}, actor)
+    except C.ContactError:
+        pass
+
+
+def contact_for_number(db: Database, cfg: Config, number: str) -> dict | None:
+    try:
+        found = C.find_by_phone(db, number, cfg.default_country_code)
+    except C.ContactError:
+        return None
+    return sorted(found, key=lambda c: not c["is_owner"])[0] if found else None
+
+
+def ensure_contact(db: Database, cfg: Config, number: str, status: str, actor: str = SYSTEM,
+                   name: str | None = None) -> dict:
+    """The contact for `number`, created with `status` if there is none."""
+    existing = contact_for_number(db, cfg, number)
+    if existing:
+        return existing
+    e164 = C.normalize_phone(number, cfg.default_country_code)
+    try:
+        return C.create(db, {"name": (name or C.format_phone(e164))[:120], "phones": [e164], "status": status,
+                             "trust_level": "unknown"}, actor if actor != "dante" else SYSTEM)
+    except C.ContactError:
+        found = contact_for_number(db, cfg, number)  # created meanwhile by a parallel request
+        if found:
+            return found
+        raise
+
+
+def _owner_phone(db) -> tuple[dict | None, str | None]:
+    own = C.owner(db)
+    if not own or not own["phones"]:
+        return own, None
+    return own, own["phones"][0]["value"]
+
+
+# --- approvals ---------------------------------------------------------------------------
+
+def open_request(db, contact_id):
+    return db.one("SELECT * FROM approval_requests WHERE contact_id=? AND resolved_at IS NULL ORDER BY id DESC",
+                  (contact_id,))
+
+
+def _new_code(db) -> str:
+    for _ in range(50):
+        code = f"{secrets.randbelow(9000) + 1000}"
+        if not db.one("SELECT 1 FROM approval_requests WHERE code=? AND resolved_at IS NULL", (code,)):
+            return code
+    raise RuntimeError("no free approval code")
+
+
+def request_approval(db: Database, cfg: Config, contact: dict, reason: str, messaged_in: bool) -> dict:
+    """Open (or reuse) the approval request for a Pending contact and notify John once."""
+    req = open_request(db, contact["id"])
+    if req:
+        if messaged_in and not req["messaged_in"]:
+            db.execute("UPDATE approval_requests SET messaged_in=? WHERE id=?", (True, req["id"]))
+        return dict(req)
+    now = int(time.time())
+    code = _new_code(db)
+    db.execute("INSERT INTO approval_requests(contact_id, code, reason, messaged_in, created_at) VALUES (?,?,?,?,?)",
+               (contact["id"], code, reason, bool(messaged_in), now))
+    req = dict(open_request(db, contact["id"]))
+    notify_john(db, cfg, req, contact)
+    log.info("approval requested contact=%s reason=%s", contact["id"], reason)
+    return req
+
+
+REASON_TEXT = {"join": "asked to join", "inbound": "texted Dante for the first time",
+               "outbound": "is someone Dante wants to text"}
+
+
+def notify_john(db: Database, cfg: Config, req: dict, contact: dict) -> None:
+    from .mailer import queue as queue_email
+    who = contact["name"]
+    number = C.format_phone(contact["phones"][0]["value"]) if contact["phones"] else ""
+    if number and number != who:
+        who = f"{who} ({number})"
+    why = REASON_TEXT.get(req["reason"], "is waiting")
+    code = req["code"]
+    link = f"{cfg.public_base_url.rstrip('/')}/admin/contacts/{contact['id']}"
+    now = int(time.time())
+    texted = False
+    if cfg.approval_notify in ("text", "both"):
+        own, phone = _owner_phone(db)
+        sent_last_hour = db.one("SELECT COUNT(*) c FROM sms_outbox WHERE kind='admin_notice' AND created_at>?",
+                                (now - 3600,))["c"]
+        if not phone:
+            log.warning("approval text not sent: no OWNER contact with a phone number")
+        elif sent_last_hour >= cfg.admin_notice_texts_per_hour:
+            log.warning("approval text not sent: hourly limit reached")
+        else:
+            body = (f"Dante Gateway: {who} {why}. Reply APPROVED {code}, REJECT {code} or DROP {code}, "
+                    f"or use the panel.")
+            with db.transaction() as c:
+                texted = queue_sms(c, dedup_key=f"approval:{req['id']}:notice", kind="admin_notice", to=phone,
+                                   body=body, contact_id=own["id"])
+            if texted:
+                db.execute("UPDATE approval_requests SET notified_text_at=? WHERE id=?", (now, req["id"]))
+    if cfg.approval_notify in ("email", "both") or not texted:
+        to = cfg.approval_email_to or cfg.call_email_to
+        if not (cfg.smtp_configured and to):
+            log.warning("approval email not sent: email is not set up")
+            return
+        held = db.one("SELECT COUNT(*) c FROM held_messages WHERE contact_id=? AND released_at IS NULL "
+                      "AND discarded_at IS NULL", (contact["id"],))["c"]
+        body = (f"{who} {why}.\n\nStatus: Pending. Held messages: {held}.\n\n"
+                f"Approve, reject or drop on the contact page:\n{link}\n\n"
+                + (f"Or reply from your phone to the text notice: APPROVED {code}, REJECT {code} or DROP {code}.\n"
+                   if texted else ""))
+        if queue_email(db, dedup_key=f"approval:{req['id']}", kind="approval", to_addr=to,
+                       subject="Contact waiting for approval", body=body):
+            db.execute("UPDATE approval_requests SET notified_email_at=? WHERE id=?", (now, req["id"]))
+
+
+def set_status(db: Database, cfg: Config, contact_id: str, status: str, actor: str) -> dict:
+    """Change a contact's status as John (panel or text command) and resolve an open request."""
+    if status not in C.STATUSES:
+        raise C.ContactError("unknown status")
+    contact = C.update(db, contact_id, {"status": status}, actor)
+    req = open_request(db, contact["id"])
+    if req and status != "pending":
+        _resolve(db, cfg, contact, dict(req), {"active": "approved"}.get(status, status), actor)
+    return contact
+
+
+def _resolve(db, cfg, contact, req, resolution, actor):
+    from .delivery import enqueue_event
+    now = int(time.time())
+    phone = contact["phones"][0]["value"] if contact["phones"] else None
+    with db.transaction() as c:
+        n = c.execute("UPDATE approval_requests SET resolved_at=?, resolution=?, resolved_by=? WHERE id=? "
+                      "AND resolved_at IS NULL", (now, resolution, actor, req["id"])).rowcount
+        if not n:
+            return
+        held = c.execute("SELECT * FROM held_messages WHERE contact_id=? AND released_at IS NULL AND "
+                         "discarded_at IS NULL ORDER BY id", (contact["id"],)).fetchall()
+        if resolution != "approved":
+            c.execute("UPDATE held_messages SET discarded_at=?, outcome=? WHERE contact_id=? AND released_at IS NULL "
+                      "AND discarded_at IS NULL", (now, resolution, contact["id"]))
+        notice = {"approved": cfg.msg_approved, "reject": cfg.msg_rejected, "drop": cfg.msg_dropped}.get(resolution)
+        if notice and req["messaged_in"] and phone:
+            kind = {"approved": "approved", "reject": "rejected", "drop": "dropped"}[resolution]
+            queue_sms(c, dedup_key=f"approval:{req['id']}:{resolution}", kind=kind, to=phone, body=notice,
+                      contact_id=contact["id"])
+    if resolution == "approved":
+        for h in held:
+            p = json.loads(h["payload_json"])
+            if h["direction"] == "in":
+                data = dict(p["data"], heldForApproval=True,
+                            senderContact=C.sender_annotation(db, p["data"].get("from"), cfg.default_country_code))
+                enqueue_event(db, cfg, name=p["name"], data=data, source="agentline",
+                              provider_event_id=h["provider_event_id"], occurred_at=p["occurred"])
+                outcome = "delivered"
+            else:
+                with db.transaction() as c:
+                    queue_sms(c, dedup_key=f"held:{h['id']}", kind="dante", to=p["to"], body=p["body"],
+                              contact_id=contact["id"])
+                outcome = "queued"
+            db.execute("UPDATE held_messages SET released_at=?, outcome=? WHERE id=?", (now, outcome, h["id"]))
+    log.info("approval %s for contact=%s by %s (held: %d)", resolution, contact["id"], actor, len(held))
+
+
+def _hold(db, contact, direction, payload, provider_event_id=None):
+    if provider_event_id and db.one("SELECT 1 FROM held_messages WHERE provider_event_id=?", (provider_event_id,)):
+        return
+    db.execute("INSERT INTO held_messages(contact_id, direction, provider_event_id, payload_json, created_at) "
+               "VALUES (?,?,?,?,?)", (contact["id"], direction, provider_event_id, json.dumps(payload),
+                                      int(time.time())))
+
+
+def _restricted_reply(db, cfg, contact, number, key):
+    since = int(time.time()) - cfg.restricted_reply_cooldown_h * 3600
+    if db.one("SELECT 1 FROM sms_outbox WHERE to_number=? AND kind='restricted' AND created_at>?", (number, since)):
+        return
+    with db.transaction() as c:
+        queue_sms(c, dedup_key=f"restricted:{key}", kind="restricted", to=number, body=cfg.msg_restricted,
+                  contact_id=contact["id"] if contact else None)
+
+
+# --- incoming ---------------------------------------------------------------------------------
+
+def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, occurred: str) -> str:
+    """Apply John's rules to an incoming text. Returns the outcome; only "forwarded" goes to Dante."""
+    frm = data.get("from") or ""
+    try:
+        number = C.normalize_phone(frm, cfg.default_country_code)
+    except C.ContactError:
+        return "forwarded"  # short codes and odd senders: no contact rules apply
+    kw = keyword(data.get("body"))
+    own, owner_phone = _owner_phone(db)
+
+    # 1. John's text commands: "APPROVED 1234" from the OWNER number.
+    m = COMMAND_RE.match(kw)
+    if m and owner_phone == number and cfg.approval_notify in ("text", "both"):
+        resolution, code = COMMAND_RESOLUTION[m.group(1)], m.group(2)
+        req = db.one("SELECT * FROM approval_requests WHERE code=? AND resolved_at IS NULL", (code,))
+        target = C.get(db, req["contact_id"]) if req else None
+        if target:
+            set_status(db, cfg, target["id"], {"approved": "active"}.get(resolution, resolution), "owner-text")
+            reply = f"Done: {target['name']} is now {C.STATUS_LABELS[{'approved': 'active'}.get(resolution, resolution)]}."
+        else:
+            reply = f"No contact is waiting with code {code}."
+        with db.transaction() as c:
+            queue_sms(c, dedup_key=f"{eid}:admin_reply", kind="admin_reply", to=owner_phone, body=reply,
+                      contact_id=own["id"])
+        log.info("owner text command %s code matched=%s", resolution, bool(target))
+        return "admin_command"
+
+    contact = contact_for_number(db, cfg, number)
+
+    # 2. Opt-out keywords: always honoured.
+    if kw and kw in cfg.optout_keywords:
+        if contact:
+            set_status(db, cfg, contact["id"], "opt_out", SYSTEM)
+        else:
+            contact = ensure_contact(db, cfg, number, "opt_out")
+        with db.transaction() as c:
+            queue_sms(c, dedup_key=f"{eid}:optout", kind="optout_confirm", to=number, body=cfg.msg_optout_confirm,
+                      contact_id=contact["id"])
+        log.info("opt-out keyword from %s: contact=%s now opt_out", mask_phone(number), contact["id"])
+        return "opted_out"
+
+    status = contact["status"] if contact else None
+
+    # 3. Opt-in keywords from anyone not Active.
+    if kw and kw in cfg.optin_keywords and status != "active":
+        if status in (None, "opt_out", "pending"):
+            if contact is None:
+                contact = ensure_contact(db, cfg, number, "pending")
+            elif status != "pending":
+                contact = C.update(db, contact["id"], {"status": "pending"}, SYSTEM)
+            request_approval(db, cfg, contact, "join", messaged_in=True)
+            return "join"
+        if status == "reject":
+            _restricted_reply(db, cfg, contact, number, eid)
+            return "restricted"
+        return "dropped"
+
+    # 4. Everything else, by status.
+    if status == "active":
+        return "forwarded"
+    if status in (None, "pending"):
+        if contact is None:
+            contact = ensure_contact(db, cfg, number, "pending")
+        _hold(db, contact, "in", {"name": name, "data": data, "occurred": occurred}, eid)
+        request_approval(db, cfg, contact, "inbound", messaged_in=True)
+        return "held"
+    if status == "opt_out":
+        return "ignored_opt_out"
+    if status == "reject":
+        _restricted_reply(db, cfg, contact, number, eid)
+        return "restricted"
+    return "dropped"
+
+
+def inbound_call(db: Database, cfg: Config, *, etype: str, data: dict, eid: str) -> str:
+    """Calls: Reject gets the restricted text, Drop is hung up; everyone else follows call routing."""
+    if (data.get("direction") or "inbound").lower() != "inbound":
+        return "forwarded"
+    try:
+        number = C.normalize_phone(data.get("from") or "", cfg.default_country_code)
+    except C.ContactError:
+        return "forwarded"
+    contact = contact_for_number(db, cfg, number)
+    status = contact["status"] if contact else None
+    if status == "reject":
+        _restricted_reply(db, cfg, contact, number, eid)
+        return "restricted"
+    if status == "drop":
+        if etype == "call.received" and data.get("callId"):
+            from .call_policy import hang_up_async
+            hang_up_async(cfg, db, data["callId"], number)
+            return "call_hangup"
+        return "dropped"
+    return "forwarded"
+
+
+# --- Dante's send_sms -----------------------------------------------------------------------------
+
+def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | None, body, name=None) -> dict:
+    if not isinstance(body, str) or not body.strip():
+        raise SendRefused("invalid", "body is empty")
+    body = body.strip()
+    if len(body) > 1600:
+        raise SendRefused("invalid", "body is longer than 1600 characters")
+    if any(ord(ch) < 32 and ch not in "\n\t" for ch in body):
+        raise SendRefused("invalid", "body contains control characters")
+    if not (cfg.agentline_api_key and cfg.agentline_agent_id):
+        raise SendRefused("unavailable", "texting is not set up on the gateway")
+    contact = None
+    if contact_id:
+        contact = C.get(db, str(contact_id))
+        if not contact:
+            raise SendRefused("no_contact", "no such contact")
+        numbers = [p["value"] for p in contact["phones"]]
+        if to:
+            number = C.normalize_phone(to, cfg.default_country_code)
+            if number not in numbers:
+                raise SendRefused("invalid", "that number isn't on this contact")
+        elif numbers:
+            number = numbers[0]
+        else:
+            raise SendRefused("invalid", "this contact has no phone number")
+    else:
+        if not to:
+            raise SendRefused("invalid", "give to (a phone number) or contact_id")
+        try:
+            number = C.normalize_phone(to, cfg.default_country_code)
+        except C.ContactError as e:
+            raise SendRefused("invalid", str(e)) from None
+        contact = contact_for_number(db, cfg, number)
+    now = int(time.time())
+    if db.one("SELECT COUNT(*) c FROM sms_outbox WHERE kind='dante' AND created_at>?",
+              (now - 3600,))["c"] >= cfg.sms_sends_per_hour:
+        raise SendRefused("rate_limited", "hourly text limit reached; try later")
+    status = contact["status"] if contact else None
+    if status in (None, "pending"):
+        if contact is None:
+            contact = ensure_contact(db, cfg, number, "pending", actor="dante", name=name)
+        _hold(db, contact, "out", {"to": number, "body": body})
+        request_approval(db, cfg, contact, "outbound", messaged_in=False)
+        log.info("dante text held for approval contact=%s", contact["id"])
+        return {"status": "held", "contactId": contact["id"],
+                "detail": "This recipient isn't approved yet. The text is held and John has been asked; it is "
+                          "sent automatically if he approves."}
+    if status == "opt_out":
+        raise SendRefused("opted_out", "this contact opted out (STOP); texts to them are blocked")
+    if status in ("reject", "drop"):
+        raise SendRefused("contact_not_allowed", "this contact is not allowed")
+    if not contact["may_text"]:
+        raise SendRefused("not_permitted", "John hasn't allowed texting this contact")
+    with db.transaction() as c:
+        key = "dante:" + secrets.token_hex(8)
+        queue_sms(c, dedup_key=key, kind="dante", to=number, body=body, contact_id=contact["id"])
+        row = c.execute("SELECT * FROM sms_outbox WHERE dedup_key=?", (key,)).fetchone()
+    outcome = send_outbox_row(db, cfg, row)
+    row = db.one("SELECT * FROM sms_outbox WHERE id=?", (row["id"],))
+    if outcome == "sent":
+        return {"status": "sent", "contactId": contact["id"], "messageId": row["provider_message_id"]}
+    if outcome == "pending":
+        return {"status": "queued", "contactId": contact["id"],
+                "detail": "AgentLine didn't answer; the gateway will retry."}
+    if row["http_status"] == 409:
+        raise SendRefused("opted_out", "AgentLine reports this number opted out (STOP)")
+    if row["http_status"] == 403:
+        raise SendRefused("rejected_by_carrier_review",
+                          "AgentLine refused the text (content rules: no ads, link shorteners, prohibited topics). "
+                          "Reword it rather than retry.")
+    raise SendRefused("send_failed", f"AgentLine refused the text ({row['last_error'] or row['http_status']})")

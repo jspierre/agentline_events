@@ -1,0 +1,17 @@
+{% extends "admin/base.html" %}{% block title %}Approvals · Dante Gateway{% endblock %}{% block body %}
+<h1>Approvals</h1>
+<p class="muted">People waiting for your decision. Approve makes them Active (held texts go through); Reject and
+Drop discard held texts. Someone who messaged in gets the matching notice by text.</p>
+<table><tr><th>Contact</th><th>Why</th><th>Since</th><th>Held</th><th>Code</th><th>Decide</th></tr>
+{% for r in rows %}<tr><td><a href="{{ url_for('admin.contact_page', contact_id=r.contact.id) }}">{{ r.contact.name }}</a>
+{% for p in r.contact.phones %}<br><span class="muted small">{{ fmt(p.value) }}</span>{% endfor %}</td>
+<td>{{ reasons.get(r.reason, r.reason) }}</td><td>{{ r.created_at|ts }}</td><td>{{ r.held }}</td><td class="mono">{{ r.code }}</td>
+<td>{% for st, label in [('active','Approve'),('reject','Reject'),('drop','Drop')] %}<form class="inline" method="post" action="{{ url_for('admin.contact_status', contact_id=r.contact.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="{{ st }}">
+<input type="hidden" name="back" value="{{ url_for('admin.approvals') }}"><button{{ ' class=primary' if st=='active' }}>{{ label }}</button></form> {% endfor %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">Nobody is waiting.</td></tr>{% endfor %}</table>
+<h2>Recently decided</h2>
+<table><tr><th>Contact</th><th>Why</th><th>Decision</th><th>By</th><th>When</th></tr>
+{% for r in recent %}<tr><td>{% if r.name %}<a href="{{ url_for('admin.contact_page', contact_id=r.contact_id) }}">{{ r.name }}</a>{% else %}<span class="mono">{{ r.contact_id }}</span>{% endif %}</td>
+<td>{{ reasons.get(r.reason, r.reason) }}</td><td>{{ r.resolution }}</td><td>{{ r.resolved_by.replace('admin:','') }}</td><td>{{ r.resolved_at|ts }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">None yet.</td></tr>{% endfor %}</table>{% endblock %}

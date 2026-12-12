@@ -243,6 +243,26 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
         # No provider id: derive one from the body so retries still dedupe.
         eid = "sha256:" + hashlib.sha256(raw).hexdigest()
         data["providerEventId"] = None
+    # G4 contact rules. A retried webhook must not run them twice (they change state and send texts).
+    from . import gatekeeper
+    prior = db.one("SELECT outcome FROM webhook_receipts WHERE provider_event_id=? AND outcome IN (" +
+                   ",".join("?" * len(gatekeeper.POLICY_OUTCOMES)) + ")", (eid, *gatekeeper.POLICY_OUTCOMES))
+    if prior and prior["outcome"] != "forwarded":
+        record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome="duplicate",
+                       raw=None, remote=remote)
+        return 200, {"ok": True, "duplicate": True}
+    if not prior:
+        if etype == "sms.received":
+            policy = gatekeeper.inbound_sms(db, cfg, name=name, data=data, eid=eid, occurred=occurred)
+        elif etype.startswith("call."):
+            policy = gatekeeper.inbound_call(db, cfg, etype=etype, data=data, eid=eid)
+        else:
+            policy = "forwarded"
+        if policy != "forwarded":
+            record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome=policy,
+                           raw=raw, remote=remote)
+            log.info("agentline webhook type=%s provider_id=%s -> %s (not sent to Dante)", etype, eid, policy)
+            return 200, {"ok": True}
     if etype.startswith("call."):
         to_dante, emailed = route_call(db, cfg, env, etype, eid, data)
         if not to_dante:

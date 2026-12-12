@@ -72,6 +72,23 @@ class Config:
     annotate_sender_contact: bool = True
     default_country_code: str = "1"
     contacts_search_limit: int = 20
+    # G4: contact status, keywords, approvals, texts
+    approval_notify: str = "both"              # text | email | both
+    approval_email_to: str = ""                # blank: the call email address
+    optout_keywords: list[str] = field(default_factory=lambda: [
+        "STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "OPT OUT", "REVOKE"])
+    optin_keywords: list[str] = field(default_factory=lambda: [
+        "START", "JOIN", "UNSTOP", "SUBSCRIBE", "OPTIN", "OPT IN"])
+    msg_optout_confirm: str = "You have been unsubscribed and will no longer receive messages from us."
+    msg_restricted: str = ("This number is restricted from this service. If you believe this is in error, "
+                           "contact the service owner.")
+    msg_approved: str = "You have been approved and can now receive messages from us. Reply STOP to unsubscribe."
+    msg_rejected: str = "Your request was not approved."
+    msg_dropped: str = "Your request was not approved. This is the only notice you will receive."
+    restricted_reply_cooldown_h: int = 24
+    admin_notice_texts_per_hour: int = 10
+    sms_sends_per_hour: int = 60
+    sms_max_attempts: int = 5
     # The pre-OAuth capability URL /mcp/<token>; switch off once ChatGPT is reconnected with OAuth.
     legacy_token_url_enabled: bool = True
     bind_host: str = "127.0.0.1"

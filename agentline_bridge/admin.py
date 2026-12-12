@@ -11,6 +11,7 @@ from flask import (Blueprint, abort, current_app, flash, redirect, render_templa
 
 from . import auth
 from . import contacts as contacts_mod
+from . import gatekeeper
 from .logutil import mask_phone, url_host
 from .subscriptions import iso
 from .web import worker_alive
@@ -446,6 +447,7 @@ def _contact_form_data(form) -> dict:
     data = {f: form.get(f, "") for f in ("name", "nickname", "organisation", "relationship", "user_notes",
                                          "agent_notes", "instructions")}
     data.update(preferred_channel=form.get("preferred_channel", "any"), trust_level=form.get("trust_level", "normal"),
+                status=form.get("status", "active"),
                 tags=[t for t in (form.get("tags") or "").split(",")], phones=lines("phones"), emails=lines("emails"),
                 addresses=addresses, dates=dates, may_text="may_text" in form, may_call="may_call" in form,
                 may_share_private="may_share_private" in form)
@@ -466,10 +468,14 @@ def contacts_list(user):
     cfg, db = _ctx()
     q = request.args.get("q", "")[:100]
     archived = request.args.get("archived") == "1"
-    rows = contacts_mod.search(db, q, limit=200, include_archived=archived)
+    status = request.args.get("status", "")
+    rows = contacts_mod.search(db, q, limit=500, include_archived=archived)
     if archived:
         rows = [r for r in rows if r["archived_at"]]
-    return render_template("admin/contacts.html", user=user, rows=rows, q=q, archived=archived,
+    if status in contacts_mod.STATUSES:
+        rows = [r for r in rows if r["status"] == status]
+    return render_template("admin/contacts.html", user=user, rows=rows, q=q, archived=archived, status=status,
+                           statuses=list(contacts_mod.STATUSES), labels=contacts_mod.STATUS_LABELS,
                            fmt=contacts_mod.format_phone, owner=contacts_mod.owner(db))
 
 
@@ -479,7 +485,10 @@ def _save_contact(user, contact_id=None):
     actor = "admin:" + user["username"]
     try:
         if contact_id:
+            status = data.pop("status")
             c = contacts_mod.update(db, contact_id, data, actor, country_code=cfg.default_country_code)
+            if status != c["status"]:
+                c = gatekeeper.set_status(db, cfg, contact_id, status, actor)  # resolves an open approval
         else:
             c = contacts_mod.create(db, data, actor, country_code=cfg.default_country_code)
     except contacts_mod.ContactError as e:
@@ -488,7 +497,8 @@ def _save_contact(user, contact_id=None):
         existing = contacts_mod.get(db, contact_id, include_archived=True) if contact_id else None
         return render_template("admin/contact.html", user=user, c=form, existing=existing, error=str(e),
                                history=contacts_mod.history(db, contact_id) if contact_id else [],
-                               fmt=contacts_mod.format_phone, mod=contacts_mod), 400
+                               fmt=contacts_mod.format_phone, mod=contacts_mod,
+                               **(_approval_view(db, contact_id) if contact_id else {})), 400
     auth.audit(db, user["username"], "contact.update" if contact_id else "contact.create", {"contact_id": c["id"]},
                _ip())
     flash("Saved.")
@@ -500,7 +510,8 @@ def _save_contact(user, contact_id=None):
 def contact_new(user):
     if request.method == "POST":
         return _save_contact(user)
-    blank = {"preferred_channel": "any", "trust_level": "normal", "may_text": True, "may_call": True}
+    blank = {"preferred_channel": "any", "trust_level": "normal", "may_text": True, "may_call": True,
+             "status": "active"}
     return render_template("admin/contact.html", user=user, c=_contact_form_view(blank), existing=None, history=[],
                            fmt=contacts_mod.format_phone, mod=contacts_mod)
 
@@ -516,7 +527,7 @@ def contact_page(user, contact_id):
         return _save_contact(user, existing["id"])
     return render_template("admin/contact.html", user=user, c=_contact_form_view(existing), existing=existing,
                            history=contacts_mod.history(db, existing["id"]), fmt=contacts_mod.format_phone,
-                           mod=contacts_mod)
+                           mod=contacts_mod, **_approval_view(db, existing["id"]))
 
 
 @admin_bp.post("/contacts/<contact_id>/<action>")
@@ -543,3 +554,61 @@ def contact_action(user, contact_id, action):
         flash(str(e))
     auth.audit(db, user["username"], f"contact.{action}", {"contact_id": contact_id[:32]}, _ip())
     return redirect(url_for("admin.contact_page", contact_id=contact_id))
+
+
+
+# --- approvals and texts (G4) ----------------------------------------------------------
+
+def _approval_view(db, contact_id) -> dict:
+    req = gatekeeper.open_request(db, contact_id)
+    held = db.query("SELECT id, direction, payload_json, created_at FROM held_messages WHERE contact_id=? AND "
+                    "released_at IS NULL AND discarded_at IS NULL ORDER BY id", (contact_id,))
+    view = []
+    for h in held:
+        p = json.loads(h["payload_json"])
+        view.append({"id": h["id"], "direction": h["direction"], "created_at": h["created_at"],
+                     "body": (p.get("data") or {}).get("body") if h["direction"] == "in" else p.get("body")})
+    return {"approval": dict(req) if req else None, "held": view}
+
+
+@admin_bp.post("/contacts/<contact_id>/status")
+@login_required
+def contact_status(user, contact_id):
+    cfg, db = _ctx()
+    status = request.form.get("status", "")
+    try:
+        gatekeeper.set_status(db, cfg, contact_id[:32], status, "admin:" + user["username"])
+        flash(f"Status set to {contacts_mod.STATUS_LABELS.get(status, status)}.")
+    except contacts_mod.ContactError as e:
+        flash(str(e))
+    auth.audit(db, user["username"], "contact.status", {"contact_id": contact_id[:32], "status": status[:10]}, _ip())
+    return redirect(request.form.get("back") if request.form.get("back") == url_for("admin.approvals")
+                    else url_for("admin.contact_page", contact_id=contact_id))
+
+
+@admin_bp.get("/approvals")
+@login_required
+def approvals(user):
+    _, db = _ctx()
+    rows = []
+    for r in db.query("SELECT * FROM approval_requests WHERE resolved_at IS NULL ORDER BY created_at"):
+        c = contacts_mod.get(db, r["contact_id"], include_archived=True)
+        if not c:
+            continue
+        held = db.one("SELECT COUNT(*) n FROM held_messages WHERE contact_id=? AND released_at IS NULL AND "
+                      "discarded_at IS NULL", (c["id"],))["n"]
+        rows.append({**dict(r), "contact": c, "held": held})
+    recent = db.query("SELECT a.*, c.name FROM approval_requests a LEFT JOIN contacts c ON c.id=a.contact_id "
+                      "WHERE a.resolved_at IS NOT NULL ORDER BY a.resolved_at DESC LIMIT 30")
+    return render_template("admin/approvals.html", user=user, rows=rows, recent=recent,
+                           fmt=contacts_mod.format_phone, reasons=gatekeeper.REASON_TEXT)
+
+
+@admin_bp.get("/texts")
+@login_required
+def texts(user):
+    _, db = _ctx()
+    status = request.args.get("status", "")
+    sql = "SELECT * FROM sms_outbox" + (" WHERE status=?" if status else "") + " ORDER BY id DESC LIMIT 200"
+    rows = db.query(sql, (status,) if status else ())
+    return render_template("admin/texts.html", user=user, rows=rows, status=status, fmt=contacts_mod.format_phone)

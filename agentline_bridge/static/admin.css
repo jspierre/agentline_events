@@ -34,3 +34,4 @@ textarea,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-
 select{width:auto}.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 16px}
 .cols.three{grid-template-columns:1fr 1fr 2fr}.cols.addr{border-bottom:1px dashed var(--line);padding-bottom:10px;margin-bottom:6px}
 .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px}.toolbar input[type=text]{max-width:320px}
+.card.pending{border-color:#fedf89;background:#fffcf0}.filters a.on{font-weight:600;color:var(--fg)}

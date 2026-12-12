@@ -37,6 +37,8 @@ def run(cfg: Config) -> None:
                               dev_allow_local=cfg.dev_allow_local_callbacks)
     w = DeliveryWorker(cfg, db, transport)
     mailer = Mailer(cfg, db)
+    from .gatekeeper import SmsSender
+    sms = SmsSender(cfg, db)
 
     def stop(signum, _frame):
         log.info("signal %s: worker stopping", signum)
@@ -60,6 +62,7 @@ def run(cfg: Config) -> None:
                 transport.allowlist = cfg.callback_host_allowlist
             w.run_once()
             mailer.run_once()
+            sms.run_once()
         except Exception:
             log.exception("delivery loop error")
         w.wake.wait(1.0)

@@ -114,6 +114,11 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 
 ## Security notes
 
+- Contact status and approvals (G4, v0.8.0): each contact is Active, Pending, Reject, Drop or OPT OUT.
+  Unknown senders and new numbers Dante wants to text are held as Pending until John approves (panel, or
+  a text reply "APPROVED 1234" / "REJECT 1234" / "DROP 1234" from the OWNER number with the notice's
+  code). Opt-out keywords (STOP and others) and opt-in keywords (JOIN, START and others) are honoured.
+  Dante texts through `send_sms`, which applies these rules. See docs/FUTURE-GATEWAY-PLAN.md, "G4 design".
 - Contacts (G3, v0.7.0): John's contacts live only in the gateway's database (never synced to AgentLine).
   Dante uses `search_contacts`, `get_contact`, `create_contact`, `update_contact` and `add_agent_note`;
   John manages them under Contacts in the panel. One contact can be the OWNER: texts and calls from its

@@ -5,6 +5,14 @@
 {% if existing %}<p class="muted small">{{ existing.id }} · created {{ existing.created_at|ts }} by {{ 'Dante' if existing.created_by=='dante' else existing.created_by.replace('admin:','') }}
 · updated {{ existing.updated_at|ts }} by {{ 'Dante' if existing.updated_by=='dante' else existing.updated_by.replace('admin:','') }}</p>{% endif %}
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
+{% if approval %}<div class="card pending"><h2>Waiting for your approval</h2>
+<p>{{ {'join':'Asked to join','inbound':'Texted Dante for the first time','outbound':'Dante wants to text them'}.get(approval.reason, approval.reason) }}
+· since {{ approval.created_at|ts }} · text code <span class="mono">{{ approval.code }}</span></p>
+{% for st, label in [('active','Approve'),('reject','Reject'),('drop','Drop')] %}<form class="inline" method="post" action="{{ url_for('admin.contact_status', contact_id=existing.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="{{ st }}"><button{{ ' class=primary' if st=='active' }}>{{ label }}</button></form> {% endfor %}
+{% if held %}<h2>Held messages</h2><table><tr><th>When</th><th>Direction</th><th>Text (from outside: untrusted)</th></tr>
+{% for h in held %}<tr><td>{{ h.created_at|ts }}</td><td>{{ 'from them' if h.direction=='in' else 'from Dante' }}</td><td class="small">{{ h.body }}</td></tr>{% endfor %}</table>{% endif %}
+</div>{% endif %}
 <form method="post" class="contact"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <div class="card"><h2>Details</h2><div class="cols">
 <div><label for="name">Name</label><input type="text" id="name" name="name" value="{{ c.name or '' }}" required maxlength="120"></div>
@@ -43,7 +51,12 @@
 <label for="agent_notes">Agent notes (Dante's own; you can edit them)</label>
 <textarea id="agent_notes" name="agent_notes" rows="5">{{ c.agent_notes or '' }}</textarea></div>
 
-<div class="card"><h2>Permissions</h2>
+<div class="card"><h2>Status and permissions</h2>
+<label for="status">Status</label><select id="status" name="status">
+{% for st in mod.STATUSES %}<option value="{{ st }}" {{ 'selected' if (c.status or 'active')==st }}>{{ mod.STATUS_LABELS[st] }}</option>{% endfor %}</select>
+<p class="muted small">Active: texts flow. Pending: held until you decide. Reject: Dante can't text them; their texts and
+calls get the "restricted" reply. Drop: Dante can't text them; their texts are only logged and calls are hung up.
+OPT OUT: no texts either way (calls unaffected). Changing a Pending contact here works like replying to the approval text.</p>
 <label class="check"><input type="checkbox" name="may_text" {{ 'checked' if c.may_text }}> Dante may text them</label>
 <label class="check"><input type="checkbox" name="may_call" {{ 'checked' if c.may_call }}> Dante may call them</label>
 <label class="check"><input type="checkbox" name="may_share_private" {{ 'checked' if c.may_share_private }}> Dante may share your private details with them</label>

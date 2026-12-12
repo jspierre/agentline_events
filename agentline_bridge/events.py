@@ -17,14 +17,17 @@ SENDER_CONTACT = {"type": ["object", "null"], "description": (
     "administrator): a strong hint, not proof; confirm anything sensitive or consequential."),
     "properties": {"contactId": {"type": "string"}, "name": {"type": "string"},
                    "relationship": {"type": ["string", "null"]}, "isOwner": {"type": "boolean"},
-                   "trustLevel": {"type": "string"}, "verified": {"type": "boolean"}, "note": {"type": "string"},
+                   "trustLevel": {"type": "string"},
+                   "status": {"type": "string", "enum": ["active", "pending", "reject", "drop", "opt_out"]},
+                   "verified": {"type": "boolean"}, "note": {"type": "string"},
                    "otherMatches": {"type": "integer"}}}
 
 SMS_RECEIVED = {
     "name": "sms.received",
     "description": (
         "An SMS text message arrived at the owner's AgentLine telephone number. "
-        "Reply, if appropriate, with the AgentLine plugin's send-SMS tool. " + UNTRUSTED_NOTE
+        "Reply, if appropriate, with this server's send_sms tool. heldForApproval is true when the text waited "
+        "for John to approve a new sender. " + UNTRUSTED_NOTE
     ),
     "delivery": ["webhook"],
     "inputSchema": {
@@ -52,6 +55,7 @@ SMS_RECEIVED = {
             "receivedAt": {"type": "string", "format": "date-time"},
             "synthetic": {"type": "boolean", "description": "True for bridge-generated test events."},
             "senderContact": SENDER_CONTACT,
+            "heldForApproval": {"type": "boolean"},
         },
     },
 }

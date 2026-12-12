@@ -157,11 +157,11 @@ class DanteTools(Base):
                                                              "method": "tools/list"})["result"]["tools"]}
         self.assertIn("create_contact", names())
         S.put(self.cfg, self.db, "dante_contacts_access", "read", "test")
-        self.assertEqual(names(), {"bridge_status", "search_contacts", "get_contact"})
+        self.assertEqual(names(), {"bridge_status", "send_sms", "search_contacts", "get_contact"})
         self.assertIn("error", self.mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "create_contact", "arguments": {"name": "x"}}}))
         S.put(self.cfg, self.db, "dante_contacts_access", "off", "test")
-        self.assertEqual(names(), {"bridge_status"})
+        self.assertEqual(names(), {"bridge_status", "send_sms"})
 
     def test_contact_data_stays_out_of_logs(self):
         with self.assertLogs("bridge", level="INFO") as cm:
@@ -181,7 +181,7 @@ class SenderAnnotation(Base):
         status, _ = agentline.handle_webhook(self.db, self.cfg, {"X-Webhook-Signature": sign(raw)}, raw, "127.0.0.1")
         self.assertEqual(status, 200)
         row = self.db.one("SELECT data_json FROM events WHERE provider_event_id=?", (eid,))
-        return json.loads(row["data_json"])
+        return json.loads(row["data_json"]) if row else None
 
     def test_owner_and_contact_marks(self):
         own = C.create(self.db, {"name": "John", "phones": ["+15042501616"]}, "admin:john")
@@ -192,7 +192,7 @@ class SenderAnnotation(Base):
         self.assertIn("spoofed", d["note"])
         d = self.webhook("+15045550123")["senderContact"]
         self.assertEqual((d["isOwner"], d["relationship"]), (False, "sister"))
-        self.assertIsNone(self.webhook("+15045550999")["senderContact"])
+        self.assertIsNone(self.webhook("+15045550999"))  # unknown sender: held for approval (G4), not sent
         S.put(self.cfg, self.db, "annotate_sender_contact", False, "test")
         self.assertIsNone(self.webhook("+15042501616").get("senderContact"))
 

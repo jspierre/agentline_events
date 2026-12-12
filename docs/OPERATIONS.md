@@ -35,6 +35,17 @@ ChatGPT, then ask Dante to re-subscribe. Losing `BRIDGE_DATA_KEY` makes the encr
 password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re-enter them and run
 `deploy/admin.sh reset-totp <user>`.
 
+## Approvals and contact status (v0.8.0+)
+
+- **First, add yourself as a contact and make it the OWNER.** Until then your own texts to Dante are held
+  as an unknown sender, and approval notices can only go by email.
+- Panel > Approvals lists everyone waiting (new senders, JOIN requests, numbers Dante wants to text), with
+  Approve / Reject / Drop. A contact page shows the same buttons and the held messages.
+- By text (Settings > Approvals > text or both): the notice comes from Dante's number to the OWNER phone:
+  reply `APPROVED 1234`, `REJECT 1234` or `DROP 1234` with the code in that notice. You get a confirmation.
+- Panel > Texts lists every text the gateway sent or tried (Dante's and the system's), with AgentLine's result.
+- Keywords and every system text are under Settings > Approvals > Advanced.
+
 ## Contacts (v0.7.0+)
 
 - Panel > Contacts: search, New contact, open one to edit. Phones and emails one per line as

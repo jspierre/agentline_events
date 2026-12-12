@@ -185,6 +185,9 @@ class DeliveryWorker:
             c.execute("DELETE FROM webhook_receipts WHERE received_at<?", (cutoff,))
             c.execute("DELETE FROM call_hangups WHERE received_at<?", (cutoff,))
             c.execute("DELETE FROM email_outbox WHERE status<>'pending' AND created_at<?", (cutoff,))
+            c.execute("DELETE FROM sms_outbox WHERE status<>'pending' AND created_at<?", (cutoff,))
+            c.execute("DELETE FROM held_messages WHERE (released_at IS NOT NULL OR discarded_at IS NOT NULL) "
+                      "AND created_at<?", (cutoff,))
             c.execute("DELETE FROM oauth_codes WHERE expires_at<?", (now - 3600,))
             c.execute("DELETE FROM oauth_tokens WHERE expires_at<?", (now - 86400,))
             gone = c.execute("DELETE FROM subscriptions WHERE status<>'active' AND refreshed_at<? AND id NOT IN "

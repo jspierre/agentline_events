@@ -123,7 +123,8 @@ class BridgeUnderTest:
 
 _RESET_ORDER = ["deliveries", "events", "subscriptions", "verifications", "webhook_receipts", "call_hangups",
                 "login_attempts", "audit_log", "admin_users", "worker_heartbeat", "email_outbox", "settings",
-                "oauth_codes", "oauth_tokens", "oauth_clients", "contact_changes", "contact_points", "contacts"]
+                "oauth_codes", "oauth_tokens", "oauth_clients", "contact_changes", "contact_points", "contacts",
+                "approval_requests", "held_messages", "sms_outbox"]
 
 
 def reset_database(db):

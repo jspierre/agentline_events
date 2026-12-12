@@ -1,6 +1,6 @@
 # Dante Gateway build plan
 
-Status: written 2026-12-12 at John's request. G1, G2 and G3 are built and in production (v0.7.0); G4 is next.
+Status: written 2026-12-12 at John's request. G1 to G4 are built and in production (v0.8.0).
 
 ## Goal
 
@@ -74,7 +74,7 @@ What changes for Dante: the AgentLine plugin is removed from ChatGPT. Dante sees
 | G1 Foundation | Extend the current Python codebase: Flask web process + separate worker, MySQL with Alembic migrations, panel login (password + TOTP), migrate SQLite data | Existing events still reach Dante; panel shows subscriptions and deliveries |
 | G2 OAuth | Authorization server; ChatGPT plugin reconnected with OAuth; Dante re-subscribes | ChatGPT connects through OAuth; the token URL is retired |
 | G3 Contacts (done) | Contacts database, panel pages, Dante's contact tools (served from our database; no AgentLine sync) | Dante finds a contact by name or number through the gateway, including fields AgentLine doesn't have |
-| G4 Outgoing gateway | `send_sms` and transcript tools through the rules engine; approvals queue; audit log | Allowed text goes out; a text with a card number is blocked; a first-time recipient is held until approved |
+| G4 Outgoing gateway (status, approvals, send_sms: done) | `send_sms` and transcript tools through the rules engine; approvals queue; audit log | Allowed text goes out; a text with a card number is blocked; a first-time recipient is held until approved |
 | G5 Incoming rules | Rules on incoming texts and call transcripts before Dante is woken | Blocked sender doesn't wake Dante; manipulation flag shows in the event |
 | G6 Call scripts | Script editor with versions and rollback; contact facts | Edited greeting is heard on a test call; rollback restores it |
 | G7 Cutover | Remove the AgentLine plugin from ChatGPT; Dante uses only the gateway; end-to-end acceptance like Phase 6 | Real text and call round trips pass with no AgentLine plugin installed |
@@ -189,13 +189,59 @@ is an answering service: it reacts to callers. The gateway already does that sam
 (message-taking voice + call email, v0.5). Outgoing calls are the opposite direction: Dante decides to call
 someone, for a purpose he sets, and gets the result back. Call4Me's own internals have not been looked at.
 
+## G4 design: contact status, opt-out keywords, approvals, send_sms (John, 2026-12-12)
+
+**Status field** on every contact: Active, Pending, Reject, Drop, OPT OUT. Only John sets it (panel or text
+command); Dante never can. Contacts Dante creates start Pending.
+
+| Status | Dante texts them | They text in | They call in |
+|---|---|---|---|
+| Active | sent (if "may text") | delivered to Dante | normal call routing |
+| Pending | held for approval | held until approved | normal call routing |
+| Reject | refused: `contact_not_allowed` | not delivered; system replies "This number is restricted from this service. If you believe this is in error, contact the service owner." (at most once per number per day, adjustable) | same reply by text; not delivered, not emailed |
+| Drop | refused: `contact_not_allowed` | logged only | gateway tries to hang up; logged only |
+| OPT OUT | refused: `opted_out` | ignored, Dante not told | normal call routing (John's choice) |
+| no contact | held; Pending contact created; John notified (John: like JOIN) | held; Pending contact created; John notified | normal call routing |
+
+**Keywords** (whole message, any case; both lists editable under Advanced):
+- Opt-out (STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, OPTOUT, REVOKE): contact (created if missing) set to
+  OPT OUT, held messages discarded, final text "You have been unsubscribed and will no longer receive messages
+  from us." Never shown to Dante.
+- Opt-in (START, JOIN, UNSTOP, SUBSCRIBE, OPTIN): from no contact, OPT OUT or Pending: set Pending and notify
+  John. From Active: an ordinary message for Dante. From Reject: the restricted reply. From Drop: logged.
+- AgentLine itself opts out a number that texts STOP (its sends then fail until the person texts START), so
+  the final message may be refused by AgentLine; the result is recorded.
+
+**Approvals.** One open request per Pending contact, with a 4-digit code. John is notified by text to the
+OWNER contact's number, by email (with a link to the contact page), or both (panel setting); if text is
+off or fails, email. John replies from the OWNER number with `APPROVED 1234`, `REJECT 1234` or `DROP 1234`
+(the code proves the reply answers that notice; a faked number can't know it), or changes the status in the
+panel. Resolving a request:
+- APPROVED: Active; held incoming texts go to Dante in order; held outgoing texts are sent; a person who
+  messaged in gets "approved" text.
+- REJECT: Reject; held texts discarded; a person who messaged in gets the failure notice.
+- DROP: Drop; held texts discarded; a person who messaged in gets a one-time failure notice.
+All system texts are editable under Advanced. Text notifications to John are capped per hour.
+
+**send_sms** (Dante's new tool): applies the table above, sends through AgentLine with the server's key,
+records every send. Blocks only take full effect once the AgentLine plugin is disconnected in ChatGPT
+(G7), because until then Dante can still text through the plugin directly.
+
+**Built 2026-12-12 (v0.8.0)** as designed above: `gatekeeper.py` (rules, approvals, held messages, sms_outbox
+sent by the worker with retries), migration 0005, `send_sms` tool, panel Approvals and Texts pages, status on
+contacts, Approvals settings. A webhook retry never runs the rules twice. 135 tests on SQLite and MySQL.
+Still to test live: a real STOP / START with AgentLine, and an approval round trip by text.
+
+**Costs.** Texts beyond the plan's 400 a month are $0.02 each (incoming too); system texts count. Requested
+by John; capped by the restricted-reply cooldown and the notification cap.
+
 ## Open decisions for John
 
-1. **Approvals:** in the admin panel only, or also by text to your phone ("Reply YES to send")?
+1. ~~Approvals~~: decided 2026-12-12, text, email or both as a panel option (see G4 design).
 2. **Outgoing calls:** should Dante be able to place calls through the gateway at all, or texts only? (See
    "To investigate: Dante placing voice calls" above.) **Decided 2026-12-12: no outgoing calls; texts only.**
-3. **Default for unknown numbers, outgoing:** block, or hold for approval?
-4. **Default for unknown numbers, incoming:** wake Dante as today, or hold quietly for review?
+3. ~~Unknown numbers, outgoing~~: decided 2026-12-12, held for approval like JOIN.
+4. ~~Unknown numbers, incoming~~: decided 2026-12-12, treated like JOIN (Pending, held, John notified).
 5. **Panel address:** `dante.jlssrv.com/admin`, or a separate hostname (allows tighter access rules)?
 6. ~~Stack~~: decided, pure Python, growing the current bridge (see Technology).
 7. **Retention:** how long to keep message bodies and transcripts (today 30 days)?

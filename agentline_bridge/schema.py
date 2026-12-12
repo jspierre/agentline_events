@@ -241,6 +241,7 @@ contacts = Table(
     Column("may_share_private", Boolean, nullable=False, server_default="0"),
     Column("trust_level", String(8), nullable=False, server_default="normal"),
     Column("is_owner", Boolean, nullable=False, server_default="0"),  # at most one; set by John only
+    Column("status", String(8), nullable=False, server_default="active"),  # active|pending|reject|drop|opt_out
     Column("created_at", Ts, nullable=False),
     Column("created_by", String(80), nullable=False),
     Column("updated_at", Ts, nullable=False),
@@ -270,4 +271,58 @@ contact_changes = Table(
     Column("action", String(16), nullable=False),         # create | update | note | archive | restore
     Column("changes_json", BigText, nullable=False),      # {field: [before, after]}
     Index("contact_changes_contact", "contact_id", "at"),
+)
+
+
+# --- G4: approvals, held messages, SMS outbox (migration 0005) --------------------
+approval_requests = Table(
+    "approval_requests", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32), nullable=False),
+    Column("code", String(8), nullable=False),
+    Column("reason", String(16), nullable=False),          # join | inbound | outbound
+    Column("messaged_in", Boolean, nullable=False),        # the person texted us (gets the result notice)
+    Column("created_at", Ts, nullable=False),
+    Column("notified_text_at", Ts),
+    Column("notified_email_at", Ts),
+    Column("resolved_at", Ts),
+    Column("resolution", String(16)),                       # approved | reject | drop | opt_out | superseded
+    Column("resolved_by", String(80)),
+    Index("approval_requests_open", "contact_id", "resolved_at"),
+    Index("approval_requests_code", "code", "resolved_at"),
+)
+
+held_messages = Table(
+    "held_messages", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32), nullable=False),
+    Column("direction", String(4), nullable=False),        # in | out
+    Column("provider_event_id", String(191)),               # inbound: AgentLine event id
+    Column("payload_json", BigText, nullable=False),       # inbound: {name, data, occurred}; outbound: {to, body}
+    Column("created_at", Ts, nullable=False),
+    Column("released_at", Ts),
+    Column("discarded_at", Ts),
+    Column("outcome", String(32)),
+    Index("held_messages_contact", "contact_id", "released_at", "discarded_at"),
+)
+
+sms_outbox = Table(
+    "sms_outbox", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("dedup_key", String(191), nullable=False),
+    Column("kind", String(24), nullable=False),            # dante | optout_confirm | restricted | approved | rejected | dropped | admin_notice | admin_reply
+    Column("contact_id", String(32)),
+    Column("to_number", String(20), nullable=False),
+    Column("body", Text, nullable=False),
+    Column("status", String(12), nullable=False),          # pending | sent | failed | dead
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("next_attempt_at", Ts, nullable=False),
+    Column("created_at", Ts, nullable=False),
+    Column("sent_at", Ts),
+    Column("provider_message_id", String(64)),
+    Column("http_status", Integer),
+    Column("last_error", String(255)),
+    UniqueConstraint("dedup_key", name="sms_outbox_dedup"),
+    Index("sms_outbox_due", "status", "next_attempt_at"),
+    Index("sms_outbox_to", "to_number", "kind", "created_at"),
 )
