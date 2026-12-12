@@ -34,6 +34,7 @@ def _bool(v: str | None, default: bool = False) -> bool:
 @dataclass
 class Config:
     db_path: str
+    backup_dir: str = ""                       # bootstrap (the service sandbox must allow it); "" = beside the DB
     # SQLAlchemy URL; MySQL in production (mysql+pymysql://user:pw@localhost/db?charset=utf8mb4).
     # Empty = SQLite file at db_path.
     database_url: str = ""
@@ -177,6 +178,7 @@ class Config:
         allow = [h.strip().lower().lstrip(".") for h in g("CALLBACK_HOST_ALLOWLIST").split(",") if h.strip()]
         cfg = cls(
             db_path=db_path,
+            backup_dir=g("BACKUP_DIR"),
             database_url=g("DATABASE_URL"),
             secret_key=g("SECRET_KEY"),
             data_key=g("DATA_KEY"),

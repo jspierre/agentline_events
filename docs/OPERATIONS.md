@@ -38,7 +38,7 @@ password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re
 ## Backups and restore (v0.12.0+)
 
 The worker writes a backup every day at 3:00 local time (Settings > Alerts and backups) to
-`/var/lib/<instance>/backups/backup-YYYYMMDD-HHMMSS.json.gz`: every table, as compressed JSON, mode 0600,
+`/var/www/<site>/backups/<instance>/backup-YYYYMMDD-HHMMSS.json.gz` (see "Where backups live"): every table, as compressed JSON, mode 0600,
 readable only by the service user. Kept 14 days; the 3 newest are always kept. The format doesn't depend
 on the database type: a MySQL backup restores into a SQLite scratch install.
 
@@ -262,3 +262,13 @@ notices, alerts, the authenticator-app label for new sign-ins, and in the tool d
 instructions the assistant reads through the connector (refresh the connector in ChatGPT after a change).
 The "From name" for email defaults to "{assistant} Gateway", which follows the name. The site address,
 server paths, service names and database names keep "dante" and are not affected.
+
+## Where backups live (v0.12.4)
+
+Daily backups are in `/var/www/dante.jlssrv.com/backups/dante-gateway` (folder 0700, files 0600, owned by
+the service user). That is inside /var/www, so this server's nightly whole-server backup to S3 copies them
+off the server, and outside the web root (`html/`), so they are never served. The folder is
+`BRIDGE_BACKUP_DIR` in bridge.env (install.sh sets it and lets the sandboxed services write there;
+`--backup-dir DIR` picks another). If the folder's owner is ever reset (for example a recursive chown of
+the site folder), backups fail and the backup alert emails John; fix with
+`chown -R dante-gateway:dante-gateway /var/www/dante.jlssrv.com/backups/dante-gateway`.

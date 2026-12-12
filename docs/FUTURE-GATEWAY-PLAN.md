@@ -262,7 +262,7 @@ into a SQLite scratch install; every table's row count matched production and th
 the per-IP limit (429), oversized bodies refused, health stayed at a few ms, and the bad-signature alert
 fired within a minute. The scratch install (holding a copy of production data) was uninstalled at once.
 Release note: v0.12.0's first deploy failed to start for 24 s (a CLI bug, no requests lost); fixed and a
-CLI test added. Open: off-server copies of the backups (John to decide where).
+CLI test added. Off-server copies: v0.12.4 keeps the backups in /var/www/dante.jlssrv.com/backups/dante-gateway, which the server's nightly whole-server S3 backup includes (John, 2026-12-12).
 
 **Costs.** The account has no subscription plan (AgentLine's balance endpoint, checked 2026-12-12), so every text is paid from the balance at AgentLine's rates (incoming too); system texts count. Requested
 by John; capped by the restricted-reply cooldown and the notification cap.

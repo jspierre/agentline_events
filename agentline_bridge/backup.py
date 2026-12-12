@@ -35,6 +35,8 @@ class BackupError(Exception):
 
 
 def backup_dir(cfg: Config) -> str:
+    if cfg.backup_dir:  # set by install.sh, inside /var/www so the server's nightly S3 backup takes it
+        return cfg.backup_dir
     return os.path.join(os.path.dirname(os.path.abspath(cfg.db_path)), "backups")
 
 

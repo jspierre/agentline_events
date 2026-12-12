@@ -10,6 +10,9 @@
 #   --dev             development instance: plain-HTTP cookies, local callbacks allowed
 #   --smtp            ask for the SMTP (email) details even if they are already set
 #   --no-smtp         don't ask for SMTP details (set them later in the admin panel)
+#   --backup-dir DIR  where daily backups go (default /var/www/SITE/backups/NAME when the app is in
+#                     /var/www/SITE/html, so the server's nightly S3 backup includes them; else
+#                     /var/lib/NAME/backups). Not inside the web root.
 #
 # Sets up everything the gateway needs outside its folder and records it in
 # /var/lib/NAME/install-manifest.txt for deploy/uninstall.sh:
@@ -29,6 +32,7 @@ USE_SQLITE=0
 TEST_DB=0
 DEV=0
 SMTP_ASK=auto
+STORE_DIR=""
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 while [[ $# -gt 0 ]]; do
@@ -41,7 +45,8 @@ while [[ $# -gt 0 ]]; do
     --dev) DEV=1; shift ;;
     --smtp) SMTP_ASK=yes; shift ;;
     --no-smtp) SMTP_ASK=no; shift ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    --backup-dir) STORE_DIR="$2"; shift 2 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -131,6 +136,28 @@ chown root:"$INSTANCE" "$ENVF"; chmod 0640 "$ENVF"
 [[ -n "$(getenv BRIDGE_SECRET_KEY)" ]] || setenv BRIDGE_SECRET_KEY "$(rand 48)"
 [[ -n "$(getenv BRIDGE_DATA_KEY)" ]] || setenv BRIDGE_DATA_KEY "$("$VENV/bin/python" -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
 setenv BRIDGE_BIND_PORT "$PORT"
+
+# 5b. Daily backup folder (John, 2026-12-12: inside /var/www so the nightly whole-server S3 backup has it)
+if [[ -z "$STORE_DIR" ]]; then
+  STORE_DIR="$(getenv BRIDGE_BACKUP_DIR)"
+  if [[ -z "$STORE_DIR" ]]; then
+    if [[ "$APP_DIR" =~ ^/var/www/[^/]+/[^/]+$ ]]; then STORE_DIR="$(dirname "$APP_DIR")/backups/$INSTANCE"
+    else STORE_DIR="$STATE_DIR/backups"; fi
+  fi
+fi
+[[ "$STORE_DIR" = /* && "$STORE_DIR" != *" "* ]] || { echo "bad backup directory: $STORE_DIR" >&2; exit 2; }
+case "$STORE_DIR/" in "$APP_DIR"/*) echo "the backup directory can't be inside the app folder" >&2; exit 2 ;; esac
+PARENT="$(dirname "$STORE_DIR")"
+if [[ ! -d "$PARENT" ]]; then install -d -m 0755 "$PARENT"; record "backupparent=$PARENT"; fi
+install -d -m 0700 -o "$INSTANCE" -g "$INSTANCE" "$STORE_DIR"; record "backupdir=$STORE_DIR"
+OLD="$STATE_DIR/backups"
+if [[ "$STORE_DIR" != "$OLD" && -d "$OLD" ]]; then  # move backups made before the folder changed
+  find "$OLD" -maxdepth 1 -name 'backup-*.json.gz' -exec mv -n {} "$STORE_DIR/" \;
+  chown -R "$INSTANCE:$INSTANCE" "$STORE_DIR"; chmod 0600 "$STORE_DIR"/backup-* 2>/dev/null || true
+  rmdir "$OLD" 2>/dev/null || true
+fi
+setenv BRIDGE_BACKUP_DIR "$STORE_DIR"
+echo "daily backups: $STORE_DIR"
 if [[ $DEV -eq 1 ]]; then
   setenv BRIDGE_COOKIE_SECURE false
   setenv BRIDGE_DEV_ALLOW_LOCAL_CALLBACKS true
@@ -211,7 +238,7 @@ if [[ "$SMTP_ASK" != no && -t 0 ]]; then
 fi
 
 # 8. systemd units
-HARD="$(sed -e "s|@INSTANCE@|$INSTANCE|g" "$APP_DIR/deploy/hardening.conf")"
+HARD="$(sed -e "s|@INSTANCE@|$INSTANCE|g" -e "s|@BACKUP_DIR@|$STORE_DIR|g" "$APP_DIR/deploy/hardening.conf")"
 for kind in web worker; do
   UNIT="/etc/systemd/system/$INSTANCE-$kind.service"
   python3 - "$APP_DIR/deploy/gateway-$kind.service" "$UNIT" "$INSTANCE" "$APP_DIR" "$VENV" "$PORT" "$HARD" <<'PY'

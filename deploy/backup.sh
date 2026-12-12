@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Backups, as the service user with the installed venv and config.
 # Usage: sudo deploy/backup.sh [--instance NAME] now | list | restore FILE [--force] [--drill]
-#   now      write a backup to /var/lib/NAME/backups now
+#   now      write a backup now (to BRIDGE_BACKUP_DIR, normally /var/www/SITE/backups/NAME)
 #   list     list the backups there
 #   restore  stop both services, load FILE into this instance's database, start them again.
 #            Refuses a database that already has data unless --force (which replaces everything).
@@ -17,7 +17,8 @@ cd "$APP_DIR"
 run() { sudo -u "$INSTANCE" env BRIDGE_ENV_FILE="/etc/$INSTANCE/bridge.env" "/opt/$INSTANCE/venv/bin/python" -m agentline_bridge "$@"; }
 case "${1:-}" in
   now) run backup ;;
-  list) ls -l "/var/lib/$INSTANCE/backups" 2>/dev/null || echo "no backups yet" ;;
+  list) D=$(grep -E '^BRIDGE_BACKUP_DIR=' "/etc/$INSTANCE/bridge.env" | cut -d= -f2-); D=${D:-/var/lib/$INSTANCE/backups}
+        ls -l "$D" 2>/dev/null || echo "no backups yet in $D" ;;
   restore)
     FILE="${2:?usage: restore FILE [--force]}"; shift 2
     [[ -r "$FILE" ]] || { echo "can't read $FILE" >&2; exit 1; }

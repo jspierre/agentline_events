@@ -9,6 +9,7 @@ from unittest import mock
 from zoneinfo import ZoneInfo
 
 from agentline_bridge import alerts as A, backup as B, billing, contacts as C, settings as S
+from agentline_bridge.config import Config
 from agentline_bridge.db import Database, sqlite_url
 from tests.helpers import make_config, reset_database
 
@@ -230,3 +231,14 @@ class Cli(unittest.TestCase):
             r = subprocess.run([sys.executable, "-m", "agentline_bridge", *args], capture_output=True, text=True,
                                env=env, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), timeout=60)
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+
+
+class BackupFolder(unittest.TestCase):
+    def test_env_sets_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            envf = os.path.join(d, "bridge.env")
+            open(envf, "w").write(f"BRIDGE_DB_PATH={d}/x/bridge.db\nBRIDGE_BACKUP_DIR=/var/www/site/backups/gw\n")
+            cfg = Config.load(envf)
+            self.assertEqual(B.backup_dir(cfg), "/var/www/site/backups/gw")
+            open(envf, "w").write(f"BRIDGE_DB_PATH={d}/x/bridge.db\n")
+            self.assertEqual(B.backup_dir(Config.load(envf)), os.path.join(d, "x", "backups"))

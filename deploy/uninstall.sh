@@ -182,8 +182,15 @@ elif [[ ${#DBS[@]} -gt 0 || -n "$DB_USER" ]]; then
 fi
 
 # 7. Data, configuration and virtualenv
+STORE_DIR="$(mget backupdir)"; STORE_PARENT="$(mget backupparent)"
+if [[ -n "$STORE_DIR" && -d "$STORE_DIR" && "$STORE_DIR" != "$STATE_DIR"/* ]]; then
+  if confirm "Delete the daily backups in $STORE_DIR?"; then
+    rm -rf "$STORE_DIR"; REMOVED+=("daily backups $STORE_DIR")
+    [[ -n "$STORE_PARENT" ]] && rmdir "$STORE_PARENT" 2>/dev/null && REMOVED+=("empty folder $STORE_PARENT")
+  else KEPT+=("daily backups $STORE_DIR"); fi
+fi
 if [[ -d "$STATE_DIR" ]]; then
-  if confirm "Delete $STATE_DIR (SQLite database if any, daily backups in backups/, saved settings, manifest)?"; then
+  if confirm "Delete $STATE_DIR (SQLite database if any, saved settings, manifest)?"; then
     rm -rf "$STATE_DIR"; REMOVED+=("data directory $STATE_DIR")
   else KEPT+=("$STATE_DIR"); fi
 fi
