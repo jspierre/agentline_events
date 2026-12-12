@@ -10,11 +10,11 @@ Incoming SMS ─► AgentLine ─(signed webhook, Phase 2)─► this bridge ─
                                                                      existing AgentLine MCP ◄┘ ─► reply SMS
 ```
 
-Status: production runs v0.4.0 from the `master` branch. This `gateway` branch (0.5.0.dev1) is the
-**Dante Gateway** build, phase G1 (Foundation) of `docs/FUTURE-GATEWAY-PLAN.md`: same event handling,
-now with a Flask web process, a separate delivery worker, MySQL with Alembic migrations, and an admin
-panel at `/admin` with password + TOTP login. Production is not switched over until John approves.
-Acceptance results for v0.4.0: `docs/POC-TESTS.md`.
+Status (v0.5.0, 2026-12-12): **in production** as the **Dante Gateway**, phase G1 (Foundation) of
+`docs/FUTURE-GATEWAY-PLAN.md`: a Flask web process and a separate delivery worker on MySQL, with an
+admin panel at `/admin` (password + TOTP) and a call-to-email switch. It replaced the v0.4.0
+single-process bridge on 2026-12-12 with the same MCP URL, so Dante's subscriptions carried over.
+v0.4.0 acceptance results: `docs/POC-TESTS.md`. Operations: `docs/OPERATIONS.md`.
 
 ## Architecture
 

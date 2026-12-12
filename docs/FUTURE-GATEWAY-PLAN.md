@@ -81,9 +81,11 @@ What changes for Dante: the AgentLine plugin is removed from ChatGPT. Dante sees
 **Progress.** G1 built on the `gateway` branch (2026-12-12): Flask web process and separate worker,
 SQLAlchemy/Alembic with MySQL or SQLite, admin panel with password + TOTP, SQLite import, new install and
 uninstall scripts (apt packages, MySQL database and user, venv, two systemd units, fail2ban). Tested on
-SQLite and with a scratch install and uninstall. Still to do for G1: run the suite and a scratch install on
-MySQL (needs `/root/.my.cnf` filled in), then John's approval to replace the v0.4.0 service in production
-(import the SQLite data, same MCP URL, so Dante's subscriptions carry over).
+SQLite and with a scratch install and uninstall. Tested on MySQL 8.0.46 (81 tests, import
+rehearsal, scratch install and uninstall). **In production since 2026-12-12 as v0.5.0** (John approved):
+the v0.4.0 service was stopped, the gateway installed on the same port with the same MCP URL and AgentLine
+keys, and the SQLite data imported (Dante's two subscriptions carried over); about 7 seconds of downtime.
+The old `agentline-bridge` service is disabled but not yet removed (rollback path).
 
 **Added to G1 at John's request (2026-12-12):** an admin switch for incoming calls: to Dante, by email to
 John (like Call4Me), or both; SMTP relay details are asked for by the install and editable in the panel.
