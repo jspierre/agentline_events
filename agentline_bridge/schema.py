@@ -172,3 +172,50 @@ email_outbox = Table(
     UniqueConstraint("dedup_key", name="email_outbox_dedup"),
     Index("email_outbox_due", "status", "next_attempt_at"),
 )
+
+# --- OAuth 2.1 (G2, migration 0003) ----------------------------------------
+oauth_clients = Table(
+    "oauth_clients", metadata,
+    Column("client_id", String(64), primary_key=True),
+    Column("client_secret_hash", String(64)),          # sha256 hex; NULL for public clients
+    Column("client_name", String(128), nullable=False),
+    Column("redirect_uris", Text, nullable=False),     # JSON list
+    Column("token_auth_method", String(32), nullable=False),
+    Column("created_at", Ts, nullable=False),
+    Column("created_ip", String(64)),
+    Column("last_used_at", Ts),
+    Column("revoked_at", Ts),
+)
+
+oauth_codes = Table(
+    "oauth_codes", metadata,
+    Column("code_hash", String(64), primary_key=True),
+    Column("client_id", String(64), nullable=False),
+    Column("user_id", Integer, nullable=False),
+    Column("redirect_uri", Text, nullable=False),
+    Column("code_challenge", String(128), nullable=False),
+    Column("resource", String(255), nullable=False),
+    Column("scope", String(255), nullable=False),
+    Column("expires_at", Ts, nullable=False),
+    Column("used_at", Ts),
+)
+
+oauth_tokens = Table(
+    "oauth_tokens", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("token_hash", String(64), nullable=False),
+    Column("kind", String(8), nullable=False),         # access | refresh
+    Column("family_id", String(64), nullable=False),   # one per authorization; rotation stays in the family
+    Column("client_id", String(64), nullable=False),
+    Column("user_id", Integer, nullable=False),
+    Column("scope", String(255), nullable=False),
+    Column("resource", String(255), nullable=False),
+    Column("created_at", Ts, nullable=False),
+    Column("expires_at", Ts, nullable=False),
+    Column("used_at", Ts),                             # refresh tokens: when rotated
+    Column("revoked_at", Ts),
+    Column("last_used_at", Ts),
+    UniqueConstraint("token_hash", name="oauth_tokens_hash"),
+    Index("oauth_tokens_family", "family_id"),
+    Index("oauth_tokens_client", "client_id"),
+)

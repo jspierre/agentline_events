@@ -192,8 +192,9 @@ class EndToEnd(unittest.TestCase):
     def test_http_security(self):
         s, _, _ = post_json(self.bridge.base + "/mcp/" + "x" * 40, {"jsonrpc": "2.0", "id": 1, "method": "ping"})
         self.assertEqual(s, 404)
-        s, _, _ = post_json(self.bridge.base + "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"})
-        self.assertEqual(s, 404)
+        s, _, h = post_json(self.bridge.base + "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"})
+        self.assertEqual(s, 401)  # G2: OAuth-protected endpoint points to its metadata
+        self.assertIn("resource_metadata=", h.get("WWW-Authenticate", ""))
         s, _, _ = post_json(self.bridge.mcp_url, None, raw=b"x" * (300 * 1024))
         self.assertEqual(s, 413)
         s, r, _ = post_json(self.bridge.mcp_url, None, raw=b"{not json")

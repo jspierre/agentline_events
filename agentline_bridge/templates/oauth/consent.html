@@ -1,0 +1,13 @@
+{% extends "admin/base.html" %}{% block title %}Connect an app · Dante Gateway{% endblock %}
+{% block body %}<div class="login card wide"><h1>Allow “{{ client.client_name }}” to connect?</h1>
+<p>It will be able to use Dante's gateway as <b>{{ user.username }}</b>: see which events exist, subscribe to
+incoming texts and calls, and receive them.</p>
+<p class="muted small">It returns to <b>{{ redirect_host }}</b>. Registered {{ client.created_at|ts }}.
+If you didn't just start connecting an app (for example in ChatGPT's connector settings), choose Deny.</p>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% for k in ['client_id','redirect_uri','response_type','code_challenge','code_challenge_method','state','scope','resource'] %}
+{% if params.get(k) is not none %}<input type="hidden" name="{{ k }}" value="{{ params.get(k) }}">{% endif %}
+{% endfor %}
+<p><button class="primary" name="decision" value="allow">Allow</button> <button name="decision" value="deny">Deny</button></p>
+</form></div>{% endblock %}

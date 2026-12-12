@@ -84,10 +84,13 @@ def login():
                                    _ip())
         if not user:
             return render_template("admin/login.html", error="Wrong username or password."), 401
+        nxt = session.get("oauth_next")
         session.clear()
         session["pending_uid"], session["pending_at"] = user["id"], time.time()
+        if nxt:
+            session["oauth_next"] = nxt
         return redirect(url_for("admin.totp"))
-    return render_template("admin/login.html")
+    return render_template("admin/login.html", oauth=bool(session.get("oauth_next")))
 
 
 @admin_bp.route("/totp", methods=["GET", "POST"])
@@ -105,12 +108,15 @@ def totp():
         if not auth.check_totp(cfg, db, uid, request.form.get("code", "")[:10], _ip()):
             return render_template("admin/totp.html", error="That code didn't work."), 401
         user = db.one("SELECT * FROM admin_users WHERE id=?", (uid,))
+        nxt = session.get("oauth_next")
         session.clear()
         session.permanent = True
         now = time.time()
         session.update(uid=user["id"], ver=user["session_version"], login_at=now, seen=now)
         auth.audit(db, user["username"], "admin.login", {}, _ip())
         log.info("admin login ok user=%s from %s", user["username"], _ip())
+        if isinstance(nxt, str) and nxt.startswith("/oauth/authorize?") and "\\" not in nxt:
+            return redirect(nxt)  # back to the "connect ChatGPT" screen
         return redirect(url_for("admin.dashboard"))
     return render_template("admin/totp.html")
 
@@ -148,6 +154,21 @@ def subscriptions(user):
     _, db = _ctx()
     rows = db.query("SELECT * FROM subscriptions ORDER BY created_at DESC LIMIT 200")
     return render_template("admin/subscriptions.html", user=user, rows=rows)
+
+
+@admin_bp.post("/subscriptions/<sub_id>/end")
+@login_required
+def end_subscription(user, sub_id):
+    _, db = _ctx()
+    now = int(time.time())
+    with db.transaction() as c:
+        n = c.execute("UPDATE subscriptions SET status='cancelled', last_error='ended by admin' "
+                      "WHERE id=? AND status='active'", (sub_id[:64],)).rowcount
+        c.execute("UPDATE deliveries SET status='cancelled', last_error='subscription ended by admin' "
+                  "WHERE subscription_id=? AND status='pending'", (sub_id[:64],))
+    auth.audit(db, user["username"], "subscription.end", {"subscription_id": sub_id[:64], "ended": n}, _ip())
+    flash("Subscription ended: no more events go to it." if n else "It wasn't active.")
+    return redirect(url_for("admin.subscriptions"))
 
 
 @admin_bp.get("/deliveries")
@@ -350,3 +371,40 @@ def retry_email(user, eid):
     auth.audit(db, user["username"], "email.retry", {"email_id": eid, "requeued": n}, _ip())
     flash("Requeued." if n else "Nothing to requeue.")
     return redirect(url_for("admin.emails"))
+
+
+# --- connected apps (OAuth clients and their tokens) -----------------------------
+
+@admin_bp.get("/apps")
+@login_required
+def apps(user):
+    cfg, db = _ctx()
+    now = int(time.time())
+    rows = db.query("SELECT c.client_id, c.client_name, c.redirect_uris, c.token_auth_method, c.created_at, "
+                    "c.last_used_at, c.revoked_at, "
+                    "(SELECT COUNT(*) FROM oauth_tokens t WHERE t.client_id=c.client_id AND t.kind='refresh' "
+                    " AND t.revoked_at IS NULL AND t.used_at IS NULL AND t.expires_at>?) AS active "
+                    "FROM oauth_clients c ORDER BY c.revoked_at IS NOT NULL, c.created_at DESC LIMIT 200", (now,))
+    from urllib.parse import urlsplit
+    view = []
+    for r in rows:
+        d = dict(r)
+        d["hosts"] = ", ".join(sorted({urlsplit(u).netloc for u in json.loads(r["redirect_uris"])}))
+        view.append(d)
+    from .oauth import resource_id
+    return render_template("admin/apps.html", user=user, rows=view, legacy=cfg.legacy_token_url_enabled,
+                           mcp_url=resource_id(cfg))
+
+
+@admin_bp.post("/apps/<client_id>/revoke")
+@login_required
+def revoke_app(user, client_id):
+    _, db = _ctx()
+    now = int(time.time())
+    with db.transaction() as c:
+        n = c.execute("UPDATE oauth_clients SET revoked_at=? WHERE client_id=? AND revoked_at IS NULL",
+                      (now, client_id[:64])).rowcount
+        c.execute("UPDATE oauth_tokens SET revoked_at=? WHERE client_id=? AND revoked_at IS NULL", (now, client_id[:64]))
+    auth.audit(db, user["username"], "oauth.client_revoked", {"client_id": client_id[:64]}, _ip())
+    flash("Disconnected. That app has to be added again in ChatGPT to reconnect." if n else "Already removed.")
+    return redirect(url_for("admin.apps"))

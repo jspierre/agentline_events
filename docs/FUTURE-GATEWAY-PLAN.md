@@ -93,6 +93,11 @@ John (like Call4Me), or both; SMTP relay details are asked for by the install an
 an Advanced section for the more complicated settings. Only bootstrap values stay in the env file. Later
 phases (rules, scripts, contacts, approvals) follow the same rule.
 
+**G2 (OAuth) built 2026-12-12 (v0.6.0):** OAuth 2.1 authorization server in the gateway (custom, no
+Authlib: one owner, opaque hashed tokens, DCR with a redirect allowlist, PKCE S256, RFC 8707/9207), the
+`/mcp` endpoint requires a token, the old token URL is a panel switch, Connected apps page. 98 tests on
+SQLite and MySQL. Exit test (ChatGPT connected through OAuth, token URL retired) needs John to reconnect.
+
 The current bridge service keeps running until the gateway takes over at G7, so Dante is never without texts. Because the gateway grows from the same code, cutover is an upgrade with a data migration, not a switch between two systems.
 
 ## Technology (decided 2026-12-12: pure Python)

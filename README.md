@@ -114,8 +114,13 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 
 ## Security notes
 
-- MCP access uses a 256-bit capability URL, because ChatGPT custom servers support only OAuth or no auth.
-  Treat the URL as a password. OAuth 2.1 is planned for Phase 4.
+- MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
+  (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
+  sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens
+  bound to the `/mcp` resource, `iss` in the response (RFC 9207). Tokens are opaque and stored only as
+  SHA-256 hashes; access tokens last 1 h, refresh tokens rotate on every use and a replayed one revokes
+  the whole chain. Connected apps can be disconnected in the panel. The old capability URL
+  `/mcp/<token>` works only while the "Allow the old secret-URL connection" setting is on.
 - Message bodies are untrusted. The event description and server instructions tell ChatGPT so.
   The bridge never acts on message content and has no tools that send anything.
 - The service runs as an unprivileged user under strict systemd sandboxing, with request size limits,

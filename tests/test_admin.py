@@ -142,6 +142,18 @@ class AdminTests(unittest.TestCase):
                    data={"csrf_token": csrf(page.get_data(as_text=True)), "username": "john", "password": PW})
         self.assertEqual(r.status_code, 302)
 
+    def test_end_subscription(self):
+        now = int(time.time())
+        self.db.execute("INSERT INTO subscriptions(id, principal, name, arguments_json, url, secret, created_at, "
+                        "refreshed_at, expires_at, status) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        ("sub_x", "owner", "sms.received", "{}", "https://example.com/cb", "whsec_x", now, now,
+                         now + 3600, "active"))
+        self.login()
+        page = self.c.get("/admin/subscriptions").get_data(as_text=True)
+        self.c.post("/admin/subscriptions/sub_x/end", data={"csrf_token": csrf(page)})
+        self.assertEqual(self.db.one("SELECT status FROM subscriptions WHERE id='sub_x'")["status"], "cancelled")
+        self.assertIn("subscription.end", self.c.get("/admin/audit").get_data(as_text=True))
+
     def test_short_password_rejected(self):
         with self.assertRaises(auth.AuthError):
             auth.create_user(self.cfg, self.db, "x", "short")
@@ -152,8 +164,9 @@ class SqliteImport(unittest.TestCase):
         import os
         import shutil
         import sqlite3
-        src = "/var/lib/agentline-bridge/bridge.db"
-        if not os.access(src, os.R_OK):
+        src = next((p for p in ("/var/lib/agentline-bridge/bridge.db", "/root/agentline-bridge-final-at-cutover.db")
+                    if os.access(p, os.R_OK)), "")
+        if not src:
             self.skipTest("no readable production database on this machine")
         tmp = tempfile.mkdtemp()
         copy = os.path.join(tmp, "v0.db")
@@ -181,5 +194,5 @@ class Migrations(unittest.TestCase):
         cfg = make_config(tempfile.mkdtemp())
         db = Database(cfg.db_url)
         upgrade(db.engine)
-        self.assertEqual(current_revision(db.engine), "0002")
+        self.assertEqual(current_revision(db.engine), "0003")
         db.close()

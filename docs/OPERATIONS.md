@@ -35,6 +35,18 @@ ChatGPT, then ask Dante to re-subscribe. Losing `BRIDGE_DATA_KEY` makes the encr
 password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re-enter them and run
 `deploy/admin.sh reset-totp <user>`.
 
+## Connecting ChatGPT (OAuth, v0.6.0+)
+
+1. In ChatGPT, add a connector with the URL `https://dante.jlssrv.com/mcp` and authentication **OAuth**
+   (no client ID or secret needed: ChatGPT registers itself).
+2. ChatGPT opens the gateway's sign-in: password, authenticator code, then **Allow**.
+3. Ask Dante (in his dot) to subscribe to `sms.received` and `call.completed` through the new connector.
+4. In the panel: Subscriptions > **End** the old subscriptions (those created through the old connector),
+   remove the old connector in ChatGPT, then Settings > turn off "Allow the old secret-URL connection".
+
+Connected apps (panel) lists each app with a Disconnect button. Token lifetimes, the redirect allowlist and
+registration on/off are Advanced settings under "ChatGPT connection".
+
 ## Admin users
 
 ```bash

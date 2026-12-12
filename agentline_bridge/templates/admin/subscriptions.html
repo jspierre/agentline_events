@@ -1,6 +1,7 @@
 {% extends "admin/base.html" %}{% block body %}<h1>Subscriptions</h1>
-<table><tr><th>ID</th><th>Event</th><th>Status</th><th>Arguments</th><th>Callback host</th><th>Created</th><th>Renew before</th><th>Last delivery</th><th>Last error</th></tr>
+<table><tr><th>ID</th><th>Event</th><th>Status</th><th>Arguments</th><th>Callback host</th><th>Created</th><th>Renew before</th><th>Last delivery</th><th>Last error</th><th></th></tr>
 {% for s in rows %}<tr><td class="mono">{{ s.id }}</td><td><code>{{ s.name }}</code></td>
 <td><span class="pill {{ 'ok' if s.status=='active' else '' }}">{{ s.status }}</span></td><td class="mono">{{ s.arguments_json }}</td>
-<td>{{ s.url|host }}</td><td>{{ s.created_at|ts }}</td><td>{{ s.expires_at|ts }}</td><td>{{ s.last_delivery_at|ts }}</td><td>{{ s.last_error or '-' }}</td></tr>
-{% else %}<tr><td colspan="9" class="muted">None.</td></tr>{% endfor %}</table>{% endblock %}
+<td>{{ s.url|host }}</td><td>{{ s.created_at|ts }}</td><td>{{ s.expires_at|ts }}</td><td>{{ s.last_delivery_at|ts }}</td><td>{{ s.last_error or '-' }}</td>
+<td>{% if s.status=='active' %}<form class="inline" method="post" action="{{ url_for('admin.end_subscription', sub_id=s.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>End</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="10" class="muted">None.</td></tr>{% endfor %}</table>{% endblock %}

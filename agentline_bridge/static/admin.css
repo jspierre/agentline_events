@@ -29,3 +29,4 @@ pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow:aut
 label.check{display:block;color:var(--fg);font-size:14px;margin:4px 0}label.check.inline{display:inline;margin-left:6px}
 details summary{cursor:pointer}details[open] summary{margin-bottom:6px}
 button[disabled]{opacity:.5;cursor:not-allowed}
+.login.wide{max-width:520px}

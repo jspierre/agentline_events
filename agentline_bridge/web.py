@@ -166,13 +166,9 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
         return jsonify(ready=ok, db=db_ok, worker=w), (200 if ok else 503)
 
     # -- MCP -------------------------------------------------------------------
-    @app.route("/mcp/<token>", methods=["GET", "POST", "DELETE"])
-    @csrf.exempt
-    def mcp_endpoint(token):
-        if not cfg.mcp_path_token or not hmac.compare_digest(token.encode(), cfg.mcp_path_token.encode()):
-            if request.method == "POST":
-                log.warning("mcp request with bad path token from %s", client_ip())
-            abort(404)
+    from . import oauth
+
+    def handle_mcp():
         if request.method != "POST":
             return jsonify(error="use POST"), 405, {"Allow": "POST"}
         if not limiter.allow(client_ip()):
@@ -192,6 +188,33 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
         if result is None:
             return "", 202, extra
         return jsonify(result), 200, extra
+
+    @app.route("/mcp", methods=["GET", "POST", "DELETE"])
+    @csrf.exempt
+    def mcp_oauth():
+        """OAuth-protected MCP endpoint (G2): `Authorization: Bearer <access token>`."""
+        if not oauth.check_bearer(cfg, db, request.headers.get("Authorization")):
+            error = "invalid_token" if request.headers.get("Authorization") else None
+            if request.method == "POST":
+                log.info("mcp request without a valid token from %s", client_ip())
+            resp = jsonify(error="unauthorized", error_description="sign in through ChatGPT's connector settings")
+            return resp, 401, {"WWW-Authenticate": oauth.www_authenticate(cfg, error)}
+        return handle_mcp()
+
+    @app.route("/mcp/<token>", methods=["GET", "POST", "DELETE"])
+    @csrf.exempt
+    def mcp_endpoint(token):
+        """Pre-OAuth capability URL; kept until ChatGPT is reconnected with OAuth (admin setting)."""
+        if not cfg.legacy_token_url_enabled or not cfg.mcp_path_token \
+                or not hmac.compare_digest(token.encode(), cfg.mcp_path_token.encode()):
+            if request.method == "POST":
+                log.warning("mcp request with bad or retired path token from %s", client_ip())
+            abort(404)
+        return handle_mcp()
+
+    app.register_blueprint(oauth.oauth_bp)
+    for view in (oauth.register, oauth.token, oauth.revoke):
+        csrf.exempt(view)
 
     # -- AgentLine webhook ---------------------------------------------------
     @app.post("/webhooks/agentline")

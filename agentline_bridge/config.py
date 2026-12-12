@@ -58,6 +58,16 @@ class Config:
     timezone: str = "America/Chicago"
     # Where incoming calls go: dante | email | both (admin panel setting)
     call_routing: str = "dante"
+    # OAuth 2.1 for the MCP endpoint (G2)
+    oauth_access_ttl_s: int = 3600
+    oauth_refresh_ttl_s: int = 30 * 86400
+    oauth_code_ttl_s: int = 300
+    oauth_redirect_prefixes: list[str] = field(default_factory=lambda: [
+        "https://chatgpt.com/connector_platform_oauth_redirect", "https://chatgpt.com/connector/oauth/"])
+    oauth_registration_enabled: bool = True
+    oauth_max_clients: int = 25
+    # The pre-OAuth capability URL /mcp/<token>; switch off once ChatGPT is reconnected with OAuth.
+    legacy_token_url_enabled: bool = True
     bind_host: str = "127.0.0.1"
     bind_port: int = 8791
     public_base_url: str = "https://dante.jlssrv.com"
@@ -134,6 +144,7 @@ class Config:
             call_email_to=g("CALL_EMAIL_TO"),
             timezone=g("TIMEZONE", "America/Chicago"),
             call_routing=g("CALL_ROUTING", "dante"),
+            legacy_token_url_enabled=_bool(g("LEGACY_TOKEN_URL_ENABLED"), True),
             bind_host=g("BIND_HOST", "127.0.0.1"),
             bind_port=int(g("BIND_PORT", "8791")),
             public_base_url=g("PUBLIC_BASE_URL", "https://dante.jlssrv.com").rstrip("/"),

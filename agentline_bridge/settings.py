@@ -30,7 +30,7 @@ _HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 @dataclass(frozen=True)
 class Setting:
     name: str                # Config attribute and database key
-    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url
+    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url | urls
     label: str
     help: str = ""
     section: str = "General"
@@ -71,6 +71,10 @@ SETTINGS: list[Setting] = [
             help="The sender name shown in your inbox, e.g. Dante Gateway. Leave empty to show only the address."),
     Setting("smtp_from", "email", "From address", section="Email (SMTP)",
             help="Must be an address the SMTP server is allowed to send as."),
+    Setting("legacy_token_url_enabled", "bool", "Allow the old secret-URL connection", section="ChatGPT connection",
+            help="The pre-OAuth address /mcp/<token>. Turn this off once ChatGPT is connected with OAuth "
+                 "(the Connected apps page shows when it is).",
+            warn="While on, anyone with the old URL can use the MCP server without signing in."),
     Setting("timezone", "timezone", "Time zone", section="General",
             help="Used for times in emails, e.g. America/Chicago."),
     Setting("agentline_webhook_enabled", "bool", "Receive AgentLine events", section="General",
@@ -90,6 +94,21 @@ SETTINGS: list[Setting] = [
     Setting("hangup_attempts", "int", "Hang-up attempts", section="AgentLine", advanced=True, min=1, max=10),
     Setting("hangup_timeout_s", "float", "Hang-up request timeout", section="AgentLine", advanced=True,
             min=1, max=60, unit="seconds"),
+    Setting("oauth_registration_enabled", "bool", "Allow new apps to register", section="ChatGPT connection",
+            advanced=True, help="ChatGPT registers itself once when you add the connector. Existing connections "
+                                "keep working when this is off."),
+    Setting("oauth_redirect_prefixes", "urls", "Allowed sign-in return addresses", section="ChatGPT connection",
+            advanced=True, help="Comma-separated https URL prefixes an app may register as its redirect URI. "
+                                "Default: ChatGPT's two connector callback addresses."),
+    Setting("oauth_max_clients", "int", "Most registered apps", section="ChatGPT connection", advanced=True,
+            min=1, max=500),
+    Setting("oauth_access_ttl_s", "int", "Access token lifetime", section="ChatGPT connection", advanced=True,
+            min=300, max=86400, unit="seconds", help="ChatGPT renews it with the refresh token."),
+    Setting("oauth_refresh_ttl_s", "int", "Stay connected for (refresh token lifetime)", section="ChatGPT connection",
+            advanced=True, min=3600, max=365 * 86400, unit="seconds",
+            help="Each renewal starts a new period. After this long unused, you sign in again from ChatGPT."),
+    Setting("oauth_code_ttl_s", "int", "Sign-in code lifetime", section="ChatGPT connection", advanced=True,
+            min=30, max=600, unit="seconds"),
     Setting("max_attempts", "int", "Delivery attempts before giving up", section="Delivery", advanced=True,
             min=1, max=50, help="Applies to ChatGPT deliveries and emails."),
     Setting("backoff_base_s", "float", "First retry delay", section="Delivery", advanced=True, min=1, max=3600,
@@ -130,7 +149,7 @@ SETTINGS: list[Setting] = [
             min=1024, max=16 * 1024 * 1024, unit="bytes"),
 ]
 BY_NAME = {s.name: s for s in SETTINGS}
-SECTION_ORDER = ["Calls", "Email (SMTP)", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
+SECTION_ORDER = ["Calls", "Email (SMTP)", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
 
 
 class SettingError(ValueError):
@@ -164,6 +183,12 @@ def parse(s: Setting, raw: str):
             if not _HOST_RE.match(h):
                 raise SettingError(f"{h!r} is not a host name")
         return hosts
+    if s.kind == "urls":
+        urls = [u.strip() for u in v.replace("\n", ",").split(",") if u.strip()]
+        for u in urls:
+            if not re.match(r"^https://[A-Za-z0-9.-]+(:\d+)?/[^\s#]*$", u):
+                raise SettingError(f"{u!r} is not an https URL")
+        return urls
     if s.kind == "timezone":
         from zoneinfo import ZoneInfo
         try:
@@ -185,7 +210,7 @@ def parse(s: Setting, raw: str):
 def to_text(s: Setting, value) -> str:
     if s.kind == "bool":
         return "true" if value else "false"
-    if s.kind == "hosts":
+    if s.kind in ("hosts", "urls"):
         return ",".join(value or [])
     if isinstance(value, float) and value.is_integer():
         return str(int(value))

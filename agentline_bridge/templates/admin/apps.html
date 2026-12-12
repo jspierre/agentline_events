@@ -1,0 +1,10 @@
+{% extends "admin/base.html" %}{% block body %}<h1>Connected apps</h1>
+<p class="muted">Apps that signed in with OAuth to use <code>{{ mcp_url }}</code>, for example ChatGPT's connector for Dante.</p>
+{% if legacy %}<div class="flash">The old secret-URL connection is still allowed. Once ChatGPT is connected here with OAuth,
+turn off "Allow the old secret-URL connection" in <a href="{{ url_for('admin.settings_page') }}">Settings</a>.</div>{% endif %}
+<table><tr><th>App</th><th>Returns to</th><th>Client</th><th>Registered</th><th>Last used</th><th>Signed in</th><th></th></tr>
+{% for a in rows %}<tr><td>{{ a.client_name }}<br><span class="mono muted">{{ a.client_id }}</span></td><td>{{ a.hosts }}</td>
+<td>{{ 'public (PKCE)' if a.token_auth_method == 'none' else 'confidential' }}</td><td>{{ a.created_at|ts }}</td><td>{{ a.last_used_at|ts }}</td>
+<td>{% if a.revoked_at %}<span class="pill">removed {{ a.revoked_at|ts }}</span>{% elif a.active %}<span class="pill ok">yes</span>{% else %}<span class="pill">no</span>{% endif %}</td>
+<td>{% if not a.revoked_at %}<form class="inline" method="post" action="{{ url_for('admin.revoke_app', client_id=a.client_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Disconnect</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">None yet. In ChatGPT, add the connector with the URL above and OAuth.</td></tr>{% endfor %}</table>{% endblock %}
