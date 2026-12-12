@@ -124,12 +124,13 @@ def _split(body: str, reserve: int, marks_order) -> list[str]:
 SENTENCE, CLAUSE, WORD = (". ", "! ", "? ", "\n"), (", ", "; ", ": "), (" ",)
 
 
-def split_text(body: str, numbered: bool = True) -> list[str]:
+def split_text(body: str, numbered: bool = False) -> list[str]:
     """Split a long text into parts that each fit one SMS, using as few parts as possible and, among those,
     the most natural breaks (sentence, then clause, then word).
 
     AgentLine sends a long text as several SMS that John's phone shows as separate texts, out of order
-    (2026-12-12), so the gateway splits it itself and sends the parts in order, numbered "(1/3)".
+    (2026-12-12), so the gateway splits it itself and sends the parts in order ("(1/3)" labels only if the
+    sms_number_parts setting is on; John turned them off).
     """
     if segments(body) <= 1:
         return [body]
@@ -597,7 +598,7 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
         out = {"status": "sent", "contactId": contact["id"], "messageId": first["provider_message_id"],
                "parts": len(rows)}
         if len(rows) > 1:
-            out["note"] = (f"Long text: sent as {len(rows)} separate numbered texts, in order. Shorter texts "
+            out["note"] = (f"Long text: sent as {len(rows)} separate texts, in order. Shorter texts "
                            "(under 160 plain characters) go as one.")
         return out
     if i > 0:

@@ -91,7 +91,7 @@ class Config:
     sms_max_attempts: int = 5
     sms_plain_punctuation: bool = True
     sms_split_long: bool = True
-    sms_number_parts: bool = True
+    sms_number_parts: bool = False  # John, 2026-12-12: parts go out in order; no (1/2) labels
     sms_part_gap_s: int = 3
     # The pre-OAuth capability URL /mcp/<token>; switch off once ChatGPT is reconnected with OAuth.
     legacy_token_url_enabled: bool = True

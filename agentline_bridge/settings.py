@@ -115,7 +115,9 @@ SETTINGS: list[Setting] = [
             advanced=True, help="AgentLine's own split arrives as separate texts in random order on some phones. "
                                 "With this on, the gateway splits at sentence or word breaks and sends each part "
                                 "after the one before. Each part is billed as a text."),
-    Setting("sms_number_parts", "bool", "Number the parts, e.g. (1/2)", section="Approvals", advanced=True),
+    Setting("sms_number_parts", "bool", "Number the parts, e.g. (1/2)", section="Approvals", advanced=True,
+            help="Off by default: parts are sent in order with a pause. Turn on only if parts arrive out of "
+                 "order on someone's phone."),
     Setting("sms_part_gap_s", "int", "Pause between parts", section="Approvals", advanced=True, min=0, max=30,
             unit="seconds"),
     Setting("sms_max_attempts", "int", "Attempts for a system text before giving up", section="Approvals",

@@ -96,7 +96,7 @@ SEND_TOOLS = [
                        "'queued': AgentLine didn't answer; the gateway retries. Errors: opted_out, "
                        "contact_not_allowed, not_permitted, rate_limited, rejected_by_carrier_review (reword; no "
                        "ads, link shorteners or prohibited topics). A text over 160 plain characters (70 with "
-                       "an emoji) is sent as several numbered texts in order, each billed: prefer short texts. "
+                       "an emoji) is sent as several texts in order, each billed: prefer short texts. "
                        "Each call sends once: don't call again to 'make sure'. Costs money: send only when John "
                        "asked for it or the task needs it.",
         "inputSchema": {"type": "object", "additionalProperties": False, "required": ["body"], "properties": {

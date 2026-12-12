@@ -289,7 +289,7 @@ class DanteSends(Base):
         self.assertEqual(G.segments("\U0001F600" + "x" * 69), 2)
         r = self.tool("send_sms", contact_id=c["id"], body="\U0001F600" + "x" * 100)["structuredContent"]
         self.assertEqual(r["parts"], 2)
-        self.assertIn("separate numbered texts", r["note"])
+        self.assertIn("separate texts, in order", r["note"])
         S.put(self.cfg, self.db, "sms_plain_punctuation", False, "test")
         self.tool("send_sms", contact_id=c["id"], body="a \u2014 b")
         self.assertEqual(self.al.sent[-1][1], "a \u2014 b")
@@ -304,23 +304,25 @@ class DanteSends(Base):
         r = self.tool("send_sms", contact_id=c["id"], body=body)["structuredContent"]
         self.assertEqual((r["status"], r["parts"]), ("sent", 2))
         texts = [b for _, b in self.al.sent]
-        self.assertTrue(texts[0].endswith("(1/2)") and texts[1].endswith("(2/2)"))
+        self.assertNotIn("(1/2)", texts[0])  # no part labels by default (John)
+        self.assertTrue(texts[1].endswith("This is the end."))
         self.assertTrue(all(G.segments(t) == 1 for t in texts))
-        self.assertTrue(texts[0].startswith("Hi John") and "This is the end. (2/2)" in texts[1])
-        self.assertFalse(texts[0][:-6].endswith(("sho", "phon")))  # whole words only
-        joined = " ".join(re.sub(r" \(\d/2\)$", "", t) for t in texts)
-        self.assertEqual(joined, body)
+        self.assertTrue(texts[0].startswith("Hi John"))
+        self.assertEqual(" ".join(texts), body)  # whole words, nothing added or lost
+        S.put(self.cfg, self.db, "sms_number_parts", True, "test")
+        self.tool("send_sms", contact_id=c["id"], body=body)
+        self.assertTrue(self.al.sent[2][1].endswith("(1/2)") and self.al.sent[3][1].endswith("(2/2)"))
 
     def test_split_unit(self):
         self.assertEqual(G.split_text("short"), ["short"])
         two = "First sentence is right here and is fairly long. " * 2 + "Second part follows, " * 4
-        parts = G.split_text(two)
+        parts = G.split_text(two, numbered=True)
         self.assertEqual(len(parts), 2)
         self.assertRegex(parts[0], r"long\. \(1/2\)$")  # a sentence break when it costs no extra part
         long_words = " ".join(["word"] * 120)  # 599 characters, no sentence breaks
         parts = G.split_text(long_words)
         self.assertTrue(all(G.segments(p) == 1 for p in parts))
-        self.assertEqual(" ".join(re.sub(r" \(\d/\d\)$", "", p) for p in parts), long_words)
+        self.assertEqual(" ".join(parts), long_words)
         emoji = G.split_text("\U0001F600 " + "x " * 80)  # the emoji part is limited to 70 characters
         self.assertEqual(len(emoji), 2)
         self.assertTrue(all(G.segments(p) == 1 for p in emoji))
@@ -340,7 +342,8 @@ class DanteSends(Base):
         self.db.execute("UPDATE sms_outbox SET next_attempt_at=0 WHERE status='pending'")
         for _ in range(n + 1):
             self.send()
-        self.assertEqual([b[-5:] for _, b in self.al.sent[1:]], [f"({i}/{n})" for i in range(1, n + 1)])
+        rows = self.db.query("SELECT body FROM sms_outbox WHERE group_key='g1' ORDER BY part")
+        self.assertEqual([b for _, b in self.al.sent[1:]], [r["body"] for r in rows])  # sent in part order
         # A part refused for good stops the rest.
         with self.db.transaction() as conn:
             G.queue_sms(conn, cfg=self.cfg, dedup_key="g2", kind="approved", to="+15045550120",
