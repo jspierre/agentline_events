@@ -248,6 +248,52 @@ class DanteSends(Base):
         self.assertIn(("+15045550150", "Hi, it's Dante"), self.al.sent)
         self.assertEqual(self.outbox("approved"), [])  # they never messaged in: no "approved" text
 
+    def test_never_sent_twice_when_worker_runs_meanwhile(self):
+        # 2026-12-12: the worker picked up the row send_sms was sending, and John got the text twice.
+        c = C.create(self.db, {"name": "John2", "phones": ["+15045550190"]}, "admin:john")
+        al = self.al
+
+        def slow_agentline(cfg, to, body):
+            G.SmsSender(self.cfg, self.db).run_once()  # the worker wakes up while AgentLine is answering
+            return al(cfg, to, body)
+        with mock.patch.object(G, "post_sms", slow_agentline):
+            r = self.tool("send_sms", contact_id=c["id"], body="once")
+        self.assertEqual(r["structuredContent"]["status"], "sent")
+        self.assertEqual(len(self.al.sent), 1)
+        self.send()
+        self.assertEqual(len(self.al.sent), 1)
+
+    def test_stuck_sending_row_retried(self):
+        c = C.create(self.db, {"name": "Ann", "phones": ["+15045550120"]}, "admin:john")
+        with self.db.transaction() as conn:
+            G.queue_sms(conn, dedup_key="x", kind="dante", to="+15045550120", body="hi", contact_id=c["id"],
+                        status="sending")
+        self.send()
+        self.assertEqual(self.al.sent, [])  # someone is sending it
+        self.db.execute("UPDATE sms_outbox SET next_attempt_at=?", (int(time.time()) - 3600,))
+        self.send()
+        self.assertEqual(len(self.al.sent), 1)
+
+    def test_plain_punctuation_and_parts(self):
+        c = C.create(self.db, {"name": "Ann", "phones": ["+15045550120"]}, "admin:john")
+        body = ("Hi John! This is the outbound test from Dante Bridge. If it reached your phone, let me know "
+                "here in ChatGPT. Thanks! \u2014 Dante")
+        self.assertEqual(G.segments(body), 2)  # the em dash forces 70-character parts
+        r = self.tool("send_sms", contact_id=c["id"], body=body)["structuredContent"]
+        self.assertEqual(r["parts"], 1)
+        self.assertTrue(self.al.sent[0][1].endswith("Thanks! - Dante"))
+        self.assertEqual(G.plain_text("\u201cOK\u201d \u2026 it\u2019s"), '"OK" ... it\'s')
+        self.assertEqual(G.segments("x" * 160), 1)
+        self.assertEqual(G.segments("x" * 161), 2)
+        self.assertEqual(G.segments("\U0001F600" + "x" * 60), 1)
+        self.assertEqual(G.segments("\U0001F600" + "x" * 69), 2)
+        r = self.tool("send_sms", contact_id=c["id"], body="\U0001F600" + "x" * 100)["structuredContent"]
+        self.assertEqual(r["parts"], 2)
+        self.assertIn("separate texts", r["note"])
+        S.put(self.cfg, self.db, "sms_plain_punctuation", False, "test")
+        self.tool("send_sms", contact_id=c["id"], body="a \u2014 b")
+        self.assertEqual(self.al.sent[-1][1], "a \u2014 b")
+
     def test_refusals(self):
         for st, code in (("opt_out", "opted_out"), ("reject", "contact_not_allowed"), ("drop", "contact_not_allowed")):
             c = C.create(self.db, {"name": st, "phones": [f"+1504555016{len(st)}"], "status": st}, "admin:john")

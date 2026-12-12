@@ -73,13 +73,40 @@ def post_sms(cfg: Config, to: str, body: str) -> tuple[int | None, dict | None, 
         return None, None, type(e).__name__
 
 
-def queue_sms(conn, *, dedup_key: str, kind: str, to: str, body: str, contact_id: str | None = None) -> bool:
+# Characters outside the GSM-7 alphabet force UCS-2 encoding (70 characters a part instead of 160), so a
+# short text with one em dash arrives in pieces. These have plain equivalents (John, 2026-12-12).
+PLAIN = {"\u2014": "-", "\u2013": "-", "\u2012": "-", "\u2010": "-", "\u2011": "-", "\u2212": "-",
+         "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u2032": "'", "\u201c": '"', "\u201d": '"', "\u201e": '"',
+         "\u2033": '"', "\u2026": "...", "\u00a0": " ", "\u2009": " ", "\u200a": " ", "\u202f": " ", "\u2007": " ",
+         "\u200b": "", "\u2022": "-", "\u00b7": "-", "\u2122": "TM", "\u00ab": '"', "\u00bb": '"'}
+GSM7 = set("@\u00a3$\u00a5\u00e8\u00e9\u00f9\u00ec\u00f2\u00c7\n\u00d8\u00f8\r\u00c5\u00e5\u0394_\u03a6\u0393\u039b\u03a9\u03a0\u03a8\u03a3\u0398\u039e\u00c6\u00e6\u00df\u00c9 !\"#\u00a4%&'()*+,-./0123456789:;<=>?"
+           "\u00a1ABCDEFGHIJKLMNOPQRSTUVWXYZ\u00c4\u00d6\u00d1\u00dc\u00a7\u00bfabcdefghijklmnopqrstuvwxyz\u00e4\u00f6\u00f1\u00fc\u00e0")
+GSM7_EXT = set("^{}\\[~]|\u20ac")  # count as two characters
+
+
+def plain_text(body: str) -> str:
+    return "".join(PLAIN.get(ch, ch) for ch in body)
+
+
+def segments(body: str) -> int:
+    """How many parts a carrier splits this text into."""
+    if all(ch in GSM7 or ch in GSM7_EXT for ch in body):
+        n = sum(2 if ch in GSM7_EXT else 1 for ch in body)
+        return 1 if n <= 160 else -(-n // 153)
+    n = sum(2 if ord(ch) > 0xFFFF else 1 for ch in body)  # UTF-16 units
+    return 1 if n <= 70 else -(-n // 67)
+
+
+def queue_sms(conn, *, dedup_key: str, kind: str, to: str, body: str, contact_id: str | None = None,
+              cfg: Config | None = None, status: str = "pending") -> bool:
+    if cfg is None or cfg.sms_plain_punctuation:
+        body = plain_text(body)
     now = int(time.time())
     if conn.execute("SELECT 1 FROM sms_outbox WHERE dedup_key=?", (dedup_key[:191],)).fetchone():
         return False
     conn.execute("INSERT INTO sms_outbox(dedup_key, kind, contact_id, to_number, body, status, attempts, "
                   "next_attempt_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                  (dedup_key[:191], kind, contact_id, to, body, "pending", 0, now, now))
+                  (dedup_key[:191], kind, contact_id, to, body, status, 0, now, now))
     return True
 
 
@@ -109,8 +136,16 @@ def send_outbox_row(db: Database, cfg: Config, row) -> str:
     return _record_result(db, cfg, row, status, detail, error)
 
 
+def claim(db: Database, row_id: int) -> bool:
+    """Take a pending text for sending. Only one process wins, so a text is never sent twice (the
+    2026-12-12 duplicate: the worker and send_sms both sent the same row)."""
+    return db.execute("UPDATE sms_outbox SET status='sending', next_attempt_at=? WHERE id=? AND status='pending'",
+                      (int(time.time()), row_id)).rowcount == 1
+
+
 class SmsSender:
     """Worker step: send due texts from sms_outbox (system texts and released held texts)."""
+    STUCK_AFTER_S = 600  # a 'sending' row this old means its sender died: send it again
 
     def __init__(self, cfg: Config, db: Database):
         self.cfg, self.db = cfg, db
@@ -118,11 +153,17 @@ class SmsSender:
     def run_once(self, limit: int = 20) -> int:
         if not (self.cfg.agentline_api_key and self.cfg.agentline_agent_id):
             return 0
+        now = int(time.time())
+        self.db.execute("UPDATE sms_outbox SET status='pending' WHERE status='sending' AND next_attempt_at<?",
+                        (now - self.STUCK_AFTER_S,))
         rows = self.db.query("SELECT * FROM sms_outbox WHERE status='pending' AND next_attempt_at<=? "
-                             "ORDER BY id LIMIT ?", (int(time.time()), limit))
+                             "ORDER BY id LIMIT ?", (now, limit))
+        sent = 0
         for row in rows:
-            send_outbox_row(self.db, self.cfg, row)
-        return len(rows)
+            if claim(self.db, row["id"]):
+                send_outbox_row(self.db, self.cfg, row)
+                sent += 1
+        return sent
 
 
 # --- contacts helpers ------------------------------------------------------------------
@@ -225,7 +266,7 @@ def notify_john(db: Database, cfg: Config, req: dict, contact: dict) -> None:
             body = (f"Dante Gateway: {who} {why}. Reply APPROVED {code}, REJECT {code} or DROP {code}, "
                     f"or use the panel.")
             with db.transaction() as c:
-                texted = queue_sms(c, dedup_key=f"approval:{req['id']}:notice", kind="admin_notice", to=phone,
+                texted = queue_sms(c, cfg=cfg, dedup_key=f"approval:{req['id']}:notice", kind="admin_notice", to=phone,
                                    body=body, contact_id=own["id"])
             if texted:
                 db.execute("UPDATE approval_requests SET notified_text_at=? WHERE id=?", (now, req["id"]))
@@ -273,7 +314,7 @@ def _resolve(db, cfg, contact, req, resolution, actor):
         notice = {"approved": cfg.msg_approved, "reject": cfg.msg_rejected, "drop": cfg.msg_dropped}.get(resolution)
         if notice and req["messaged_in"] and phone:
             kind = {"approved": "approved", "reject": "rejected", "drop": "dropped"}[resolution]
-            queue_sms(c, dedup_key=f"approval:{req['id']}:{resolution}", kind=kind, to=phone, body=notice,
+            queue_sms(c, cfg=cfg, dedup_key=f"approval:{req['id']}:{resolution}", kind=kind, to=phone, body=notice,
                       contact_id=contact["id"])
     if resolution == "approved":
         for h in held:
@@ -286,7 +327,7 @@ def _resolve(db, cfg, contact, req, resolution, actor):
                 outcome = "delivered"
             else:
                 with db.transaction() as c:
-                    queue_sms(c, dedup_key=f"held:{h['id']}", kind="dante", to=p["to"], body=p["body"],
+                    queue_sms(c, cfg=cfg, dedup_key=f"held:{h['id']}", kind="dante", to=p["to"], body=p["body"],
                               contact_id=contact["id"])
                 outcome = "queued"
             db.execute("UPDATE held_messages SET released_at=?, outcome=? WHERE id=?", (now, outcome, h["id"]))
@@ -306,7 +347,7 @@ def _restricted_reply(db, cfg, contact, number, key):
     if db.one("SELECT 1 FROM sms_outbox WHERE to_number=? AND kind='restricted' AND created_at>?", (number, since)):
         return
     with db.transaction() as c:
-        queue_sms(c, dedup_key=f"restricted:{key}", kind="restricted", to=number, body=cfg.msg_restricted,
+        queue_sms(c, cfg=cfg, dedup_key=f"restricted:{key}", kind="restricted", to=number, body=cfg.msg_restricted,
                   contact_id=contact["id"] if contact else None)
 
 
@@ -334,7 +375,7 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
         else:
             reply = f"No contact is waiting with code {code}."
         with db.transaction() as c:
-            queue_sms(c, dedup_key=f"{eid}:admin_reply", kind="admin_reply", to=owner_phone, body=reply,
+            queue_sms(c, cfg=cfg, dedup_key=f"{eid}:admin_reply", kind="admin_reply", to=owner_phone, body=reply,
                       contact_id=own["id"])
         log.info("owner text command %s code matched=%s", resolution, bool(target))
         return "admin_command"
@@ -348,7 +389,7 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
         else:
             contact = ensure_contact(db, cfg, number, "opt_out")
         with db.transaction() as c:
-            queue_sms(c, dedup_key=f"{eid}:optout", kind="optout_confirm", to=number, body=cfg.msg_optout_confirm,
+            queue_sms(c, cfg=cfg, dedup_key=f"{eid}:optout", kind="optout_confirm", to=number, body=cfg.msg_optout_confirm,
                       contact_id=contact["id"])
         log.info("opt-out keyword from %s: contact=%s now opt_out", mask_phone(number), contact["id"])
         return "opted_out"
@@ -464,12 +505,19 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
         raise SendRefused("not_permitted", "John hasn't allowed texting this contact")
     with db.transaction() as c:
         key = "dante:" + secrets.token_hex(8)
-        queue_sms(c, dedup_key=key, kind="dante", to=number, body=body, contact_id=contact["id"])
+        # Inserted already claimed ("sending"): this call sends it; the worker only retries it if this fails.
+        queue_sms(c, cfg=cfg, dedup_key=key, kind="dante", to=number, body=body, contact_id=contact["id"],
+                  status="sending")
         row = c.execute("SELECT * FROM sms_outbox WHERE dedup_key=?", (key,)).fetchone()
     outcome = send_outbox_row(db, cfg, row)
     row = db.one("SELECT * FROM sms_outbox WHERE id=?", (row["id"],))
+    parts = segments(row["body"])
     if outcome == "sent":
-        return {"status": "sent", "contactId": contact["id"], "messageId": row["provider_message_id"]}
+        out = {"status": "sent", "contactId": contact["id"], "messageId": row["provider_message_id"], "parts": parts}
+        if parts > 1:
+            out["note"] = (f"Sent as {parts} parts; some phones show them as separate texts. Keep texts under 160 "
+                           "plain characters (no emoji) to send one part.")
+        return out
     if outcome == "pending":
         return {"status": "queued", "contactId": contact["id"],
                 "detail": "AgentLine didn't answer; the gateway will retry."}

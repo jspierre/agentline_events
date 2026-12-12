@@ -107,6 +107,10 @@ SETTINGS: list[Setting] = [
             advanced=True, min=1, max=100, help="Beyond this, approval notices go by email only."),
     Setting("sms_sends_per_hour", "int", "Most texts Dante may send per hour", section="Approvals",
             advanced=True, min=1, max=1000),
+    Setting("sms_plain_punctuation", "bool", "Use plain punctuation in texts", section="Approvals", advanced=True,
+            help="Replaces dashes, curly quotes and \"...\" with plain ones. One such character makes a text "
+                 "split into parts after 70 characters instead of 160, and some phones show the parts as "
+                 "separate texts."),
     Setting("sms_max_attempts", "int", "Attempts for a system text before giving up", section="Approvals",
             advanced=True, min=1, max=20),
     Setting("dante_contacts_access", "choice", "Dante's access to contacts", section="Contacts",

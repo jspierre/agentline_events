@@ -95,8 +95,10 @@ SEND_TOOLS = [
                        "or Pending; John has been asked and the text goes out automatically if he approves. "
                        "'queued': AgentLine didn't answer; the gateway retries. Errors: opted_out, "
                        "contact_not_allowed, not_permitted, rate_limited, rejected_by_carrier_review (reword; no "
-                       "ads, link shorteners or prohibited topics). Costs money: send only when John asked for "
-                       "it or the task needs it.",
+                       "ads, link shorteners or prohibited topics). Keep a text under 160 plain characters: "
+                       "longer ones (or any emoji: 70) are split into parts that some phones show as separate "
+                       "texts. Each call sends once: don't call again to 'make sure'. Costs money: send only "
+                       "when John asked for it or the task needs it.",
         "inputSchema": {"type": "object", "additionalProperties": False, "required": ["body"], "properties": {
             "contact_id": {"type": "string"},
             "to": {"type": "string", "description": "Phone number, E.164 (+15045550123)."},
