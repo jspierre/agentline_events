@@ -1,6 +1,6 @@
 # Dante Gateway build plan
 
-Status: written 2026-12-12 at John's request. G1 to G4 are in production; G7's history tools are built (v0.9.0) and the plugin removal is John's step. G5 built (v0.10.0). Outgoing content checks and trust levels built (v0.11.0). G8 backups and alerts built (v0.12.0).
+Status (2026-12-12): G1 to G5, G7 and G8 are done and in production. G7 cutover: John removed the AgentLine plugin from ChatGPT and refreshed the connector; real texts in and out then went only through the gateway. Outgoing content checks and trust levels (v0.11.0), assistant's name setting (v0.12.3), backups under /var/www for the nightly S3 server backup (v0.12.4). Left: G6 call scripts, the remaining outgoing rules, and open decisions 5 and 7.
 
 ## Goal
 
