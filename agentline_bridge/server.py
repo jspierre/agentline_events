@@ -111,7 +111,7 @@ def make_handler(app: App):
                 return self._send(200 if ok else 503, {"ready": ok, "db": db_ok, "worker": app.worker.alive()})
             if r == "mcp":
                 return self._send(405, {"error": "use POST"}, {"Allow": "POST"})
-            if r == "/":
+            if r in ("/", "/index.html"):
                 return self._send(200, raw=b"AgentLine Events Bridge: a private service that relays telephone "
                                   b"events to an assistant. There is nothing to see here.\n", ctype="text/plain")
             return self._send(404, {"error": "not found"})

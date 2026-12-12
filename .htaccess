@@ -1,3 +1,5 @@
-# Interim guard: until Apache proxies this site to the bridge service, serve
-# only the placeholder page. Source code, docs and dotfiles are never served.
-RedirectMatch 404 ^/(?!$|index\.html$).*
+# Installed by deploy/install.sh --apache as the site's .htaccess.
+# Proxies every request for this site to the bridge on loopback.
+# Requires mod_proxy and mod_proxy_http (a2enmod proxy_http).
+RewriteEngine On
+RewriteRule ^(.*)$ http://127.0.0.1:8791/$1 [P,L]
