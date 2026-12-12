@@ -1,103 +1,123 @@
-# Operations
+# Operations (Dante gateway, v0.5.0+)
 
 All commands run on JLS8 as root from `/var/www/dante.jlssrv.com/html` unless noted.
-`bridge` below means:
+`gw` below means:
 
 ```bash
-bridge() { sudo -u agentline-bridge env BRIDGE_ENV_FILE=/etc/agentline-bridge/bridge.env python3 -m agentline_bridge "$@"; }
+gw() { sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env /opt/dante-gateway/venv/bin/python -m agentline_bridge "$@"; }
 ```
+
+Two systemd services: `dante-gateway-web` (gunicorn on 127.0.0.1:8791, behind Apache) and
+`dante-gateway-worker` (deliveries to ChatGPT, call emails, cleanup). Database: MySQL `dante_gateway`.
 
 ## Deploy
 
 ```bash
-deploy/install.sh              # service only (loopback 127.0.0.1:8791)
-deploy/install.sh --apache     # also enable mod_proxy_http and proxy the site to the bridge
-deploy/show-mcp-url.sh         # the URL to paste into ChatGPT (secret)
+deploy/install.sh --apache          # everything; asks for SMTP details (or set them in the panel later)
+deploy/admin.sh create <username>   # first admin (run in a real terminal: password prompt + QR code)
+deploy/show-mcp-url.sh              # the URL to paste into ChatGPT (secret)
 ```
 
-Apache: the site's `.htaccess` holds `RewriteRule ^(.*)$ http://127.0.0.1:8791/$1 [P,L]` (template `deploy/htaccess.proxy`). The vhost already has `AllowOverride All`, so JLSAdmin's vhost file is not edited. `deploy/apache-vhost-example.conf` shows the vhost alternative. TLS is terminated by Apache with the existing Let's Encrypt certificate.
+Apache: the site's `.htaccess` holds `RewriteRule ^(.*)$ http://127.0.0.1:8791/$1 [P,L]` (template
+`deploy/htaccess.proxy`). JLSAdmin's vhost file is not edited. TLS is Apache's Let's Encrypt certificate.
 
-## Configuration
+## Settings
 
-`/etc/agentline-bridge/bridge.env` (template `deploy/bridge.env.example`). Change it, then `systemctl restart agentline-bridge`.
-To rotate the MCP token: set a new `BRIDGE_MCP_PATH_TOKEN` (`python3 -m agentline_bridge gen-token`), restart, and update the URL in ChatGPT (Plugins > the plugin > edit). Then ask Dante to re-subscribe.
+Almost everything is in the admin panel: `https://dante.jlssrv.com/admin/settings` (Advanced section for
+the rest). From the server: `gw settings list`, `gw settings set NAME VALUE`, secrets with
+`echo VALUE | gw settings set NAME`, and `gw settings unset NAME` (back to the env-file default).
+
+The env file `/etc/dante-gateway/bridge.env` keeps only bootstrap values (database DSN, keys, bind
+address, MCP token, AgentLine webhook secret). Change it, then
+`systemctl restart dante-gateway-web dante-gateway-worker`.
+To rotate the MCP token: set a new `BRIDGE_MCP_PATH_TOKEN` (`gw gen-token`), restart, update the URL in
+ChatGPT, then ask Dante to re-subscribe. Losing `BRIDGE_DATA_KEY` makes the encrypted settings (SMTP
+password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re-enter them and run
+`deploy/admin.sh reset-totp <user>`.
+
+## Admin users
+
+```bash
+deploy/admin.sh list
+deploy/admin.sh create|set-password|reset-totp|disable|enable <username>
+```
+
+Five failed logins from one IP in 15 minutes block that IP in the app; fail2ban (`dante-gateway-admin`)
+bans it for an hour. Unban: `fail2ban-client set dante-gateway-admin unbanip <ip>`.
 
 ## Database
 
-- Location: `/var/lib/agentline-bridge/bridge.db` (SQLite, WAL, 0600).
-- Initialize or migrate: `bridge init-db` (also runs automatically before every service start). Migrations are forward-only, numbered in `agentline_bridge/db.py`, tracked by `PRAGMA user_version`.
+- MySQL `dante_gateway`, user `dante_gateway` (DSN in the env file). Created by the install from
+  `/root/.my.cnf`.
+- Schema: Alembic revisions in `agentline_bridge/migrations/versions/`; `gw init-db` applies them (also
+  run before every web start). `gw db-sql` prints the full schema SQL for review.
 
 ## Health monitoring
 
-- `GET https://dante.jlssrv.com/health`: liveness (process answers).
-- `GET https://dante.jlssrv.com/ready`: database reachable and delivery worker loop ran in the last 60 s; 503 otherwise.
-- `bridge subs`: subscriptions, expiry, last delivery, last error. If no active subscription exists, ChatGPT stopped refreshing; ask Dante to subscribe again.
-- `bridge deliveries [--dead]`: delivery attempts and dead letters.
-- Logs: `journalctl -u agentline-bridge`. They never contain secrets, tokens, full callback URLs, message bodies or full phone numbers.
-
-Example external check (cron or an uptime monitor): `curl -fsS https://dante.jlssrv.com/ready`.
+- `GET https://dante.jlssrv.com/health`: the web process answers.
+- `GET https://dante.jlssrv.com/ready`: database reachable and worker heartbeat under 60 s old; 503 otherwise.
+- The admin dashboard shows the worker, subscriptions, deliveries, dead letters and call routing.
+- `gw subs`, `gw deliveries [--dead]`, `gw receipts`: the same from the command line.
+- Logs: `journalctl -u dante-gateway-web -u dante-gateway-worker`. They never contain secrets, tokens,
+  request paths, message bodies or full phone numbers.
 
 ## Backup and restore
 
 ```bash
-# Backup (online, consistent)
-sqlite3 /var/lib/agentline-bridge/bridge.db ".backup '/root/agentline-bridge-$(date +%F).db'"
-cp -p /etc/agentline-bridge/bridge.env /root/agentline-bridge-$(date +%F).env   # contains secrets
-chmod 600 /root/agentline-bridge-*
+# Backup
+mysqldump --single-transaction --no-tablespaces dante_gateway > /root/dante-gateway-$(date +%F).sql
+cp -p /etc/dante-gateway/bridge.env /root/dante-gateway-$(date +%F).env   # contains secrets
+chmod 600 /root/dante-gateway-*
 
 # Restore
-systemctl stop agentline-bridge
-install -m 0600 -o agentline-bridge -g agentline-bridge /root/agentline-bridge-DATE.db /var/lib/agentline-bridge/bridge.db
-rm -f /var/lib/agentline-bridge/bridge.db-wal /var/lib/agentline-bridge/bridge.db-shm
-systemctl start agentline-bridge
+systemctl stop dante-gateway-worker dante-gateway-web
+mysql dante_gateway < /root/dante-gateway-DATE.sql
+systemctl start dante-gateway-web dante-gateway-worker
 ```
 
-Losing the database only loses subscriptions and history; ChatGPT can re-subscribe. Losing `bridge.env` changes the MCP URL, so the plugin must be updated in ChatGPT.
+Keep the env file with the dump: without its `BRIDGE_DATA_KEY` the encrypted values in the dump can't be read.
 
 ## Upgrade and rollback
 
-The code is a git checkout; releases are tagged (`v0.1.0`, ...).
+Releases are tagged (`v0.5.0`, ...). Before an upgrade, take a backup (above).
 
 ```bash
-sqlite3 /var/lib/agentline-bridge/bridge.db ".backup '/root/agentline-bridge-pre-upgrade.db'"
-git fetch && git checkout vX.Y.Z
-python3 -m unittest discover -s tests -t .
-systemctl restart agentline-bridge && curl -fsS http://127.0.0.1:8791/ready
+sudo -u www-data git pull && deploy/install.sh --apache --no-smtp   # re-run: updates venv, migrates, restarts
+curl -fsS http://127.0.0.1:8791/ready
 ```
 
-Rollback: `git checkout <previous tag>`; if the upgrade ran a database migration, also restore the pre-upgrade backup (migrations are forward-only). After changing events, rescan the plugin in ChatGPT.
+Rollback: check out the previous tag, restore the pre-upgrade dump if a migration ran, re-run the install.
 
 ## Troubleshooting
 
 | Symptom | Check |
 |---|---|
-| ChatGPT cannot connect | `curl https://dante.jlssrv.com/health`; `systemctl status agentline-bridge`; `apache2ctl -M \| grep proxy_http`; the token in the URL matches `bridge.env` (a wrong token returns 404 and logs `bad path token`). |
-| `sms.received` not shown in ChatGPT | Rescan/refresh the plugin; journal should show `mcp events/list`. |
-| Subscribe fails with `-32015` | `data.reason`: `blocked_address` (callback resolves to a private IP or is not in the allowlist), `timeout`, `unreachable`, `tls_error`, `challenge_failed`. |
-| ChatGPT offers a schedule instead | You are not in a dot or Work chat. Delete the scheduled task and ask in Dante's dot. |
-| Events not delivered | `bridge subs` (active? expired?), `bridge deliveries` (status and last error). `bridge retry-dead` requeues dead letters. |
-| `/ready` returns 503 | Worker loop stalled or database locked; see the journal; restart the service. |
+| ChatGPT cannot connect | `curl https://dante.jlssrv.com/health`; `systemctl status dante-gateway-web`; the token in the URL matches the env file (a wrong token returns 404 and logs `bad path token`). |
+| Events not delivered | Dashboard / `gw subs` (active? expired?), Deliveries page (status, last error, Retry). |
+| Call emails not arriving | Email page (status and last error), Settings > Email, "Send a test email". |
+| `/ready` returns 503 | `systemctl status dante-gateway-worker`; journal. |
+| Locked out of the panel | `deploy/admin.sh set-password` or `reset-totp`; `fail2ban-client set dante-gateway-admin unbanip <ip>`. |
 
-## AgentLine webhook (Phase 2/6)
-
-Run as root; uses `BRIDGE_AGENTLINE_API_KEY` from the env file.
+## AgentLine webhook
 
 ```bash
-python3 -m agentline_bridge agentline-webhook show|test
-python3 -m agentline_bridge agentline-webhook set --confirm      # only with John's authorization
-python3 -m agentline_bridge agentline-webhook delete --confirm   # rollback
-python3 -m agentline_bridge receipts [--raw]                     # what AgentLine sent
+gw agentline-webhook show|test
+gw agentline-webhook set --confirm      # replaces the agent's webhook (only with John's authorization)
+gw agentline-webhook delete --confirm   # rollback
 ```
-
-`set` generates a new signing secret, saves it, enables the receiver and restarts the bridge before registering the webhook, so no early events are rejected. AgentLine allows one webhook per agent: `set` replaces any existing one (it prints the current config first). After the payload format is confirmed, set `BRIDGE_STORE_RAW_WEBHOOKS=false`.
 
 ## Phone calls
 
-- AgentLine's own voice answers calls and takes messages. Its greeting and instructions are agent settings in AgentLine (`initial_greeting`, `system_prompt`), not in this repo. Every change made from here saved the previous values to `/var/lib/agentline-bridge/agent-settings-before-*.json`.
-- `call.completed` (with transcript) goes to Dante if he is subscribed (`subs`).
-- The hang-up policy (`BRIDGE_HANGUP_INBOUND_CALLS=all`) exists but is off: AgentLine's hang-up endpoint did not disconnect callers. `python3 -m agentline_bridge calls` lists any hang-up attempts.
-- `agentline-webhook call-wake on|off --confirm` toggles AgentLine's `call_wake` capability (currently off).
+- AgentLine's own voice answers calls and takes messages (greeting and instructions are AgentLine agent
+  settings). Where the message goes is the panel setting **Calls > Where incoming calls go**: Dante,
+  email, or both.
+- The hang-up policy exists but is off: AgentLine's hang-up endpoint did not disconnect callers.
 
 ## Uninstall
 
-`deploy/uninstall.sh` (prompts before deleting data; writes a final backup to /root first). See README.
+`deploy/uninstall.sh` (final backup to /root first, asks before dropping data). See README.
+
+## History
+
+Until 2026-12-12 the bridge ran as v0.4.0, the `agentline-bridge` service on SQLite. Its data was imported
+into MySQL at the cutover; see `docs/PLAN.md` for the earlier phases.

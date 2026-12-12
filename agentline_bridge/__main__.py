@@ -25,7 +25,7 @@ def _fmt(ts):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="agentline_bridge")
-    p.add_argument("--env-file", default=os.environ.get("BRIDGE_ENV_FILE", "/etc/agentline-bridge/bridge.env"))
+    p.add_argument("--env-file", default=os.environ.get("BRIDGE_ENV_FILE", "/etc/dante-gateway/bridge.env"))
     sp = p.add_subparsers(dest="cmd", required=True)
     sp.add_parser("worker", help="run the delivery worker (systemd: <instance>-worker)")
     wd = sp.add_parser("web-dev", help="run the web app with Flask's dev server (development only)")

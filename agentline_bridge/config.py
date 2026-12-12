@@ -1,7 +1,7 @@
 """Configuration loaded from an env file and/or the process environment.
 
 Secrets never live in the repository. The installed service reads
-/etc/agentline-bridge/bridge.env (mode 0640, root:agentline-bridge).
+/etc/dante-gateway/bridge.env (mode 0640, root:dante-gateway).
 """
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ class Config:
         def g(key: str, default: str = "") -> str:
             return values.get("BRIDGE_" + key, default)
 
-        db_path = g("DB_PATH", "/var/lib/agentline-bridge/bridge.db")
+        db_path = g("DB_PATH", "/var/lib/dante-gateway/bridge.db")
         allow = [h.strip().lower().lstrip(".") for h in g("CALLBACK_HOST_ALLOWLIST").split(",") if h.strip()]
         cfg = cls(
             db_path=db_path,

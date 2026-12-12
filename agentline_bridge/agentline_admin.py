@@ -1,7 +1,7 @@
 """CLI helpers for AgentLine webhook configuration (Phase 2/6).
 
 Uses BRIDGE_AGENTLINE_API_KEY from the env file. Run as root, because `set`
-and `delete` rewrite /etc/agentline-bridge/bridge.env and restart the
+and `delete` rewrite /etc/<instance>/bridge.env and restart the
 service. Nothing here runs inside the service.
 """
 
