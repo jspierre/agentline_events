@@ -74,6 +74,9 @@ class Config:
     contacts_search_limit: int = 20
     # G4: contact status, keywords, approvals, texts
     approval_notify: str = "both"              # text | email | both
+    flag_high_action: str = "forward_email"    # forward | forward_email | hold (G5)
+    flag_extra_words: list[str] = field(default_factory=list)
+    inbound_per_sender_per_hour: int = 20
     optout_notify_email: bool = True           # John, 2026-12-12
     approval_email_to: str = ""                # blank: the call email address
     optout_keywords: list[str] = field(default_factory=lambda: [

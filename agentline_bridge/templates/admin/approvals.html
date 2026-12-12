@@ -10,6 +10,9 @@ Drop discard held texts. Someone who messaged in gets the matching notice by tex
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="{{ st }}">
 <input type="hidden" name="back" value="{{ url_for('admin.approvals') }}"><button{{ ' class=primary' if st=='active' }}>{{ label }}</button></form> {% endfor %}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">Nobody is waiting.</td></tr>{% endfor %}</table>
+{% if flagged %}<h2>Flagged messages held for review</h2>
+<p class="muted small">Texts or calls that looked like manipulation, held by the Incoming rules setting. Open the contact to release or discard them.</p>
+<table><tr><th>Contact</th><th>Held</th><th>Since</th></tr>{% for f in flagged %}<tr><td><a href="{{ url_for('admin.contact_page', contact_id=f.contact_id) }}">{{ f.name or f.contact_id }}</a></td><td>{{ f.n }}</td><td>{{ f.since|ts }}</td></tr>{% endfor %}</table>{% endif %}
 <h2>Recently decided</h2>
 <table><tr><th>Contact</th><th>Why</th><th>Decision</th><th>By</th><th>When</th></tr>
 {% for r in recent %}<tr><td>{% if r.name %}<a href="{{ url_for('admin.contact_page', contact_id=r.contact_id) }}">{{ r.name }}</a>{% else %}<span class="mono">{{ r.contact_id }}</span>{% endif %}</td>

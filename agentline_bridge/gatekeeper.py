@@ -35,6 +35,7 @@ COMMAND_RE = re.compile(r"^(APPROVED?|REJECT(?:ED)?|DROP(?:PED)?)\s+(\d{4})$")
 COMMAND_RESOLUTION = {"APPROVE": "approved", "APPROVED": "approved", "REJECT": "reject", "REJECTED": "reject",
                       "DROP": "drop", "DROPPED": "drop"}
 POLICY_OUTCOMES = ("forwarded", "held", "join", "opted_out", "ignored_opt_out", "restricted", "dropped",
+                   "rate_limited", "flag_held",
                    "admin_command", "call_hangup")
 SYSTEM = "system"
 
@@ -405,8 +406,9 @@ def _resolve(db, cfg, contact, req, resolution, actor):
                       "AND resolved_at IS NULL", (now, resolution, actor, req["id"])).rowcount
         if not n:
             return
+        # Flagged messages (G5) wait for John's own review, not for the approval.
         held = c.execute("SELECT * FROM held_messages WHERE contact_id=? AND released_at IS NULL AND "
-                         "discarded_at IS NULL ORDER BY id", (contact["id"],)).fetchall()
+                         "discarded_at IS NULL AND reason IS NULL ORDER BY id", (contact["id"],)).fetchall()
         if resolution != "approved":
             c.execute("UPDATE held_messages SET discarded_at=?, outcome=? WHERE contact_id=? AND released_at IS NULL "
                       "AND discarded_at IS NULL", (now, resolution, contact["id"]))

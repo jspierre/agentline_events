@@ -96,6 +96,20 @@ SETTINGS: list[Setting] = [
             advanced=True),
     Setting("msg_dropped", "sms", "One-time text when you drop someone who messaged in", section="Approvals",
             advanced=True),
+    Setting("flag_high_action", "choice", "When a text or call looks like manipulation", section="Incoming rules",
+            choices={"forward_email": "Pass it to Dante with a warning, and email me",
+                     "forward": "Pass it to Dante with a warning",
+                     "hold": "Hold it for my review, and email me (Dante isn't woken)"},
+            help="The checks always run: attempts to change Dante's instructions, requests for passwords, codes "
+                 "or account details, requests for money, gift cards or crypto, and someone claiming to be you "
+                 "from another number. Dante always sees the warning. Held messages can be released or "
+                 "discarded on the contact page. Unknown senders are held for approval anyway."),
+    Setting("flag_extra_words", "words", "Watch words", section="Incoming rules",
+            help="Extra words or phrases that flag a text as high risk, e.g. your bank's name. Comma-separated."),
+    Setting("inbound_per_sender_per_hour", "int", "Texts per sender per hour passed to Dante",
+            section="Incoming rules", advanced=True, min=0, max=1000,
+            help="Beyond this, texts from that sender are logged but not passed to Dante until the hour is up, "
+                 "and you get one email. Your OWNER number is never limited. 0 turns the limit off."),
     Setting("optout_keywords", "words", "Opt-out keywords", section="Approvals", advanced=True,
             help="A text that is exactly one of these (any case) opts the sender out. Comma-separated.",
             warn="Common words like END or CANCEL opt out an Active contact who sends just that word; this is "
@@ -223,7 +237,7 @@ SETTINGS: list[Setting] = [
             min=1024, max=16 * 1024 * 1024, unit="bytes"),
 ]
 BY_NAME = {s.name: s for s in SETTINGS}
-SECTION_ORDER = ["Calls", "Email (SMTP)", "Contacts", "Approvals", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
+SECTION_ORDER = ["Calls", "Email (SMTP)", "Contacts", "Approvals", "Incoming rules", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
 
 
 class SettingError(ValueError):

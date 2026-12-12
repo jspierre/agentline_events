@@ -35,6 +35,27 @@ ChatGPT, then ask Dante to re-subscribe. Losing `BRIDGE_DATA_KEY` makes the encr
 password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re-enter them and run
 `deploy/admin.sh reset-totp <user>`.
 
+## Incoming rules (v0.10.0+)
+
+Every incoming text, and the caller's side of every completed call, is checked before Dante sees it. The
+checks are fixed patterns (no AI) and can't be turned off: attempts to change Dante's instructions, requests
+for passwords, codes, PINs or account details, requests for money, gift cards or crypto, and someone claiming
+to be John (the OWNER contact's first name or nickname) or "John on a new number" from another number. Your
+watch words (Settings > Incoming rules) count too. Lower-level flags: urgency, links, short-code senders.
+
+The event Dante gets carries `flags` and `riskLevel` (none, low, high). What happens to a high-risk message
+is the setting "When a text or call looks like manipulation":
+- pass it to Dante with a warning and email you (default);
+- pass it to Dante with a warning only;
+- hold it for your review and email you: it shows on the Approvals page and the contact page, where Release
+  sends it to Dante (marked `heldForReview`) and Discard drops it.
+
+Rate limit (Advanced): beyond 20 texts an hour from one sender, further texts that hour are logged but not
+passed to Dante, and you get one email. The OWNER number is never limited; STOP is always honoured.
+
+The patterns catch obvious attempts, not every clever one: they are a safety net beside Dante's own
+instructions.
+
 ## Removing the AgentLine plugin from ChatGPT (v0.9.0+)
 
 1. ChatGPT > Settings > Connectors: refresh "Dante Bridge" so Dante sees the new tools (send_sms,

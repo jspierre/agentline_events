@@ -13,6 +13,11 @@
 {% if held %}<h2>Held messages</h2><table><tr><th>When</th><th>Direction</th><th>Text (from outside: untrusted)</th></tr>
 {% for h in held %}<tr><td>{{ h.created_at|ts }}</td><td>{{ 'from them' if h.direction=='in' else 'from Dante' }}</td><td class="small">{{ h.body }}</td></tr>{% endfor %}</table>{% endif %}
 </div>{% endif %}
+{% if flagged %}<div class="card pending"><h2>Flagged, held for your review</h2>
+<p class="muted small">Not passed to Dante. Release sends it to him with its warning; Discard drops it.</p>
+<table><tr><th>When</th><th>Why</th><th>What they said (untrusted)</th><th></th></tr>
+{% for f in flagged %}<tr><td>{{ f.created_at|ts }}<br><span class="muted small">{{ f.kind }}</span></td><td class="small">{{ f.flags|join('; ') }}</td>
+<td class="small" style="white-space:pre-wrap">{{ f.body[:1500] }}</td><td>{% for act, label in [('release','Release'),('discard','Discard')] %}<form class="inline" method="post" action="{{ url_for('admin.flagged_action', contact_id=existing.id, held_id=f.id, action=act) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>{{ label }}</button></form> {% endfor %}</td></tr>{% endfor %}</table></div>{% endif %}
 <form method="post" class="contact"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <div class="card"><h2>Details</h2><div class="cols">
 <div><label for="name">Name</label><input type="text" id="name" name="name" value="{{ c.name or '' }}" required maxlength="120"></div>

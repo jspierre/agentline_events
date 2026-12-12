@@ -11,7 +11,7 @@ from flask import (Blueprint, abort, current_app, flash, redirect, render_templa
 
 from . import auth
 from . import contacts as contacts_mod
-from . import gatekeeper
+from . import gatekeeper, incoming
 from .logutil import mask_phone, url_host
 from .subscriptions import iso
 from .web import worker_alive
@@ -561,14 +561,37 @@ def contact_action(user, contact_id, action):
 
 def _approval_view(db, contact_id) -> dict:
     req = gatekeeper.open_request(db, contact_id)
-    held = db.query("SELECT id, direction, payload_json, created_at FROM held_messages WHERE contact_id=? AND "
-                    "released_at IS NULL AND discarded_at IS NULL ORDER BY id", (contact_id,))
-    view = []
+    held = db.query("SELECT id, direction, payload_json, created_at, reason FROM held_messages WHERE contact_id=? "
+                    "AND released_at IS NULL AND discarded_at IS NULL ORDER BY id", (contact_id,))
+    view, flagged = [], []
     for h in held:
         p = json.loads(h["payload_json"])
+        d = p.get("data") or {}
+        if h["reason"] == "flagged":
+            flagged.append({"id": h["id"], "created_at": h["created_at"], "kind": "call" if p.get("name") != "sms.received"
+                            else "text", "body": incoming.text_of(p.get("name"), d),
+                            "flags": [f["meaning"] for f in d.get("flags") or [] if f.get("severity") == "high"]})
+            continue
         view.append({"id": h["id"], "direction": h["direction"], "created_at": h["created_at"],
-                     "body": (p.get("data") or {}).get("body") if h["direction"] == "in" else p.get("body")})
-    return {"approval": dict(req) if req else None, "held": view}
+                     "body": d.get("body") if h["direction"] == "in" else p.get("body")})
+    return {"approval": dict(req) if req else None, "held": view, "flagged": flagged}
+
+
+@admin_bp.post("/contacts/<contact_id>/held/<int:held_id>/<action>")
+@login_required
+def flagged_action(user, contact_id, held_id, action):
+    cfg, db = _ctx()
+    actor = "admin:" + user["username"]
+    if action == "release":
+        ok = incoming.release(db, cfg, held_id, actor)
+        flash("Released to Dante, with its warning." if ok else "Already handled.")
+    elif action == "discard":
+        ok = incoming.discard(db, held_id, actor)
+        flash("Discarded: Dante won't see it." if ok else "Already handled.")
+    else:
+        abort(404)
+    auth.audit(db, user["username"], f"flagged.{action}", {"held_id": held_id}, _ip())
+    return redirect(url_for("admin.contact_page", contact_id=contact_id))
 
 
 @admin_bp.post("/contacts/<contact_id>/status")
@@ -596,11 +619,14 @@ def approvals(user):
         if not c:
             continue
         held = db.one("SELECT COUNT(*) n FROM held_messages WHERE contact_id=? AND released_at IS NULL AND "
-                      "discarded_at IS NULL", (c["id"],))["n"]
+                      "discarded_at IS NULL AND reason IS NULL", (c["id"],))["n"]
         rows.append({**dict(r), "contact": c, "held": held})
+    flagged = db.query("SELECT h.contact_id, COUNT(*) n, MIN(h.created_at) since, MAX(c.name) name FROM held_messages h "
+                       "LEFT JOIN contacts c ON c.id=h.contact_id WHERE h.reason='flagged' AND h.released_at IS NULL "
+                       "AND h.discarded_at IS NULL GROUP BY h.contact_id ORDER BY since")
     recent = db.query("SELECT a.*, c.name FROM approval_requests a LEFT JOIN contacts c ON c.id=a.contact_id "
                       "WHERE a.resolved_at IS NOT NULL ORDER BY a.resolved_at DESC LIMIT 30")
-    return render_template("admin/approvals.html", user=user, rows=rows, recent=recent,
+    return render_template("admin/approvals.html", user=user, rows=rows, recent=recent, flagged=flagged,
                            fmt=contacts_mod.format_phone, reasons=gatekeeper.REASON_TEXT)
 
 

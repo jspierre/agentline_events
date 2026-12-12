@@ -83,7 +83,9 @@ webhook_receipts = Table(
     Column("outcome", String(32), nullable=False),
     Column("remote", String(64)),
     Column("raw_body", BigText),
+    Column("sender", String(20)),                           # sms sender, for the per-sender rate limit (G5)
     Index("webhook_receipts_time", "received_at"),
+    Index("webhook_receipts_sender", "sender", "received_at"),
     Index("webhook_receipts_provider", "provider_event_id"),
 )
 
@@ -303,6 +305,7 @@ held_messages = Table(
     Column("released_at", Ts),
     Column("discarded_at", Ts),
     Column("outcome", String(32)),
+    Column("reason", String(16)),                           # NULL: waiting for approval (G4) | flagged (G5)
     Index("held_messages_contact", "contact_id", "released_at", "discarded_at"),
 )
 

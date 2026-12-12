@@ -1,6 +1,6 @@
 # Dante Gateway build plan
 
-Status: written 2026-12-12 at John's request. G1 to G4 are in production; G7's history tools are built (v0.9.0) and the plugin removal is John's step.
+Status: written 2026-12-12 at John's request. G1 to G4 are in production; G7's history tools are built (v0.9.0) and the plugin removal is John's step. G5 built (v0.10.0).
 
 ## Goal
 
@@ -238,6 +238,15 @@ the server's key. Only Active contacts are shown by default (setting `history_vi
 shows Dante texts the gateway held back or blocked. AgentLine's voice prompt is not passed on. Remaining for
 G7: John removes the AgentLine plugin from ChatGPT, updates Dante's instructions to use send_sms and the
 history tools, then a real text and call round trip with no plugin.
+
+**G5 built 2026-12-12 (v0.10.0)** after John said to proceed. Choices made for John (all panel settings):
+fixed pattern checks that can't be turned off (instruction override, secret or code requests, money/gift
+card/crypto requests, owner impersonation by name or "new number", John's watch words; low: urgency, links,
+short codes); the event carries `flags` and `riskLevel`; default action for high risk is pass to Dante with
+a warning and email John (other choices: warning only, or hold for review with Release/Discard in the panel);
+per-sender limit 20 texts an hour (OWNER exempt, STOP always honoured). Blocking senders was already covered
+by G4's contact status. Checked against the 10 real messages received so far: no false flags. Exit test:
+a blocked sender doesn't wake Dante (G4 Reject/Drop), and a manipulation flag shows in the event.
 
 **Costs.** Texts beyond the plan's 400 a month are $0.02 each (incoming too); system texts count. Requested
 by John; capped by the restricted-reply cooldown and the notification cap.

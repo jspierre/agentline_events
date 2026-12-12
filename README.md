@@ -114,6 +114,9 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 
 ## Security notes
 
+- Incoming rules (G5, v0.10.0): warning flags (`flags`, `riskLevel`) on texts and call transcripts for
+  manipulation attempts, requests for secrets or money, and owner impersonation; optional hold for John's
+  review; per-sender rate limit.
 - History (v0.9.0): `list_conversations`, `get_conversation`, `list_calls`, `get_call` let Dante read past
   texts and call transcripts through the gateway (Active contacts only by default), so the AgentLine plugin
   is no longer needed in ChatGPT.

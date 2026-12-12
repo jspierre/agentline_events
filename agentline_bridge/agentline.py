@@ -146,13 +146,14 @@ def translate(envelope: dict, cfg: Config) -> tuple[str, dict, str]:
 
 
 def record_receipt(db: Database, cfg: Config, *, event_type, provider_event_id, sig_ok, outcome, raw: bytes | None,
-                   remote: str):
+                   remote: str, sender: str | None = None):
     raw_text = None
     if raw is not None and cfg.store_raw_webhooks:
         raw_text = raw[:cfg.max_request_bytes].decode("utf-8", "replace")
     db.execute("INSERT INTO webhook_receipts(received_at,event_type,provider_event_id,signature_ok,outcome,"
-               "remote,raw_body) VALUES (?,?,?,?,?,?,?)",
-               (int(time.time()), event_type, provider_event_id, 1 if sig_ok else 0, outcome, remote, raw_text))
+               "remote,raw_body,sender) VALUES (?,?,?,?,?,?,?,?)",
+               (int(time.time()), event_type, provider_event_id, 1 if sig_ok else 0, outcome, remote, raw_text,
+                sender[:20] if isinstance(sender, str) else None))
 
 
 EMAILED_CALL_TYPES = ("call.completed", "call.failed")
@@ -244,13 +245,14 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
         eid = "sha256:" + hashlib.sha256(raw).hexdigest()
         data["providerEventId"] = None
     # G4 contact rules. A retried webhook must not run them twice (they change state and send texts).
-    from . import gatekeeper
+    from . import gatekeeper, incoming
     prior = db.one("SELECT outcome FROM webhook_receipts WHERE provider_event_id=? AND outcome IN (" +
                    ",".join("?" * len(gatekeeper.POLICY_OUTCOMES)) + ")", (eid, *gatekeeper.POLICY_OUTCOMES))
     if prior and prior["outcome"] != "forwarded":
         record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome="duplicate",
                        raw=None, remote=remote)
         return 200, {"ok": True, "duplicate": True}
+    sender = data.get("from") if etype == "sms.received" and isinstance(data.get("from"), str) else None
     if not prior:
         if etype == "sms.received":
             policy = gatekeeper.inbound_sms(db, cfg, name=name, data=data, eid=eid, occurred=occurred)
@@ -258,9 +260,11 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
             policy = gatekeeper.inbound_call(db, cfg, etype=etype, data=data, eid=eid)
         else:
             policy = "forwarded"
+        if policy == "forwarded" and sender and incoming.over_rate_limit(db, cfg, sender, eid):
+            policy = "rate_limited"
         if policy != "forwarded":
             record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome=policy,
-                           raw=raw, remote=remote)
+                           raw=raw, remote=remote, sender=sender)
             log.info("agentline webhook type=%s provider_id=%s -> %s (not sent to Dante)", etype, eid, policy)
             return 200, {"ok": True}
     if etype.startswith("call."):
@@ -273,10 +277,17 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
             log.info("agentline webhook type=%s provider_id=%s -> %s", etype, eid, outcome)
             return 200, {"ok": True, "duplicate": dup}
     data["senderContact"] = _sender_contact(db, cfg, data.get("from"))
+    if name in ("sms.received", "call.completed"):
+        incoming.annotate(db, cfg, name, data)
+        if not prior and incoming.handle_flagged(db, cfg, name=name, data=data, eid=eid, occurred=occurred):
+            record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome="flag_held",
+                           raw=raw, remote=remote, sender=sender)
+            log.info("agentline webhook type=%s provider_id=%s -> flag_held (not sent to Dante)", etype, eid)
+            return 200, {"ok": True}
     res = enqueue_event(db, cfg, name=name, data=data, source="agentline", provider_event_id=eid,
                         occurred_at=occurred)
     record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True,
-                   outcome="duplicate" if res["duplicate"] else "accepted", raw=raw, remote=remote)
+                   outcome="duplicate" if res["duplicate"] else "accepted", raw=raw, remote=remote, sender=sender)
     who = mask_phone(data.get("from")) if isinstance(data.get("from"), str) else "-"
     log.info("agentline webhook type=%s provider_id=%s from=%s -> %s%s", etype, eid, who, res["eventId"],
              " (duplicate)" if res["duplicate"] else "")
