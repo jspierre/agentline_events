@@ -69,7 +69,7 @@ What changes for Dante: the AgentLine plugin is removed from ChatGPT. Dante sees
 
 | Phase | Content | Exit test |
 |---|---|---|
-| G1 Foundation | New PHP app on the Flowz pattern, MySQL with migrations, panel login (password + TOTP), port the current events features and the delivery worker, migrate SQLite data | Existing events still reach Dante; panel shows subscriptions and deliveries |
+| G1 Foundation | Extend the current Python codebase: Flask web process + separate worker, MySQL with Alembic migrations, panel login (password + TOTP), migrate SQLite data | Existing events still reach Dante; panel shows subscriptions and deliveries |
 | G2 OAuth | Authorization server; ChatGPT plugin reconnected with OAuth; Dante re-subscribes | ChatGPT connects through OAuth; the token URL is retired |
 | G3 Contacts | Contacts database, panel pages, Dante tools, AgentLine sync | Dante finds a contact by name or number; AgentLine shows the synced name |
 | G4 Outgoing gateway | `send_sms` and transcript tools through the rules engine; approvals queue; audit log | Allowed text goes out; a text with a card number is blocked; a first-time recipient is held until approved |
@@ -78,26 +78,28 @@ What changes for Dante: the AgentLine plugin is removed from ChatGPT. Dante sees
 | G7 Cutover | Remove the AgentLine plugin from ChatGPT; Dante uses only the gateway; end-to-end acceptance like Phase 6 | Real text and call round trips pass with no AgentLine plugin installed |
 | G8 Hardening | Alerting on failures, backup and restore drills, load and abuse tests, documentation | Restore from backup on a scratch install; alerts reach John |
 
-The current bridge keeps running untouched until G7, so Dante is never without texts.
+The current bridge service keeps running until the gateway takes over at G7, so Dante is never without texts. Because the gateway grows from the same code, cutover is an upgrade with a data migration, not a switch between two systems.
 
-## Technology (decided 2026-12-12: John's PHP stack)
+## Technology (decided 2026-12-12: pure Python)
 
-John chose to move the web-facing build to the stack of his other apps. Python stays fine for today's small bridge. The gateway follows the Flowz apps on JLS2 (IssueFlowz, NoteFlowz, ReleaseFlowz):
+John usually prefers PHP for web projects. A comparison of pure Python, a Python/PHP split and all PHP showed no practical systems advantage for PHP: resources are about equal (each well under 100 MB) and isolation is the same. Pure Python keeps today's tested bridge code and avoids an internal interface between two languages, so John chose pure Python (2026-12-12).
 
-- **PHP 8.3 with Composer**, PSR-4 code in `src/`, `public/` as the web root, server-rendered `templates/`, `bin/` command-line scripts, `lang/`, `storage/`, and PHPUnit tests. Same small home-grown framework as the Flowz apps (`Core/Kernel`, `Http/Routes`, controllers, repositories), with no third-party framework.
-- **MySQL 8 through PDO**, with numbered SQL migrations (`migrations/0001_*.sql`) like the Flowz apps, and a separate test database.
-- **Reuse from IssueFlowz:**
-  - its OAuth server (`Services/Ai/OAuthServer`, `ClientRegistry`, token and client repositories), MCP server (`Services/Ai/McpServer`, `Api/McpController`) and `Auth/RateLimiter`;
-  - two-factor login with `robthree/twofactorauth`, and `ezyang/htmlpurifier` where user text is shown.
-  - IssueFlowz's OAuth was built for claude.ai connectors. Check it against ChatGPT's requirements (PKCE S256, DCR or client ID metadata documents, protected-resource metadata, the `resource` parameter) before reusing it.
-- **New parts:**
-  - MCP Events (`events/list`, `events/subscribe`, `events/unsubscribe`, Standard Webhooks signing, SSRF-safe callbacks), ported from this bridge;
-  - the AgentLine client and webhook receiver;
-  - the rules engine, the contacts database and the call-script editor.
-- **Hosting on JLS8:** Apache with PHP-FPM (`proxy_fcgi` is already loaded) under the existing dante.jlssrv.com vhost.
-  - Event delivery and retries need a long-running PHP worker (`bin/worker`) run by systemd. A per-minute cron job would add up to a minute of delay to every text.
-  - Install and uninstall manage that unit, the MySQL databases and user, and the fail2ban jail.
-- **The Python bridge** keeps running until cutover (G7). At cutover its subscriptions are migrated or Dante re-subscribes, and its service is removed with `deploy/uninstall.sh`.
+- **Grow the existing `agentline_bridge` codebase** rather than rewrite it. Its events, signing, SSRF guard, AgentLine receiver and tests carry over.
+- **Two processes from one codebase, both run by systemd:**
+  - `web`: the MCP endpoint, OAuth, the admin panel and the AgentLine webhook, served by gunicorn on loopback behind Apache;
+  - `worker`: event delivery, retries and cleanup.
+  - Restarting or upgrading the web process never stops deliveries, and the reverse.
+- **Libraries (version-pinned in `requirements.txt`, installed in a virtualenv):**
+  - **Flask** for the web app, with Jinja2 server-rendered pages and no front-end build step. Chosen because **Authlib**, the standard Python OAuth library, has ready-made authorization-server support for Flask (not for FastAPI or Starlette).
+  - **Authlib** for the OAuth 2.1 server (authorization code + PKCE S256, dynamic client registration, token revocation).
+  - **SQLAlchemy** (Core) and **Alembic** for MySQL access and migrations; **PyMySQL** as the driver.
+  - **pyotp** for TOTP two-factor login; **Flask-WTF** for CSRF protection; **argon2-cffi** for password hashing.
+  - **gunicorn** as the web server.
+  - **pytest** to replace the current unittest runner (the existing tests keep working under it).
+- **IssueFlowz (PHP, on JLS2) as a behavioural reference** for the OAuth and MCP flows and the admin patterns John already uses, not as code to share.
+- **MySQL 8** on JLS8 (dedicated database and user, plus a test database), replacing SQLite. Alembic migrations, and a one-time import of today's SQLite data.
+- **Hosting:** Apache keeps terminating TLS and proxies to gunicorn, as it proxies to the bridge today.
+- **Install and uninstall** grow to cover: the virtualenv, the two systemd units, the MySQL databases and user, and the fail2ban jail for the admin login.
 
 ## Risks and things to watch
 
@@ -115,6 +117,6 @@ John chose to move the web-facing build to the stack of his other apps. Python s
 3. **Default for unknown numbers, outgoing:** block, or hold for approval?
 4. **Default for unknown numbers, incoming:** wake Dante as today, or hold quietly for review?
 5. **Panel address:** `dante.jlssrv.com/admin`, or a separate hostname (allows tighter access rules)?
-6. ~~Stack~~: decided, PHP 8.3 like the Flowz apps (see Technology).
+6. ~~Stack~~: decided, pure Python, growing the current bridge (see Technology).
 7. **Retention:** how long to keep message bodies and transcripts (today 30 days)?
 8. **Contacts sync:** one-way to AgentLine (recommended), or also import from AgentLine or another source such as Google Contacts?
