@@ -238,6 +238,76 @@ def receipt_raw(user, rid):
     return render_template("admin/receipt_raw.html", user=user, row=row, pretty=pretty)
 
 
+# --- G6 call script ----------------------------------------------------------------------------------
+
+@admin_bp.route("/calls/script", methods=["GET", "POST"])
+@login_required
+def call_script(user):
+    from . import call_scripts as CS
+    cfg, db = _ctx()
+    actor = "admin:" + user["username"]
+    error, form = None, None
+    if request.method == "POST":
+        form = {f: request.form.get(f, "") for f in CS.FIELDS}
+        try:
+            row = CS.publish(db, cfg, form, request.form.get("note", ""), actor)
+            flash(f"Published as version {row['version']}. It applies from the next call.")
+            return redirect(url_for("admin.call_script"))
+        except CS.ScriptError as e:
+            error = str(e)
+    elif not CS.current(db):
+        try:
+            CS.import_live(db, cfg, actor, "AgentLine's script before the gateway managed it")
+        except CS.ScriptError as e:
+            error = f"Couldn't read the current script from AgentLine: {e}"
+    cur = CS.current(db)
+    changed = CS.drift(db, cfg) if cur else None
+    return render_template("admin/call_script.html", user=user, cur=cur, form=form or cur or {}, error=error,
+                           versions=CS.versions(db), drift=changed, labels=CS.LABELS, limits=CS.LIMITS,
+                           fields=CS.FIELDS), (400 if error and request.method == "POST" else 200)
+
+
+@admin_bp.post("/calls/script/import")
+@login_required
+def call_script_import(user):
+    from . import call_scripts as CS
+    cfg, db = _ctx()
+    try:
+        row = CS.import_live(db, cfg, "admin:" + user["username"], "Changed outside the gateway; imported")
+        flash(f"AgentLine's current script saved as version {row['version']}.")
+    except CS.ScriptError as e:
+        flash(f"Couldn't read AgentLine: {e}")
+    return redirect(url_for("admin.call_script"))
+
+
+@admin_bp.get("/calls/script/<int:version_id>")
+@login_required
+def call_script_version(user, version_id):
+    from . import call_scripts as CS
+    _, db = _ctx()
+    row = CS.get_version(db, version_id)
+    if not row:
+        abort(404)
+    prev = db.one("SELECT * FROM call_scripts WHERE version<? ORDER BY version DESC", (row["version"],))
+    cur = CS.current(db)
+    return render_template("admin/call_script_version.html", user=user, row=row, prev=dict(prev) if prev else None,
+                           changes=CS.diff(dict(prev) if prev else None, row), is_current=cur["id"] == row["id"],
+                           labels=CS.LABELS, fields=CS.FIELDS)
+
+
+@admin_bp.post("/calls/script/<int:version_id>/restore")
+@login_required
+def call_script_restore(user, version_id):
+    from . import call_scripts as CS
+    cfg, db = _ctx()
+    try:
+        row = CS.restore(db, cfg, version_id, "admin:" + user["username"])
+        flash(f"Restored: published as version {row['version']}. It applies from the next call.")
+    except CS.ScriptError as e:
+        flash(f"Not restored: {e}")
+    return redirect(url_for("admin.call_script"))
+
+
 @admin_bp.get("/calls")
 @login_required
 def calls(user):
@@ -452,7 +522,7 @@ def _contact_form_data(form) -> dict:
             dates.append({"label": form.get(f"date{i}_label", ""), "date": form.get(f"date{i}_date", "").strip(),
                           "note": form.get(f"date{i}_note", "")})
     data = {f: form.get(f, "") for f in ("name", "nickname", "organisation", "relationship", "user_notes",
-                                         "agent_notes", "instructions")}
+                                         "agent_notes", "instructions", "voice_notes")}
     data.update(preferred_channel=form.get("preferred_channel", "any"), trust_level=form.get("trust_level", "normal"),
                 status=form.get("status", "active"),
                 tags=[t for t in (form.get("tags") or "").split(",")], phones=lines("phones"), emails=lines("emails"),
@@ -486,10 +556,23 @@ def contacts_list(user):
                            fmt=contacts_mod.format_phone, owner=contacts_mod.owner(db))
 
 
+def _sync_voice_notes(db, cfg, c: dict, before: dict | None):
+    """Push the contact's notes for the phone voice to AgentLine when something that affects them changed."""
+    from .call_scripts import sync_contact_notes
+    old_numbers = [p["value"] for p in (before or {}).get("phones", [])]
+    relevant = ("voice_notes", "phones", "status", "archived_at")
+    if before is None and not c.get("voice_notes"):
+        return None
+    if before is not None and all(before.get(k) == c.get(k) for k in relevant) and not c.get("voice_notes_error"):
+        return None
+    return sync_contact_notes(db, cfg, c, old_numbers)
+
+
 def _save_contact(user, contact_id=None):
     cfg, db = _ctx()
     data = _contact_form_data(request.form)
     actor = "admin:" + user["username"]
+    before = contacts_mod.get(db, contact_id, include_archived=True) if contact_id else None
     try:
         if contact_id:
             status = data.pop("status")
@@ -508,7 +591,9 @@ def _save_contact(user, contact_id=None):
                                **(_approval_view(db, contact_id) if contact_id else {})), 400
     auth.audit(db, user["username"], "contact.update" if contact_id else "contact.create", {"contact_id": c["id"]},
                _ip())
-    flash("Saved.")
+    err = _sync_voice_notes(db, cfg, c, before)
+    flash("Saved." if not err else f"Saved, but the notes for the phone voice didn't reach AgentLine ({err}). "
+                                    "Save again to retry.")
     return redirect(url_for("admin.contact_page", contact_id=c["id"]))
 
 
@@ -543,11 +628,14 @@ def contact_action(user, contact_id, action):
     _, db = _ctx()
     actor = "admin:" + user["username"]
     try:
+        before = contacts_mod.get(db, contact_id, include_archived=True)
         if action == "archive":
             contacts_mod.set_archived(db, contact_id, True, actor)
+            _sync_voice_notes(db, _ctx()[0], contacts_mod.get(db, contact_id, include_archived=True), before)
             flash(f"Archived: {_ctx()[0].assistant_name} no longer sees this contact.")
         elif action == "restore":
             contacts_mod.set_archived(db, contact_id, False, actor)
+            _sync_voice_notes(db, _ctx()[0], contacts_mod.get(db, contact_id, include_archived=True), before)
             flash("Restored.")
         elif action == "owner":
             contacts_mod.set_owner(db, contact_id, actor)

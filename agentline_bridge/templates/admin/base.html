@@ -15,6 +15,7 @@
 <a href="{{ url_for('admin.deliveries') }}" class="{{ 'on' if ep=='admin.deliveries' }}">Deliveries</a>
 <a href="{{ url_for('admin.receipts') }}" class="{{ 'on' if ep in ('admin.receipts','admin.receipt_raw') }}">AgentLine</a>
 <a href="{{ url_for('admin.calls') }}" class="{{ 'on' if ep=='admin.calls' }}">Calls</a>
+<a href="{{ url_for('admin.call_script') }}" class="{{ 'on' if ep and ep.startswith('admin.call_script') }}">Call script</a>
 <a href="{{ url_for('admin.apps') }}" class="{{ 'on' if ep=='admin.apps' }}">Connected apps</a>
 <a href="{{ url_for('admin.emails') }}" class="{{ 'on' if ep=='admin.emails' }}">Email</a>
 <a href="{{ url_for('admin.settings_page') }}" class="{{ 'on' if ep=='admin.settings_page' }}">Settings</a>

@@ -420,7 +420,11 @@ def set_status(db: Database, cfg: Config, contact_id: str, status: str, actor: s
     """Change a contact's status as John (panel or text command) and resolve an open request."""
     if status not in C.STATUSES:
         raise C.ContactError("unknown status")
+    before_status = (C.get(db, contact_id, include_archived=True) or {}).get("status")
     contact = C.update(db, contact_id, {"status": status}, actor)
+    if contact.get("voice_notes") and before_status != contact["status"]:
+        from .call_scripts import sync_contact_notes  # the phone voice sees notes only for Active contacts
+        sync_contact_notes(db, cfg, contact)
     req = open_request(db, contact["id"])
     if req and status != "pending":
         _resolve(db, cfg, contact, dict(req), {"active": "approved"}.get(status, status), actor)

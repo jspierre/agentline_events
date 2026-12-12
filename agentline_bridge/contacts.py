@@ -26,15 +26,16 @@ TRUST = ("unknown", "low", "normal", "high")
 STATUSES = ("active", "pending", "reject", "drop", "opt_out")
 STATUS_LABELS = {"active": "Active", "pending": "Pending", "reject": "Reject", "drop": "Drop", "opt_out": "OPT OUT"}
 PERMISSION_FIELDS = ("may_text", "may_call", "may_share_private", "trust_level")
-JOHN_ONLY_FIELDS = ("user_notes", "instructions", "status")
+JOHN_ONLY_FIELDS = ("user_notes", "instructions", "status", "voice_notes")
 TEXT_LIMITS = {"name": 120, "nickname": 80, "organisation": 120, "relationship": 80,
-               "user_notes": 20000, "agent_notes": 20000, "instructions": 5000}
+               "user_notes": 20000, "agent_notes": 20000, "instructions": 5000,
+               "voice_notes": 400}
 MAX_POINTS, MAX_TAGS, MAX_ADDRESSES, MAX_DATES = 10, 20, 5, 10
 ADDRESS_KEYS = ("label", "street", "city", "region", "postal_code", "country")
 EMAIL_RE = re.compile(r"^[^@\s<>\"',;]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,}$")
 DATE_RE = re.compile(r"^(?:(\d{4})-|--)(\d{2})-(\d{2})$")
 FIELDS = ("name", "nickname", "organisation", "relationship", "preferred_channel", "tags", "phones", "emails",
-          "addresses", "dates", "user_notes", "agent_notes", "instructions", "status") + PERMISSION_FIELDS
+          "addresses", "dates", "user_notes", "agent_notes", "instructions", "status", "voice_notes") + PERMISSION_FIELDS
 
 
 class ContactError(ValueError):
@@ -221,6 +222,7 @@ def _row_to_dict(row, points) -> dict:
         "emails": [{"value": p["value"], "label": p["label"]} for p in points if p["kind"] == "email"],
         "addresses": json.loads(row["addresses_json"] or "[]"), "dates": json.loads(row["dates_json"] or "[]"),
         "user_notes": row["user_notes"], "agent_notes": row["agent_notes"], "instructions": row["instructions"],
+        "voice_notes": row["voice_notes"], "voice_notes_error": row["voice_notes_error"],
         "may_text": bool(row["may_text"]), "may_call": bool(row["may_call"]),
         "may_share_private": bool(row["may_share_private"]), "trust_level": row["trust_level"],
         "is_owner": bool(row["is_owner"]), "status": row["status"],
@@ -324,7 +326,7 @@ def _write_points(c, contact_id, kind, items):
 
 
 COLUMN_FIELDS = ("name", "nickname", "organisation", "relationship", "preferred_channel", "user_notes",
-                 "agent_notes", "instructions", "may_text", "may_call", "may_share_private", "trust_level", "status")
+                 "agent_notes", "instructions", "voice_notes", "may_text", "may_call", "may_share_private", "trust_level", "status")
 JSON_FIELDS = {"tags": "tags_json", "addresses": "addresses_json", "dates": "dates_json"}
 
 

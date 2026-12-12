@@ -35,3 +35,7 @@ select{width:auto}.cols{display:grid;grid-template-columns:repeat(auto-fit,minma
 .cols.three{grid-template-columns:1fr 1fr 2fr}.cols.addr{border-bottom:1px dashed var(--line);padding-bottom:10px;margin-bottom:6px}
 .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px}.toolbar input[type=text]{max-width:320px}
 .card.pending{border-color:#fedf89;background:#fffcf0}.filters a.on{font-weight:600;color:var(--fg)}
+
+pre.diff, pre.wrap { white-space: pre-wrap; word-break: break-word; }
+pre.diff .add { background: #e6f4ea; display: block; }
+pre.diff .del { background: #fce8e6; display: block; text-decoration: line-through; }

@@ -295,3 +295,18 @@ Settings > Outgoing rules. They apply to the assistant's texts (send_sms), not t
 Settings > Data > "Keep message text and call transcripts for" (default 30 days). Older events, texts,
 emails, held messages and webhook records are deleted daily. Contacts and the audit log are kept; backups
 keep copies for `backup_keep_days`; AgentLine keeps its own history.
+
+## Call script (G6, v0.14.0)
+
+Panel > Call script: the phone voice's greeting, instructions and voicemail message. The first visit saves
+AgentLine's current script as version 1. "Publish to AgentLine" sends only the changed fields
+(`PATCH /v1/agents/{id}`) and records a new version; nothing is recorded if AgentLine refuses. Each version
+page shows the changes from the one before and can restore it (published as a new version). If the script
+was changed in AgentLine's own dashboard, the page says so and offers to save it as a version. Publishes
+and imports are in the audit log.
+
+Contact page > "Notes for the phone voice" (up to 400 characters, John only): pushed to AgentLine as the
+contact fact `notes` on each of the contact's numbers (`PUT /v1/agents/{id}/contact-facts`), seen by the
+voice only on calls with those numbers. Removed when the contact isn't Active, is archived, or loses the
+number. Caller ID can be faked: write only what anyone calling from that number may hear. A failed update is
+shown on the contact page; saving again retries.

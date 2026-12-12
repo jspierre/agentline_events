@@ -1,0 +1,11 @@
+{% extends "admin/base.html" %}{% block title %}Call script version {{ row.version }} · {{ app_name }}{% endblock %}{% block body %}
+<p><a href="{{ url_for('admin.call_script') }}">&larr; Call script</a></p>
+<h1>Version {{ row.version }}{% if is_current %} <span class="pill ok">current</span>{% endif %}</h1>
+<p class="muted">{{ row.created_at|ts }} by {{ row.created_by.replace('admin:', '') }}{% if row.note %}: {{ row.note }}{% endif %}</p>
+{% if not is_current %}<form method="post" action="{{ url_for('admin.call_script_restore', version_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="primary">Restore this version (publish it to AgentLine)</button></form>{% endif %}
+<h2>Changes from {% if prev %}version {{ prev.version }}{% else %}nothing (first version){% endif %}</h2>
+{% for ch in changes %}<div class="card"><h3>{{ ch.label }}</h3><pre class="diff">{% for kind, text in ch.lines %}<span class="{{ {'+': 'add', '-': 'del'}.get(kind, '') }}">{{ kind }} {{ text }}</span>
+{% endfor %}</pre></div>{% else %}<p class="muted">No changes.</p>{% endfor %}
+<h2>Full text</h2>
+{% for f in fields %}<div class="card"><h3>{{ labels[f] }}</h3><pre class="wrap">{{ row[f] or '(empty)' }}</pre></div>{% endfor %}
+{% endblock %}

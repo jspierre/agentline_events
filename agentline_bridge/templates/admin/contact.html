@@ -57,6 +57,12 @@
 <div class="card"><h2>Notes</h2>
 <label for="user_notes">User notes (yours; {{ assistant }} reads them but can't change them)</label>
 <textarea id="user_notes" name="user_notes" rows="5">{{ c.user_notes or '' }}</textarea>
+<label for="voice_notes">Notes for the phone voice (up to 400 characters)</label>
+<textarea id="voice_notes" name="voice_notes" rows="3" maxlength="400">{{ c.voice_notes or '' }}</textarea>
+<p class="small muted">AgentLine's phone voice sees these only on calls from this person's numbers (while they're Active),
+e.g. "Prefers to be called Bob; John is expecting his call about the boat". Caller ID can be faked, so write only
+what you'd be fine telling anyone who calls from these numbers. {{ assistant }} can read them but not change them.</p>
+{% if existing and existing.voice_notes_error %}<p class="error">Last update to AgentLine failed: {{ existing.voice_notes_error }}. Save again to retry.</p>{% endif %}
 <label for="instructions">Instructions for {{ assistant }} (how to handle this person; {{ assistant }} follows, never edits)</label>
 <textarea id="instructions" name="instructions" rows="4">{{ c.instructions or '' }}</textarea>
 <label for="agent_notes">Agent notes ({{ assistant }}'s own; you can edit them)</label>

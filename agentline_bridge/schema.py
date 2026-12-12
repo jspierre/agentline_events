@@ -238,6 +238,8 @@ contacts = Table(
     Column("user_notes", Text),                            # John's; Dante reads, never writes
     Column("agent_notes", Text),                           # Dante's; John may edit
     Column("instructions", Text),                          # John's instructions to Dante about this person
+    Column("voice_notes", Text),                           # G6: John's; the phone voice sees them (contact facts)
+    Column("voice_notes_error", String(255)),
     Column("may_text", Boolean, nullable=False, server_default="1"),
     Column("may_call", Boolean, nullable=False, server_default="1"),
     Column("may_share_private", Boolean, nullable=False, server_default="0"),
@@ -339,6 +341,19 @@ sms_outbox = Table(
     Index("sms_outbox_group", "group_key", "part"),
 )
 
+
+call_scripts = Table(                                        # G6: versions of the phone voice's script
+    "call_scripts", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("version", Integer, nullable=False, unique=True),
+    Column("initial_greeting", Text),
+    Column("system_prompt", Text),
+    Column("voicemail_message", Text),
+    Column("note", String(255)),
+    Column("source", String(16), nullable=False),          # imported | panel | rollback
+    Column("created_at", Ts, nullable=False),
+    Column("created_by", String(64), nullable=False),
+)
 
 send_pauses = Table(                                         # loop protection (send_rules.py)
     "send_pauses", metadata,

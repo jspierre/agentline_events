@@ -1,0 +1,23 @@
+{% extends "admin/base.html" %}{% block title %}Call script · {{ app_name }}{% endblock %}{% block body %}
+<h1>Call script</h1>
+<p class="muted">What AgentLine's phone voice says and does when someone calls {{ assistant }}'s number. Publishing sends it to
+AgentLine; it applies from the next call. Every version is kept here so you can compare and roll back
+(AgentLine itself keeps only the current one).</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if drift %}<div class="card pending"><p>AgentLine's script differs from the latest version here ({% for f in drift %}{{ labels[f] }}{{ ', ' if not loop.last }}{% endfor %}):
+it was changed somewhere else.</p>
+<form method="post" action="{{ url_for('admin.call_script_import') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Save AgentLine's current script as a new version</button></form></div>{% endif %}
+<form method="post" class="card" autocomplete="off"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<h2>{% if cur %}Edit (current: version {{ cur.version }}){% else %}Script{% endif %}</h2>
+{% for f in fields %}<label for="{{ f }}">{{ labels[f] }}</label>
+<textarea id="{{ f }}" name="{{ f }}" rows="{{ 3 if f != 'system_prompt' else 18 }}" maxlength="{{ limits[f] }}">{{ form[f] or '' }}</textarea>
+{% if f == 'initial_greeting' %}<p class="small muted">The first thing callers hear.</p>{% elif f == 'system_prompt' %}<p class="small muted">How the voice behaves on every call. Callers can't see it, but anything in it may end up being said, so keep secrets out.</p>{% else %}<p class="small muted">Optional: what the voice leaves when one of its calls reaches voicemail.</p>{% endif %}
+{% endfor %}
+<label for="note">What changed (optional)</label><input type="text" id="note" name="note" maxlength="255">
+<p><button class="primary">Publish to AgentLine</button></p></form>
+<div class="card"><h2>Versions</h2>
+<table><tr><th>Version</th><th>When</th><th>By</th><th>Note</th><th></th></tr>
+{% for v in versions %}<tr><td>{{ v.version }}{% if loop.first %} <span class="pill ok">current</span>{% endif %}</td><td>{{ v.created_at|ts }}</td>
+<td>{{ v.created_by.replace('admin:', '') }}</td><td class="small">{{ v.note }}</td><td><a href="{{ url_for('admin.call_script_version', version_id=v.id) }}">Changes{% if not loop.first %} / restore{% endif %}</a></td></tr>
+{% else %}<tr><td colspan="5" class="muted">No versions yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}
