@@ -73,24 +73,35 @@ def login_required(view):
 
 # --- login -------------------------------------------------------------------
 
+def _safe_next(value):
+    """Only the OAuth authorize screen may be a post-login destination."""
+    if isinstance(value, str) and value.startswith("/oauth/authorize?") and "\\" not in value and len(value) < 4096:
+        return value
+    return None
+
+
 @admin_bp.route("/login", methods=["GET", "POST"])
 def login():
     cfg, db = _ctx()
+    # The return address travels in the URL and form, not only in the session: the session cookie is
+    # SameSite=Strict, so a browser arriving through a redirect chain that began on another site
+    # (ChatGPT) doesn't send it, and anything stored in the session then is lost.
+    nxt = _safe_next(request.values.get("next")) or _safe_next(session.get("oauth_next"))
     if request.method == "POST":
         if auth.throttled(cfg, db, _ip()):
             log.warning("admin login blocked from %s (too many failures)", _ip())
-            return render_template("admin/login.html", error="Too many failed attempts. Try again later."), 429
+            return render_template("admin/login.html", error="Too many failed attempts. Try again later.",
+                                   next=nxt), 429
         user = auth.check_password(cfg, db, request.form.get("username", "")[:64], request.form.get("password", ""),
                                    _ip())
         if not user:
-            return render_template("admin/login.html", error="Wrong username or password."), 401
-        nxt = session.get("oauth_next")
+            return render_template("admin/login.html", error="Wrong username or password.", next=nxt), 401
         session.clear()
         session["pending_uid"], session["pending_at"] = user["id"], time.time()
         if nxt:
             session["oauth_next"] = nxt
         return redirect(url_for("admin.totp"))
-    return render_template("admin/login.html", oauth=bool(session.get("oauth_next")))
+    return render_template("admin/login.html", next=nxt)
 
 
 @admin_bp.route("/totp", methods=["GET", "POST"])
@@ -115,7 +126,7 @@ def totp():
         session.update(uid=user["id"], ver=user["session_version"], login_at=now, seen=now)
         auth.audit(db, user["username"], "admin.login", {}, _ip())
         log.info("admin login ok user=%s from %s", user["username"], _ip())
-        if isinstance(nxt, str) and nxt.startswith("/oauth/authorize?") and "\\" not in nxt:
+        if _safe_next(nxt):
             return redirect(nxt)  # back to the "connect ChatGPT" screen
         return redirect(url_for("admin.dashboard"))
     return render_template("admin/totp.html")

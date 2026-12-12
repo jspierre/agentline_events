@@ -70,7 +70,7 @@ class OAuthFlow(unittest.TestCase):
         q = "/oauth/authorize?" + urlencode(self.authorize_params(client_id, challenge))
         r = self.c.get(q)
         self.assertEqual(r.status_code, 302)
-        self.assertTrue(r.headers["Location"].endswith("/admin/login"))
+        self.assertIn("/admin/login?next=", r.headers["Location"])
         r = self.sign_in()  # comes back to the consent screen
         self.assertEqual(r.status_code, 302)
         self.assertTrue(r.headers["Location"].startswith("/oauth/authorize?"))
@@ -206,6 +206,29 @@ class OAuthFlow(unittest.TestCase):
         self.c.post(f"/admin/apps/{cid2}/revoke", data={"csrf_token": csrf(page)})
         self.assertEqual(self.mcp(tok["access_token"]).status_code, 401)
         self.assertIn("oauth.client_revoked", self.c.get("/admin/audit").get_data(as_text=True))
+
+    def test_return_survives_a_browser_that_drops_the_session_cookie(self):
+        # Real browsers don't send the SameSite=Strict session cookie on a redirect chain that began on
+        # chatgpt.com, so the login page must not depend on the session (the 2026-12-12 bug).
+        cid = self.register().get_json()["client_id"]
+        verifier, challenge = pkce()
+        login_url = self.c.get("/oauth/authorize?" + urlencode(self.authorize_params(cid, challenge))).headers["Location"]
+        self.c = self.app.test_client()  # a fresh cookie jar: nothing stored at /oauth/authorize survives
+        page = self.c.get(login_url).get_data(as_text=True)
+        self.assertIn('name="next"', page)
+        self.db.execute("UPDATE admin_users SET totp_last_step=? WHERE username='john'", (int(time.time() // 30) - 2,))
+        nxt = re.search(r'name="next" value="([^"]+)"', page).group(1).replace("&amp;", "&")
+        self.c.post("/admin/login", data={"csrf_token": csrf(page), "username": "john", "password": PW, "next": nxt})
+        r = self.c.post("/admin/totp", data={"csrf_token": csrf(self.c.get("/admin/totp").get_data(as_text=True)),
+                                             "code": self.totp.now()})
+        self.assertTrue(r.headers["Location"].startswith("/oauth/authorize?"))
+        consent = self.c.get(r.headers["Location"]).get_data(as_text=True)
+        self.assertIn("Allow", consent)
+
+    def test_login_next_rejects_other_destinations(self):
+        for bad in ("https://evil.example/", "//evil.example/x", "/admin/settings", "/oauth/authorize?\\x"):
+            page = self.c.get("/admin/login?" + urlencode({"next": bad})).get_data(as_text=True)
+            self.assertNotIn('name="next"', page)
 
     def test_consent_needs_csrf_and_login_next_is_restricted(self):
         cid = self.register().get_json()["client_id"]

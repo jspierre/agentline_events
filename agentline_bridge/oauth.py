@@ -214,8 +214,10 @@ def authorize():
     user = current_user()
     if not user:
         # Back here after signing in (same-site navigation, so the session cookie is sent).
-        session["oauth_next"] = request.full_path if request.method == "GET" else None
-        return redirect(url_for("admin.login"))
+        if request.method != "GET":
+            return render_template("oauth/error.html", message="Your sign-in expired. Start again from the app."), 400
+        session["oauth_next"] = request.full_path
+        return redirect(url_for("admin.login", next=request.full_path))
 
     if request.method == "GET":
         return render_template("oauth/consent.html", user=user, client=client,

@@ -132,6 +132,9 @@ John usually prefers PHP for web projects. A comparison of pure Python, a Python
 
 ## To investigate: Dante placing voice calls (outgoing)
 
+**Decision 2026-12-12 (John): not pursued.** AgentLine's live calls are too laggy; Call4Me does the same job
+much better. Leave call handling as it is. The notes below are kept for reference only.
+
 Added 2026-12-12 at John's request. Related to open decision 2 (outgoing calls). Findings so far come from
 AgentLine's published API (api.agentline.cloud/openapi.json and agentline.cloud/skill.md, read 2026-12-12);
 nothing has been tested yet.
@@ -174,7 +177,7 @@ someone, for a purpose he sets, and gets the result back. Call4Me's own internal
 
 1. **Approvals:** in the admin panel only, or also by text to your phone ("Reply YES to send")?
 2. **Outgoing calls:** should Dante be able to place calls through the gateway at all, or texts only? (See
-   "To investigate: Dante placing voice calls" above.)
+   "To investigate: Dante placing voice calls" above.) **Decided 2026-12-12: no outgoing calls; texts only.**
 3. **Default for unknown numbers, outgoing:** block, or hold for approval?
 4. **Default for unknown numbers, incoming:** wake Dante as today, or hold quietly for review?
 5. **Panel address:** `dante.jlssrv.com/admin`, or a separate hostname (allows tighter access rules)?
