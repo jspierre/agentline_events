@@ -13,7 +13,7 @@ import ssl
 import time
 from datetime import datetime, timezone
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.utils import formataddr, formatdate, make_msgid
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
@@ -102,7 +102,8 @@ def queue(conn_or_db, *, dedup_key: str, kind: str, to_addr: str, subject: str, 
 
 def send_message(cfg: Config, to_addr: str, subject: str, body: str) -> None:
     msg = EmailMessage()
-    msg["From"] = cfg.smtp_from
+    name = (cfg.smtp_from_name or "").strip()
+    msg["From"] = formataddr((name, cfg.smtp_from)) if name else cfg.smtp_from
     msg["To"] = to_addr
     msg["Subject"] = subject
     msg["Date"] = formatdate(localtime=False)

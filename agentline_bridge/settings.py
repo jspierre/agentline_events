@@ -67,6 +67,8 @@ SETTINGS: list[Setting] = [
             help="Leave empty if the server needs no login."),
     Setting("smtp_password", "secret", "SMTP password", section="Email (SMTP)",
             help="Stored encrypted. Leave blank to keep the current password."),
+    Setting("smtp_from_name", "str", "From name", section="Email (SMTP)",
+            help="The sender name shown in your inbox, e.g. Dante Gateway. Leave empty to show only the address."),
     Setting("smtp_from", "email", "From address", section="Email (SMTP)",
             help="Must be an address the SMTP server is allowed to send as."),
     Setting("timezone", "timezone", "Time zone", section="General",
@@ -175,6 +177,8 @@ def parse(s: Setting, raw: str):
         return v.rstrip("/")
     if len(v) > 255:
         raise SettingError("too long")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in v):
+        raise SettingError("contains control characters")
     return v
 
 

@@ -53,6 +53,7 @@ class Config:
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = ""
+    smtp_from_name: str = "Dante Gateway"
     call_email_to: str = ""
     timezone: str = "America/Chicago"
     # Where incoming calls go: dante | email | both (admin panel setting)
@@ -129,6 +130,7 @@ class Config:
             smtp_user=g("SMTP_USER"),
             smtp_password=g("SMTP_PASSWORD"),
             smtp_from=g("SMTP_FROM"),
+            smtp_from_name=g("SMTP_FROM_NAME", "Dante Gateway"),
             call_email_to=g("CALL_EMAIL_TO"),
             timezone=g("TIMEZONE", "America/Chicago"),
             call_routing=g("CALL_ROUTING", "dante"),

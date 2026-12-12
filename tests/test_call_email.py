@@ -132,6 +132,29 @@ class EmailContent(unittest.TestCase):
         self.assertIn("(no transcript)", body)
 
 
+class FromHeader(unittest.TestCase):
+    def capture(self, **kw):
+        import smtplib
+        from unittest import mock
+        from agentline_bridge.mailer import send_message
+        cfg = make_config(tempfile.mkdtemp(), smtp_host="smtp.test", smtp_security="none",
+                          smtp_from="dante@example.com", **kw)
+        with mock.patch.object(smtplib, "SMTP") as m:
+            send_message(cfg, "john@example.com", "s", "b")
+        return m.return_value.send_message.call_args[0][0]["From"]
+
+    def test_from_name(self):
+        from email.utils import parseaddr
+        self.assertEqual(self.capture(smtp_from_name="Dante Gateway"), "Dante Gateway <dante@example.com>")
+        self.assertEqual(parseaddr(self.capture(smtp_from_name='John "JLS" Saint Pierre')),
+                         ('John "JLS" Saint Pierre', "dante@example.com"))
+        self.assertEqual(self.capture(smtp_from_name=""), "dante@example.com")
+
+    def test_name_rejects_header_injection(self):
+        with self.assertRaises(S.SettingError):
+            S.parse(S.BY_NAME["smtp_from_name"], "Dante" + chr(13) + chr(10) + "Bcc: x@example.com")
+
+
 class SettingsPanel(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

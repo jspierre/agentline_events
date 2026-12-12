@@ -193,10 +193,11 @@ if [[ "$SMTP_ASK" != no && -t 0 ]]; then
       read -r -p "  Username (blank if none): " S_USER
       S_PASS=""
       if [[ -n "$S_USER" ]]; then read -r -s -p "  Password: " S_PASS; echo; fi
+      read -r -p "  From name [Dante Gateway]: " S_FROM_NAME; S_FROM_NAME="${S_FROM_NAME:-Dante Gateway}"
       read -r -p "  From address: " S_FROM
       read -r -p "  Send call messages to: " S_TO
       for kv in "smtp_host=$S_HOST" "smtp_port=$S_PORT" "smtp_security=$S_SEC" "smtp_user=$S_USER" \
-                "smtp_from=$S_FROM" "call_email_to=$S_TO"; do
+                "smtp_from_name=$S_FROM_NAME" "smtp_from=$S_FROM" "call_email_to=$S_TO"; do
         k="${kv%%=*}"; v="${kv#*=}"
         printf '%s\n' "$v" | app_cli settings set "$k" >/dev/null || echo "WARNING: $k not saved (fix it in the admin panel)" >&2
       done
