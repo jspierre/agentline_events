@@ -186,7 +186,11 @@ def _record_result(db: Database, cfg: Config, row, status, detail, error) -> str
         error = "AgentLine blocks texts to this number since it texted STOP (until it texts START)"
     if status == 409 and row["contact_id"] and row["kind"] != "optout_confirm":
         # AgentLine says the recipient opted out (texted STOP): mirror it on the contact.
+        before = C.get(db, row["contact_id"])
         _set_status_quietly(db, row["contact_id"], "opt_out", "agentline")
+        if before and before["status"] != "opt_out":
+            notify_optout(db, cfg, C.get(db, row["contact_id"]), "(AgentLine refused a text to them because "
+                          "they had texted STOP)", f"al:{row['id']}")
     final = status in NO_RETRY or attempts >= cfg.sms_max_attempts
     new = ("failed" if status in NO_RETRY else "dead") if final else "pending"
     db.execute("UPDATE sms_outbox SET status=?, attempts=?, next_attempt_at=?, http_status=?, last_error=? WHERE id=?",
@@ -241,6 +245,27 @@ class SmsSender:
 
 
 # --- contacts helpers ------------------------------------------------------------------
+
+def notify_optout(db: Database, cfg: Config, contact: dict, how: str, dedup: str) -> None:
+    """Email John that someone opted out (setting optout_notify_email; John, 2026-12-12: the person gets no
+    confirmation text because AgentLine blocks it, so John wants to know)."""
+    if not cfg.optout_notify_email:
+        return
+    from .mailer import queue as queue_email
+    to = cfg.approval_email_to or cfg.call_email_to
+    if not (cfg.smtp_configured and to):
+        log.warning("opt-out email not sent: email is not set up")
+        return
+    who = contact["name"]
+    number = C.format_phone(contact["phones"][0]["value"]) if contact["phones"] else ""
+    if number and number != who:
+        who = f"{who} ({number})"
+    link = f"{cfg.public_base_url.rstrip('/')}/admin/contacts/{contact['id']}"
+    body = (f"{who} opted out {how}.\n\nTheir contact is now OPT OUT: Dante can't text them, and their texts are "
+            f"ignored. If they text START or JOIN, you'll be asked to approve them again.\n\nContact page:\n{link}\n")
+    queue_email(db, dedup_key=f"optout:{dedup}"[:191], kind="optout", to_addr=to, subject="Contact opted out",
+                body=body)
+
 
 def _set_status_quietly(db, contact_id, status, actor):
     try:
@@ -458,6 +483,7 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
 
     # 2. Opt-out keywords: always honoured.
     if kw and kw in cfg.optout_keywords:
+        was = contact["status"] if contact else None
         if contact:
             set_status(db, cfg, contact["id"], "opt_out", SYSTEM)
         else:
@@ -465,6 +491,8 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
         with db.transaction() as c:
             queue_sms(c, cfg=cfg, dedup_key=f"{eid}:optout", kind="optout_confirm", to=number, body=cfg.msg_optout_confirm,
                       contact_id=contact["id"])
+        if was != "opt_out":
+            notify_optout(db, cfg, C.get(db, contact["id"]), f'by texting "{kw}"', eid)
         log.info("opt-out keyword from %s: contact=%s now opt_out", mask_phone(number), contact["id"])
         return "opted_out"
 

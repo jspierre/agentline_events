@@ -83,7 +83,10 @@ SETTINGS: list[Setting] = [
             help="With text on, reply APPROVED 1234, REJECT 1234 or DROP 1234 (the code is in the notice) from "
                  "the OWNER number. If a text can't be sent (no OWNER contact, or it fails), you get the email."),
     Setting("approval_email_to", "email", "Approval email to", section="Approvals",
-            help="Blank: the call email address."),
+            help="Blank: the call email address. Opt-out emails go here too."),
+    Setting("optout_notify_email", "bool", "Email me on Opt Out", section="Approvals",
+            help="When someone texts STOP (or another opt-out word), or AgentLine reports they did. They get no "
+                 "confirmation text: AgentLine blocks all texts to them after STOP."),
     Setting("msg_optout_confirm", "sms", "Reply to an opt-out keyword", section="Approvals", advanced=True),
     Setting("msg_restricted", "sms", "Reply to a Reject contact who texts or calls", section="Approvals",
             advanced=True),

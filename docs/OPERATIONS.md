@@ -46,6 +46,10 @@ If the gateway is down, Dante can't text at all; re-adding the AgentLine plugin 
 
 ## Approvals and contact status (v0.8.0+)
 
+Opt-outs: AgentLine blocks every text to a number that texted STOP (until it texts START), so the person
+gets no confirmation. With "Email me on Opt Out" on (the default, Settings > Approvals), John gets an email
+each time someone opts out.
+
 - **First, add yourself as a contact and make it the OWNER.** Until then your own texts to Dante are held
   as an unknown sender, and approval notices can only go by email.
 - Panel > Approvals lists everyone waiting (new senders, JOIN requests, numbers Dante wants to text), with

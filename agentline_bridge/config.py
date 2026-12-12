@@ -74,6 +74,7 @@ class Config:
     contacts_search_limit: int = 20
     # G4: contact status, keywords, approvals, texts
     approval_notify: str = "both"              # text | email | both
+    optout_notify_email: bool = True           # John, 2026-12-12
     approval_email_to: str = ""                # blank: the call email address
     optout_keywords: list[str] = field(default_factory=lambda: [
         "STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "OPT OUT", "REVOKE"])

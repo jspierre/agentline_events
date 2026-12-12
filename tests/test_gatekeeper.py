@@ -165,6 +165,11 @@ class Incoming(Base):
         self.assertEqual(self.text_in("+15045550120", "Stop."), "opted_out")
         self.assertEqual(C.get(self.db, c["id"])["status"], "opt_out")
         self.assertIn("unsubscribed", self.outbox("optout_confirm")[0]["body"])
+        mail = self.db.query("SELECT subject, body FROM email_outbox WHERE kind='optout'")
+        self.assertEqual(len(mail), 1)
+        self.assertIn('Ann (+1 504-555-0120) opted out by texting "STOP"', mail[0]["body"])
+        self.assertEqual(self.text_in("+15045550120", "stop"), "opted_out")  # again: no second email
+        self.assertEqual(self.db.one("SELECT COUNT(*) n FROM email_outbox WHERE kind='optout'")["n"], 1)
         self.assertEqual(self.text_in("+15045550120", "but wait"), "ignored_opt_out")
         self.assertEqual(self.events(), [])
         self.assertEqual(self.text_in("+15045550120", "unstop"), "join")
@@ -173,6 +178,10 @@ class Incoming(Base):
         # STOP from a number with no contact creates one, opted out.
         self.assertEqual(self.text_in("+15045550121", "UNSUBSCRIBE"), "opted_out")
         self.assertEqual(self.contact("+15045550121")["status"], "opt_out")
+        self.assertEqual(self.db.one("SELECT COUNT(*) n FROM email_outbox WHERE kind='optout'")["n"], 2)
+        S.put(self.cfg, self.db, "optout_notify_email", False, "test")  # the setting turns it off
+        self.assertEqual(self.text_in("+15045550122", "STOP"), "opted_out")
+        self.assertEqual(self.db.one("SELECT COUNT(*) n FROM email_outbox WHERE kind='optout'")["n"], 2)
 
     def test_keywords_from_active_contacts(self):
         C.create(self.db, {"name": "Ann", "phones": ["+15045550120"]}, "admin:john")
@@ -379,6 +388,7 @@ class DanteSends(Base):
         self.assertEqual(r["structuredContent"]["error"], "opted_out")
         self.assertEqual(C.get(self.db, c["id"])["status"], "opt_out")
         self.assertIn("texted STOP", self.outbox("dante")[0]["last_error"])
+        self.assertIn("AgentLine refused", self.db.one("SELECT body FROM email_outbox WHERE kind='optout'")["body"])
 
     def test_network_error_retried_by_worker(self):
         c = C.create(self.db, {"name": "Ann", "phones": ["+15045550120"]}, "admin:john")
