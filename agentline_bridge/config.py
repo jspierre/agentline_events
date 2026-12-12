@@ -59,6 +59,16 @@ class Config:
     timezone: str = "America/Chicago"
     # Where incoming calls go: dante | email | both (admin panel setting)
     call_routing: str = "dante"
+    # Questions the phone voice asks mid-call (call_questions.py; John, 2026-12-12)
+    call_question_mode: str = "reply"          # reply | assistant
+    call_question_reply: str = (
+        "Nothing can be looked up during this call, and John's schedule and personal details aren't available. "
+        "Don't say you're checking. Tell the caller John isn't available right now and offer to take a "
+        "message so he can call back.")
+    call_question_who: str = "active"          # active | everyone
+    call_question_wait_s: int = 30
+    call_question_private: bool = False
+    call_question_max_per_call: int = 5
     # OAuth 2.1 for the MCP endpoint (G2)
     oauth_access_ttl_s: int = 3600
     oauth_refresh_ttl_s: int = 30 * 86400

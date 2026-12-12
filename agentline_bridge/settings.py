@@ -30,7 +30,7 @@ _HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 @dataclass(frozen=True)
 class Setting:
     name: str                # Config attribute and database key
-    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url | urls | words | sms
+    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url | urls | words | sms | voice
     label: str
     help: str = ""
     section: str = "General"
@@ -97,6 +97,33 @@ SETTINGS: list[Setting] = [
                  "nothing is lost."),
     Setting("call_email_to", "email", "Email calls to", section="Calls",
             help="The address that receives call messages."),
+    Setting("call_question_mode", "choice", "When the phone voice needs an answer during a call", section="Calls",
+            choices={"reply": "Give it my standard reply (below) at once",
+                     "assistant": "Ask {assistant}, then use my standard reply if there's no answer in time"},
+            help="AgentLine's phone voice asks for help when a caller wants something its script doesn't cover "
+                 "(\"does John have time next week?\"). The caller hears \"still looking...\" until an answer "
+                 "comes back. Asking {assistant} needs ChatGPT subscribed to phone questions (call.question); "
+                 "without it, the standard reply is used at once. Every question is listed on the Calls page."),
+    Setting("call_question_reply", "voice", "Standard reply for the phone voice", section="Calls",
+            help="An instruction for the voice, not words it reads out: it says it in its own words. Used for "
+                 "every question when the setting above is the standard reply, and when {assistant} isn't asked, "
+                 "declines, is too slow, or gives an answer that can't be said on a call."),
+    Setting("call_question_who", "choice", "Whose questions go to {assistant}", section="Calls",
+            choices={"active": "Only callers whose number belongs to an Active contact (and you)",
+                     "everyone": "Every caller"},
+            help="Others get the standard reply. Caller ID can be faked, so {assistant}'s answers are checked "
+                 "either way: answers to unknown and low-trust callers follow the same rule as texts."),
+    Setting("call_question_wait_s", "int", "Wait for {assistant}'s answer for", section="Calls", min=5, max=170,
+            unit="seconds",
+            help="Then the caller gets the standard reply. The caller hears \"still looking...\" meanwhile. "
+                 "AgentLine gave up after 45 seconds in the first test, so keep it below that until tested."),
+    Setting("call_question_private", "bool", "Let {assistant} give your private details on calls",
+            section="Calls", advanced=True,
+            help="Off: an answer containing one of your 'Hold for my approval' private details is never said on "
+                 "a call (caller ID is easy to fake). On: allowed for contacts marked \"may share your private "
+                 "details\". 'Never send' details, card numbers, codes and passwords are never said."),
+    Setting("call_question_max_per_call", "int", "Most questions sent to {assistant} per call", section="Calls",
+            advanced=True, min=1, max=50, help="Further questions on that call get the standard reply."),
     Setting("smtp_host", "str", "SMTP server", section="Email (SMTP)",
             help="Outgoing mail server, e.g. smtp.example.com. Leave empty to turn email off."),
     Setting("smtp_port", "int", "SMTP port", section="Email (SMTP)", min=1, max=65535,
@@ -399,6 +426,14 @@ def parse(s: Setting, raw: str):
         if len(lines) > 200:
             raise SettingError("at most 200 lines")
         return lines
+    if s.kind == "voice":
+        if not v:
+            raise SettingError("can't be empty")
+        if len(v) > 1000:
+            raise SettingError("keep it to 1000 characters")
+        if any((ord(ch) < 32 and ch not in "\r\n") or ord(ch) == 127 for ch in v):
+            raise SettingError("contains control characters")
+        return " ".join(v.split())
     if s.kind == "sms":
         if not v:
             raise SettingError("can't be empty")

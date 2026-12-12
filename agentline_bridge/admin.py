@@ -311,9 +311,13 @@ def call_script_restore(user, version_id):
 @admin_bp.get("/calls")
 @login_required
 def calls(user):
-    _, db = _ctx()
+    cfg, db = _ctx()
+    from .call_questions import _subscribed
     rows = db.query("SELECT * FROM call_hangups ORDER BY id DESC LIMIT 200")
-    return render_template("admin/calls.html", user=user, rows=rows)
+    questions = db.query("SELECT q.*, c.name AS contact_name FROM call_questions q LEFT JOIN contacts c "
+                         "ON c.id=q.contact_id ORDER BY q.id DESC LIMIT 100")
+    return render_template("admin/calls.html", user=user, rows=rows, questions=questions,
+                           mode=cfg.call_question_mode, subscribed=_subscribed(db, cfg))
 
 
 @admin_bp.get("/audit")

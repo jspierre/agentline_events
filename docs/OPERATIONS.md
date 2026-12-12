@@ -310,3 +310,34 @@ contact fact `notes` on each of the contact's numbers (`PUT /v1/agents/{id}/cont
 voice only on calls with those numbers. Removed when the contact isn't Active, is archived, or loses the
 number. Caller ID can be faked: write only what anyone calling from that number may hear. A failed update is
 shown on the contact page; saving again retries.
+
+## Questions from the phone voice (v0.15.0)
+
+When a caller asks something the call script doesn't cover ("is John free next week?"), AgentLine's phone voice
+sends a `call.utterance` event and keeps the caller waiting ("still looking...") until facts come back. Before
+v0.15.0 nothing answered, so after 45 seconds AgentLine gave up (`call.runtime_failed`, `no_response`).
+
+Settings > Calls:
+- **When the phone voice needs an answer during a call**: the standard reply at once (default), or ask the
+  assistant first.
+- **Standard reply**: an instruction for the voice (it rephrases it), up to 1000 characters.
+- **Whose questions go to the assistant**: Active contacts (default) or every caller.
+- **Wait for the assistant's answer for**: default 30 seconds, then the standard reply.
+- Advanced: private details on calls (off), most questions per call (5).
+
+How it works: the gateway stores the question before acknowledging the webhook, then answers with AgentLine's
+documented `POST /v1/calls/{call_id}/context` using the API key (the event's one-time push token is removed
+before the webhook record is stored and is never used). In assistant mode it sends the MCP event
+`call.question` and pushes a "progress" note (not spoken); the assistant answers with the `answer_call_question`
+tool. The worker's own thread falls back to the standard reply at the deadline, retries failed pushes, and
+stops once the call ends. The standard reply is used instead of asking the assistant when the caller isn't
+allowed, the question is flagged high risk, the per-call limit is reached, or ChatGPT isn't subscribed to
+`call.question`. The assistant's answer is checked like a text, but nothing can wait for approval on a live
+call: "never send" details, card numbers, codes and passwords, private details (unless allowed on calls for that
+contact) and answers to unknown or low-trust callers are refused and the caller gets the standard reply.
+
+Every question, what the voice was given and how long it took are on the Calls page. Question and answer text
+follow the retention setting.
+
+To use assistant mode, ChatGPT must subscribe to `call.question` (refresh the connector, then add the trigger
+for phone questions as for texts).

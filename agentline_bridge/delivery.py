@@ -184,6 +184,7 @@ class DeliveryWorker:
                 c.execute("DELETE FROM events WHERE event_id=?", (eid,))
             c.execute("DELETE FROM webhook_receipts WHERE received_at<?", (cutoff,))
             c.execute("DELETE FROM call_hangups WHERE received_at<?", (cutoff,))
+            c.execute("DELETE FROM call_questions WHERE created_at<?", (cutoff,))
             c.execute("DELETE FROM email_outbox WHERE status<>'pending' AND created_at<?", (cutoff,))
             c.execute("DELETE FROM sms_outbox WHERE status<>'pending' AND created_at<?", (cutoff,))
             c.execute("DELETE FROM held_messages WHERE (released_at IS NOT NULL OR discarded_at IS NOT NULL) "

@@ -158,11 +158,11 @@ class DanteTools(Base):
                                                              "method": "tools/list"})["result"]["tools"]}
         self.assertIn("create_contact", names())
         S.put(self.cfg, self.db, "dante_contacts_access", "read", "test")
-        self.assertEqual(names(), {"bridge_status", "send_sms", "search_contacts", "get_contact"} | HIST)
+        self.assertEqual(names(), {"bridge_status", "send_sms", "answer_call_question", "search_contacts", "get_contact"} | HIST)
         self.assertIn("error", self.mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "create_contact", "arguments": {"name": "x"}}}))
         S.put(self.cfg, self.db, "dante_contacts_access", "off", "test")
-        self.assertEqual(names(), {"bridge_status", "send_sms"} | HIST)
+        self.assertEqual(names(), {"bridge_status", "send_sms", "answer_call_question"} | HIST)
 
     def test_contact_data_stays_out_of_logs(self):
         with self.assertLogs("bridge", level="INFO") as cm:

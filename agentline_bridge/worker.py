@@ -43,11 +43,15 @@ def run(cfg: Config) -> None:
     from .backup import BackupScheduler
     backups = BackupScheduler(cfg, db)
     checker = AlertChecker(cfg, db, backups)
+    from .call_questions import CallQuestionTimer
+    questions = CallQuestionTimer(cfg, db)
+    questions.start()  # own thread: a live caller must never wait behind deliveries or email
 
     def stop(signum, _frame):
         log.info("signal %s: worker stopping", signum)
         w.stop.set()
         w.wake.set()
+        questions.stop.set()
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)

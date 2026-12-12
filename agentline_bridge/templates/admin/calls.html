@@ -1,4 +1,20 @@
-{% extends "admin/base.html" %}{% block body %}<h1>Call hang-up attempts</h1>
+{% extends "admin/base.html" %}{% block body %}<h1>Calls</h1>
+<h2>Questions from the phone voice</h2>
+<p class="muted">When a caller asks something the call script doesn't cover, AgentLine's phone voice asks for an answer while the caller waits.
+Now: {% if mode == 'assistant' %}{{ assistant }} is asked first; the standard reply is used if there's no answer in time.
+{% if not subscribed %}<span class="bad">ChatGPT isn't subscribed to phone questions (call.question), so every caller gets the standard reply.</span>{% endif %}
+{% else %}every question gets the standard reply at once.{% endif %} <a href="{{ url_for('admin.settings_page') }}">Change in Settings</a></p>
+<table><tr><th>Asked</th><th>Caller</th><th>Question</th><th>Sent to</th><th>Outcome</th><th>What the voice was given</th><th>Answer time</th></tr>
+{% for q in questions %}<tr>
+<td>{{ q.created_at|ts }}</td>
+<td>{% if q.contact_id %}<a href="{{ url_for('admin.contact_page', contact_id=q.contact_id) }}">{{ q.contact_name or q.contact_id }}</a>{% else %}{{ q.from_number|phone if q.from_number else 'unknown' }}{% endif %}{% if q.risk and q.risk != 'none' %} <span class="warn small">risk {{ q.risk }}</span>{% endif %}</td>
+<td>{{ q.ask }}</td>
+<td>{{ assistant if q.mode == 'assistant' else 'standard reply' }}{% if q.mode != 'assistant' and q.route_reason not in ('reply',) %} <span class="muted small">({{ q.route_reason|replace('_',' ') }})</span>{% endif %}</td>
+<td>{{ (q.outcome or q.status)|replace('_',' ') }}{% if q.status == 'failed' %} <span class="bad small">not delivered{% if q.http_status %} (HTTP {{ q.http_status }}){% endif %}</span>{% elif q.status not in ('done',) %} <span class="muted small">{{ q.status }}</span>{% endif %}</td>
+<td class="small">{{ q.reply_text or '' }}</td>
+<td>{% if q.settled_at %}{{ q.settled_at - q.created_at }} s{% else %}-{% endif %}</td>
+</tr>{% else %}<tr><td colspan="7" class="muted">None yet.</td></tr>{% endfor %}</table>
+<h2>Hang-up attempts</h2>
 <p class="muted">The hang-up policy is off (AgentLine's hang-up endpoint did not disconnect callers). Calls are answered by AgentLine's message-taking voice.</p>
 <table><tr><th>#</th><th>Received</th><th>Call</th><th>From</th><th>Outcome</th><th>HTTP</th><th>Attempts</th></tr>
 {% for c in rows %}<tr><td>{{ c.id }}</td><td>{{ c.received_at|ts }}</td><td class="mono">{{ c.call_id }}</td><td>{{ c.caller|phone }}</td><td>{{ c.outcome }}</td><td>{{ c.http_status or c.error or '-' }}</td><td>{{ c.attempts }}</td></tr>

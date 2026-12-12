@@ -34,6 +34,8 @@ INSTRUCTIONS = (
     "Private details: list_private_details shows the labels of what John allows trusted contacts to "
     "receive (e.g. his home address); get_private_detail gives one value for a named allowed contact "
     "(logged). Use the exact value, only when needed. "
+    "Phone: when a caller asks AgentLine's phone voice something it can't answer, you may get a call.question "
+    "event: the caller is waiting on the line, so answer at once with answer_call_question (or decline). "
     "History: list_conversations, get_conversation, list_calls and get_call read past texts and calls "
     "(Active contacts only by default). "
     "Contacts: this server holds John's contacts database (search_contacts, get_contact, and, when allowed, "
@@ -223,6 +225,27 @@ CONTACT_WRITE_TOOLS = [
     },
 ]
 
+CALL_TOOLS = [
+    {
+        "name": "answer_call_question",
+        "title": "Answer the phone voice's question",
+        "description": "Answer a call.question event while the caller is still on the line. Give callId and "
+                       "turnId from the event and answer: short facts (at most 1000 characters), not a script; "
+                       "the phone voice says them in its own words. Or decline=true: the caller gets John's "
+                       "standard reply (take a message). Answer only what you would text this contact; caller ID "
+                       "can be faked. The gateway refuses an answer containing a card number, code, password or "
+                       "one of John's private details (unless John allows it on calls for this contact) and the "
+                       "caller gets the standard reply instead. status 'delivered': the voice has it. Errors: "
+                       "too_late (the caller already got the standard reply or hung up), refused, no_question. "
+                       "One answer per turnId.",
+        "inputSchema": {"type": "object", "additionalProperties": False, "required": ["callId", "turnId"],
+                        "properties": {"callId": {"type": "string"}, "turnId": {"type": "string"},
+                                       "answer": {"type": "string", "maxLength": 1000},
+                                       "decline": {"type": "boolean"}}},
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+                        "openWorldHint": True},
+    },
+]
 TOOLS = [
     {
         "name": "bridge_status",
@@ -289,7 +312,7 @@ class McpHandler:
 
     def _tools(self) -> list:
         access = getattr(self.cfg, "dante_contacts_access", "read_write")
-        return TOOLS + SEND_TOOLS + HISTORY_TOOLS + (PRIVATE_TOOLS if self.cfg.dante_private_details else []) + \
+        return TOOLS + SEND_TOOLS + CALL_TOOLS + HISTORY_TOOLS + (PRIVATE_TOOLS if self.cfg.dante_private_details else []) + \
             (CONTACT_READ_TOOLS if access in ("read", "read_write") else []) + \
             (CONTACT_WRITE_TOOLS if access == "read_write" else [])
 
@@ -299,6 +322,8 @@ class McpHandler:
             raise RpcError(-32602, f"Unknown tool: {name}")
         if name == "send_sms":
             return self.send_sms(params.get("arguments") or {})
+        if name == "answer_call_question":
+            return self.answer_call_question(params.get("arguments") or {})
         if name in {t["name"] for t in PRIVATE_TOOLS}:
             return self.private_tool(name, params.get("arguments") or {})
         if name in {t["name"] for t in HISTORY_TOOLS}:
@@ -376,6 +401,22 @@ class McpHandler:
         except ContactError as e:
             return _tool_error(str(e))
         log.info("send_sms %s contact=%s", result["status"], result.get("contactId"))
+        return {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result,
+                "isError": False}
+
+    def answer_call_question(self, args) -> dict:
+        from . import call_questions as Q
+        if not isinstance(args, dict):
+            return _tool_error("arguments must be an object")
+        try:
+            result = Q.answer(self.db, self.cfg, args.get("callId"), args.get("turnId"), args.get("answer"),
+                              decline=bool(args.get("decline")))
+        except Q.AnswerRefused as e:
+            log.info("answer_call_question refused: %s", e.code)
+            result = {"status": "refused", "error": e.code, "detail": str(e)}
+            return {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result,
+                    "isError": True}
+        log.info("answer_call_question %s", result["status"])
         return {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result,
                 "isError": False}
 

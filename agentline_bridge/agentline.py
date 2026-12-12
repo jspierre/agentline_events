@@ -24,6 +24,7 @@ from .config import Config
 from .db import Database
 from .delivery import enqueue_event
 from .call_policy import hang_up_async, should_hang_up
+from .call_questions import RELAY_TYPES, sanitize_raw
 from .logutil import mask_phone
 from .subscriptions import iso
 
@@ -148,6 +149,8 @@ def translate(envelope: dict, cfg: Config) -> tuple[str, dict, str]:
 def record_receipt(db: Database, cfg: Config, *, event_type, provider_event_id, sig_ok, outcome, raw: bytes | None,
                    remote: str, sender: str | None = None):
     raw_text = None
+    if raw is not None and event_type in RELAY_TYPES:
+        raw = sanitize_raw(raw)  # drop the one-time push token
     if raw is not None and cfg.store_raw_webhooks:
         raw_text = raw[:cfg.max_request_bytes].decode("utf-8", "replace")
     db.execute("INSERT INTO webhook_receipts(received_at,event_type,provider_event_id,signature_ok,outcome,"
@@ -225,6 +228,21 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
                        raw=None, remote=remote)
         log.warning("agentline webhook for another agent ignored type=%s", etype)
         return 200, {"ok": True, "ignored": "agent"}
+    if etype.startswith("call."):
+        from . import call_questions as Q
+        src = {**env, **payload}
+        call_id = src.get("call_id")
+        if etype == "call.received":
+            Q.remember_call(db, call_id, src.get("from_number") or src.get("from"), src.get("direction"))
+        elif etype in ("call.completed", "call.failed"):
+            Q.call_over(db, call_id, "call_ended")
+        elif etype == "call.runtime_failed":
+            Q.call_over(db, call_id, "runtime_failed")
+        if etype in RELAY_TYPES:
+            outcome, _ = Q.handle_utterance(db, cfg, env)
+            record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome=outcome,
+                           raw=raw, remote=remote)
+            return 200, {"ok": True}
     if etype not in FORWARDED:
         record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome="acknowledged",
                        raw=raw, remote=remote)

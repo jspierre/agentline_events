@@ -379,3 +379,40 @@ alerts = Table(
     Column("resolved_at", Ts),
     Index("alerts_open", "akey", "resolved_at"),
 )
+
+call_questions = Table(                                      # questions the phone voice asks mid-call (call_questions.py)
+    "call_questions", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("call_id", String(80), nullable=False),
+    Column("turn_id", String(80), nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("created_at", Ts, nullable=False),
+    Column("deadline_at", Ts, nullable=False),             # fall back to the fixed reply from here
+    Column("expires_at", Ts, nullable=False),              # AgentLine stops listening
+    Column("from_number", String(20)),
+    Column("contact_id", String(32)),
+    Column("mode", String(12), nullable=False),            # reply | assistant
+    Column("route_reason", String(24), nullable=False),    # assistant | reply | not_allowed | flagged | ...
+    Column("risk", String(8)),
+    Column("status", String(12), nullable=False),          # waiting | ready | pushing | done | failed
+    Column("outcome", String(16)),                         # reply | answer | declined | refused | timeout | ...
+    Column("ask", Text),
+    Column("reply_text", Text),                            # what the voice is given
+    Column("answer", Text),                                # the assistant's answer as given
+    Column("event_id", String(64)),
+    Column("claimed_at", Ts),
+    Column("answered_at", Ts),
+    Column("settled_at", Ts),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("http_status", Integer),
+    UniqueConstraint("call_id", "turn_id", name="call_questions_turn"),
+    Index("call_questions_due", "status", "deadline_at"),
+    Index("call_questions_created", "created_at"),
+)
+
+live_calls = Table(                                          # caller of a call in progress (call.utterance has no number)
+    "live_calls", metadata,
+    Column("call_id", String(80), primary_key=True),
+    Column("from_number", String(20), nullable=False),
+    Column("started_at", Ts, nullable=False),
+)
