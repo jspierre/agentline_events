@@ -1,6 +1,6 @@
 # AgentLine MCP Events Bridge: technical implementation plan
 
-Status: Phase 1 code complete and tested locally (2026-12-11). Not yet exposed publicly; see "Required from John".
+Status (2026-12-12): Phase 1 live and validated (tests 1-6 pass; test 7 deferred to Phase 6). Phase 2 receiver built and deployed **switched off** (v0.2.0); the AgentLine webhook is not connected.
 
 Sources reviewed 2026-12-11:
 - OpenAI MCP Events: https://developers.openai.com/plugins/build/mcp-events (no version or date shown; references protocol 2026-07-28)
@@ -127,3 +127,24 @@ Live (needs John's authorization and ChatGPT steps): see docs/POC-TESTS.md for t
 - AgentLine payload schema and signature encoding are unpublished; they will be confirmed with `POST /v1/webhooks/test` in Phase 2.
 - ChatGPT's own processing latency and batching are outside the bridge's control; they will be measured, not assumed.
 - Error-code numbering is in flux upstream (`-32015` vs `-32027`).
+
+## 10. Phase 2: AgentLine receiver (built, not connected)
+
+`POST /webhooks/agentline` (returns 404 until `BRIDGE_AGENTLINE_WEBHOOK_ENABLED=true`):
+1. Size limit (256 KiB) and per-IP rate limit.
+2. HMAC-SHA256 of the raw body, hex, in `X-Webhook-Signature`, constant-time compared (a `sha256=` prefix is tolerated). Bad or missing signature: 401, recorded without the body.
+3. Events for another agent: 200 and ignored. Types not forwarded (`webhook.test`, `call.utterance`, `call.busy`, ...): 200, recorded.
+4. `sms.received`, `call.received`, `call.completed`, `call.failed` are translated and stored with their deliveries **in one transaction**; only then does the receiver answer 200. Any failure returns 500, so AgentLine retries.
+5. Dedup on AgentLine `event_id` (or a body hash if missing): retries return 200 `duplicate: true` and are not sent to ChatGPT twice.
+6. Every receipt goes to `webhook_receipts` (raw body kept while `BRIDGE_STORE_RAW_WEBHOOKS=true`, pruned with retention) to confirm the real payload format.
+
+The translator accepts several field names (`from_number`/`from`, `body`/`text`, nested `payload` or `payload.message`, ...) because AgentLine does not publish the `sms.received` schema. The first `webhook.test` and real text will show which apply.
+
+### Phase 6 risk: a webhook turns on AgentLine "Relay Mode" for calls
+
+AgentLine's docs say Relay Mode "activates automatically when ... a healthy webhook is connected". During a call, the caller's turns are then sent to the webhook as `call.utterance` events and AgentLine expects answers ("answer in the response body or via push"). It documents no notification-only mode and no event filter. The bridge answers those events with `200 {}`, and AgentLine does not say what the caller hears then. Possible effects: Dante's voice waits or says less on inbound calls. Mitigation in the Phase 6 runbook: connect, test a phone call immediately, and roll back with `agentline-webhook delete --confirm` if calls get worse. Other unknowns: whether events still reach the `GET /v1/events` mailbox while a webhook is set (docs suggest not), and whether the existing AgentLine MCP plugin uses that mailbox.
+
+## 11. Phase 3-5 status
+
+Done: durable SQLite outbox, retries with backoff, dead letters (`deliveries --dead`, `retry-dead`), dedup, idempotent subscribe, expiry and cleanup, restart recovery (verified live), retention, receipts audit trail, callback allowlist pinned to `openai.com,chatgpt.com` in production, systemd sandboxing, redacted logs, CLI-only admin, install and uninstall (uninstall also removes the AgentLine webhook).
+Open: OAuth 2.1 for the MCP endpoint (optional; the capability URL plus callback pinning limits the risk); alerting on `/ready` (needs an external monitor of John's choice).

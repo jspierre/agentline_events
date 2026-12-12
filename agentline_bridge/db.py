@@ -64,6 +64,20 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX deliveries_due ON deliveries(status, next_attempt_at);
     """,
+    # 2: AgentLine webhook receipts (audit trail; raw bodies pruned with retention)
+    """
+    CREATE TABLE webhook_receipts (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        received_at       INTEGER NOT NULL,
+        event_type        TEXT,
+        provider_event_id TEXT,
+        signature_ok      INTEGER NOT NULL,
+        outcome           TEXT NOT NULL,
+        remote            TEXT,
+        raw_body          TEXT
+    );
+    CREATE INDEX webhook_receipts_time ON webhook_receipts(received_at);
+    """,
 ]
 
 

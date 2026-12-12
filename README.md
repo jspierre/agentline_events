@@ -10,15 +10,15 @@ Incoming SMS ─► AgentLine ─(signed webhook, Phase 2)─► this bridge ─
                                                                      existing AgentLine MCP ◄┘ ─► reply SMS
 ```
 
-Status: **Phase 1 (proof of concept) built and tested locally.** It advertises a synthetic
-`sms.received` event and can deliver synthetic test events. The live ChatGPT test and the
-production AgentLine webhook are pending authorization. See `docs/PLAN.md`.
+Status (v0.2.0, 2026-12-12): **Phase 1 live and validated**: Dante's dot subscribed and was activated
+by a synthetic event without a prompt. The **Phase 2 AgentLine receiver is deployed but switched off**;
+connecting the AgentLine webhook (Phase 6) awaits authorization. See `docs/PLAN.md` and `docs/POC-TESTS.md`.
 
 ## Architecture
 
 - `agentline_bridge/server.py`: HTTP front end on 127.0.0.1:8791, behind Apache (TLS).
   Routes: `POST /mcp/<token>` (MCP, Streamable HTTP), `GET /health`, `GET /ready`.
-  `/webhooks/agentline` arrives in Phase 2.
+  `POST /webhooks/agentline` (AgentLine receiver; 404 until enabled).
 - `mcp.py`: JSON-RPC `initialize`, `ping`, `tools/list|call` (one read-only `bridge_status` tool),
   `events/list`, `events/subscribe`, `events/unsubscribe`.
 - `subscriptions.py`: validation, deterministic IDs, callback verification, TTL and secret rotation.
@@ -26,6 +26,7 @@ production AgentLine webhook are pending authorization. See `docs/PLAN.md`.
   retries with exponential backoff, dead letters, cleanup and retention.
 - `netguard.py`: callback URL rules and the SSRF-safe transport (public IPs only, pinned IP, no redirects).
 - `signing.py`: Standard Webhooks HMAC-SHA256.
+- `agentline.py`: AgentLine signature check, dedup, translation to MCP events; `agentline_admin.py`: CLI to show/test/set/delete the AgentLine webhook.
 - `__main__.py`: CLI for admin tasks and synthetic events. There are no admin HTTP endpoints.
 
 Python 3.10+ standard library only; no third-party dependencies (`requirements.txt` is empty on purpose).
@@ -50,6 +51,7 @@ system user `agentline-bridge`; `/etc/agentline-bridge/` (config, 0750/0640);
 `/etc/systemd/system/agentline-bridge.service`; with `--apache`, the Apache module `proxy_http`
 (disabled again only if no other site uses proxying). No cron jobs, fail2ban files, logrotate files
 (logs go to journald) or MySQL databases are used.
+If the AgentLine webhook is connected, the uninstall offers to delete it first.
 The uninstall leaves the vhost, certificate and site folder to JLSAdmin, and lists what to remove
 in AgentLine (webhook) and ChatGPT (plugin).
 

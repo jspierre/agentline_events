@@ -40,6 +40,13 @@ def main(argv=None) -> int:
     r = sp.add_parser("retry-dead", help="requeue dead-lettered deliveries")
     r.add_argument("--id", type=int, help="one delivery id (default: all)")
     sp.add_parser("cleanup", help="expire subscriptions and prune old events now")
+    w = sp.add_parser("agentline-webhook", help="show/test/set/delete the AgentLine webhook (run as root)")
+    w.add_argument("action", choices=["show", "test", "set", "delete"])
+    w.add_argument("--confirm", action="store_true", help="required for set and delete")
+    w.add_argument("--service", default="agentline-bridge")
+    rc = sp.add_parser("receipts", help="list recent AgentLine webhook receipts")
+    rc.add_argument("--limit", type=int, default=20)
+    rc.add_argument("--raw", action="store_true", help="also print the most recent raw body (contains message text)")
     args = p.parse_args(argv)
 
     setup(os.environ.get("BRIDGE_LOG_LEVEL", "INFO"))
@@ -48,6 +55,10 @@ def main(argv=None) -> int:
         print(secrets.token_urlsafe(32))
         return 0
     cfg = Config.load(args.env_file)
+
+    if args.cmd == "agentline-webhook":
+        from .agentline_admin import run
+        return run(args, args.env_file)
 
     if args.cmd == "serve":
         from .server import serve
@@ -87,6 +98,15 @@ def main(argv=None) -> int:
             n = db.execute("UPDATE deliveries SET status='pending', attempts=0, next_attempt_at=? "
                            "WHERE status='dead'", (now,)).rowcount
         print(f"requeued {n}")
+    elif args.cmd == "receipts":
+        rows = db.query("SELECT * FROM webhook_receipts ORDER BY id DESC LIMIT ?", (args.limit,))
+        for r_ in rows:
+            print(f"#{r_['id']} {_fmt(r_['received_at'])} type={r_['event_type'] or '-'} "
+                  f"provider_id={r_['provider_event_id'] or '-'} sig_ok={r_['signature_ok']} "
+                  f"outcome={r_['outcome']} remote={r_['remote']}")
+        if args.raw:
+            raw = next((r_["raw_body"] for r_ in rows if r_["raw_body"]), None)
+            print("\nmost recent raw body:\n" + (raw or "(none stored)"))
     elif args.cmd == "cleanup":
         from .delivery import DeliveryWorker
         from .netguard import SafeTransport

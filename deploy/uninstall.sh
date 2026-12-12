@@ -65,7 +65,21 @@ if [[ $BACKUP -eq 1 && ( -d "$STATE_DIR" || -d "$ETC_DIR" ) ]]; then
   fi
 fi
 
-# 2. systemd unit
+# 2. AgentLine webhook (remote): remove it while the API key is still available
+ENVF="$ETC_DIR/bridge.env"
+if [[ -f "$ENVF" ]] && grep -qE '^BRIDGE_AGENTLINE_WEBHOOK_ENABLED=(true|1|yes)' "$ENVF" \
+     && grep -qE '^BRIDGE_AGENTLINE_API_KEY=.+' "$ENVF" && [[ -n "$APP_DIR" ]]; then
+  if confirm "Delete Dante's AgentLine webhook (it points at this bridge)?"; then
+    if (cd "$APP_DIR" && python3 -m agentline_bridge --env-file "$ENVF" agentline-webhook delete --confirm \
+          --service "$INSTANCE"); then
+      REMOVED+=("AgentLine webhook for this agent")
+    else
+      echo "WARNING: could not delete the AgentLine webhook; remove it in AgentLine" >&2
+    fi
+  fi
+fi
+
+# 3. systemd unit
 if systemctl list-unit-files "$INSTANCE.service" --no-legend 2>/dev/null | grep -q "$INSTANCE"; then
   systemctl disable --now "$INSTANCE.service" || true
 fi
@@ -74,7 +88,7 @@ if [[ -f "$UNIT" ]]; then
   REMOVED+=("systemd unit $UNIT")
 fi
 
-# 3. Apache proxy (.htaccess back to the guard; module only if we enabled it)
+# 4. Apache proxy (.htaccess back to the guard; module only if we enabled it)
 if [[ -n "$HT" && -f "$HT" ]]; then
   if [[ -n "$APP_DIR" && -f "$APP_DIR/deploy/htaccess.guard" ]]; then
     cp "$APP_DIR/deploy/htaccess.guard" "$HT"; chown www-data:www-data "$HT"
@@ -94,7 +108,7 @@ if [[ -n "$HT" ]]; then
   apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2 || echo "WARNING: apache configtest failed" >&2
 fi
 
-# 4. Data and configuration
+# 5. Data and configuration
 if [[ -d "$STATE_DIR" ]]; then
   if confirm "Delete $STATE_DIR (database: subscriptions, events, delivery history)?"; then
     rm -rf "$STATE_DIR"; REMOVED+=("data directory $STATE_DIR")
@@ -110,7 +124,7 @@ if [[ -d "$ETC_DIR" ]]; then
   fi
 fi
 
-# 5. System user
+# 6. System user
 if id "$INSTANCE" >/dev/null 2>&1; then
   if [[ -n "$CREATED_USER" || -z "$APP_DIR" ]]; then
     userdel "$INSTANCE" 2>/dev/null && REMOVED+=("system user $INSTANCE")

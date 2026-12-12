@@ -1,0 +1,181 @@
+"""AgentLine webhook receiver: verify, record, translate to MCP events.
+
+Documented by AgentLine (2026-12): one webhook per agent; JSON POST signed
+with HMAC-SHA256 over the raw body, hex digest, in X-Webhook-Signature
+(configurable); event type also in X-AgentLine-Event; envelope fields
+event_id, agent_id, event_type, payload, created_at.
+
+NOT documented: the sms.received payload field names, any signature
+prefix, timestamp/replay headers, and the retry policy. The translator is
+therefore tolerant (it tries several field names) and every receipt is
+recorded so the real format can be confirmed with POST /v1/webhooks/test.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+import time
+from datetime import datetime, timezone
+
+from .config import Config
+from .db import Database
+from .delivery import enqueue_event
+from .logutil import mask_phone
+from .subscriptions import iso
+
+log = logging.getLogger("bridge")
+
+# AgentLine event type -> MCP event name advertised by the bridge.
+FORWARDED = {
+    "sms.received": "sms.received",
+    "call.received": "call.received",
+    "call.completed": "call.completed",
+    "call.failed": "call.failed",
+}
+
+
+def verify_signature(secret: str, raw: bytes, header_value: str | None) -> bool:
+    if not secret or not header_value:
+        return False
+    expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    for candidate in header_value.replace(",", " ").split():
+        c = candidate.strip()
+        if c.lower().startswith("sha256="):  # tolerate GitHub-style prefix
+            c = c[7:]
+        if hmac.compare_digest(expected.encode(), c.lower().encode()):
+            return True
+    return False
+
+
+def _first(d: dict, *keys, default=None):
+    for k in keys:
+        if isinstance(d, dict) and d.get(k) not in (None, ""):
+            return d[k]
+    return default
+
+
+def _norm_time(v) -> str:
+    if isinstance(v, (int, float)):
+        return iso(v / 1000 if v > 1e12 else v)
+    if isinstance(v, str) and v:
+        try:
+            return datetime.fromisoformat(v.replace("Z", "+00:00")).astimezone(timezone.utc) \
+                .isoformat().replace("+00:00", "Z")
+        except ValueError:
+            pass
+    return iso(time.time())
+
+
+def translate(envelope: dict, cfg: Config) -> tuple[str, dict, str]:
+    """Return (mcp_event_name, data, occurred_at) for a forwarded event type."""
+    etype = envelope["event_type"]
+    p = envelope.get("payload")
+    p = p if isinstance(p, dict) else {}
+    src = {**envelope, **p}  # payload fields win; also accept flat envelopes
+    msg = src.get("message") if isinstance(src.get("message"), dict) else {}
+    src_m = {**src, **msg}
+    occurred = _norm_time(_first(src_m, "received_at", "created_at", "timestamp", "occurred_at"))
+    agent = _first(src, "agent_id", default=cfg.agentline_agent_id)
+    if etype == "sms.received":
+        media = _first(src_m, "media_urls", "media", "media_url", default=[])
+        if isinstance(media, str):
+            media = [media]
+        media = [m if isinstance(m, str) else str(_first(m, "url", default="")) for m in media if m]
+        data = {
+            "messageId": str(_first(src_m, "message_id", "id", default=envelope.get("event_id", ""))),
+            "providerEventId": envelope.get("event_id"),
+            "agentId": agent,
+            "conversationId": _first(src_m, "conversation_id", "thread_id"),
+            "from": str(_first(src_m, "from_number", "from", "sender", "caller", default="")),
+            "to": str(_first(src_m, "to_number", "to", "recipient", default=cfg.agentline_number)),
+            "body": str(_first(src_m, "body", "text", "message_text", "content", default="")),
+            "mediaUrls": media,
+            "receivedAt": occurred,
+            "synthetic": False,
+        }
+        return "sms.received", data, occurred
+    data = {
+        "callId": str(_first(src, "call_id", "id", default="")),
+        "providerEventId": envelope.get("event_id"),
+        "agentId": agent,
+        "eventType": etype,
+        "from": _first(src, "from_number", "from", "caller"),
+        "to": _first(src, "to_number", "to", "callee"),
+        "direction": _first(src, "direction"),
+        "status": _first(src, "status", "outcome"),
+        "durationSeconds": _first(src, "duration_seconds", "duration"),
+        "isOwnerCall": bool(_first(src, "is_owner_call", default=False)),
+        "summary": _first(src, "summary"),
+        "failureReason": _first(src, "failure_reason", "error", "reason"),
+        "occurredAt": occurred,
+        "synthetic": False,
+    }
+    if isinstance(data["failureReason"], dict):
+        data["failureReason"] = json.dumps(data["failureReason"])[:500]
+    return FORWARDED[etype], data, occurred
+
+
+def record_receipt(db: Database, cfg: Config, *, event_type, provider_event_id, sig_ok, outcome, raw: bytes | None,
+                   remote: str):
+    raw_text = None
+    if raw is not None and cfg.store_raw_webhooks:
+        raw_text = raw[:cfg.max_request_bytes].decode("utf-8", "replace")
+    db.execute("INSERT INTO webhook_receipts(received_at,event_type,provider_event_id,signature_ok,outcome,"
+               "remote,raw_body) VALUES (?,?,?,?,?,?,?)",
+               (int(time.time()), event_type, provider_event_id, 1 if sig_ok else 0, outcome, remote, raw_text))
+
+
+def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote: str) -> tuple[int, dict]:
+    """Returns (http_status, json_body). 2xx only after durable acceptance."""
+    h = {k.lower(): v for k, v in headers.items()}
+    if not cfg.agentline_webhook_secret:
+        return 503, {"error": "receiver not configured"}
+    sig_ok = verify_signature(cfg.agentline_webhook_secret, raw, h.get(cfg.agentline_signature_header.lower()))
+    if not sig_ok:
+        log.warning("agentline webhook: bad signature from %s", remote)
+        try:
+            record_receipt(db, cfg, event_type=h.get("x-agentline-event"), provider_event_id=None, sig_ok=False,
+                           outcome="rejected_signature", raw=None, remote=remote)
+        except Exception:
+            pass
+        return 401, {"error": "invalid signature"}
+    try:
+        env = json.loads(raw)
+        if not isinstance(env, dict):
+            raise ValueError
+    except ValueError:
+        record_receipt(db, cfg, event_type=None, provider_event_id=None, sig_ok=True, outcome="bad_json",
+                       raw=raw, remote=remote)
+        return 400, {"error": "invalid json"}
+    etype = env.get("event_type") or env.get("type") or h.get("x-agentline-event") or ""
+    env["event_type"] = etype
+    eid = env.get("event_id") or env.get("id")
+    eid = str(eid) if eid else None
+    payload = env.get("payload") if isinstance(env.get("payload"), dict) else {}
+    agent = env.get("agent_id") or payload.get("agent_id")
+    if agent and cfg.agentline_agent_id and agent != cfg.agentline_agent_id:
+        record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome="ignored_agent",
+                       raw=None, remote=remote)
+        log.warning("agentline webhook for another agent ignored type=%s", etype)
+        return 200, {"ok": True, "ignored": "agent"}
+    if etype not in FORWARDED:
+        record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome="acknowledged",
+                       raw=raw, remote=remote)
+        log.info("agentline webhook type=%s acknowledged (not forwarded)", etype)
+        return 200, {"ok": True}
+    name, data, occurred = translate(env, cfg)
+    if not eid:
+        # No provider id: derive one from the body so retries still dedupe.
+        eid = "sha256:" + hashlib.sha256(raw).hexdigest()
+        data["providerEventId"] = None
+    res = enqueue_event(db, cfg, name=name, data=data, source="agentline", provider_event_id=eid,
+                        occurred_at=occurred)
+    record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True,
+                   outcome="duplicate" if res["duplicate"] else "accepted", raw=raw, remote=remote)
+    who = mask_phone(data.get("from")) if isinstance(data.get("from"), str) else "-"
+    log.info("agentline webhook type=%s provider_id=%s from=%s -> %s%s", etype, eid, who, res["eventId"],
+             " (duplicate)" if res["duplicate"] else "")
+    return 200, {"ok": True, "duplicate": res["duplicate"]}

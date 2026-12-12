@@ -78,6 +78,19 @@ Rollback: `git checkout <previous tag>`; if the upgrade ran a database migration
 | Events not delivered | `bridge subs` (active? expired?), `bridge deliveries` (status and last error). `bridge retry-dead` requeues dead letters. |
 | `/ready` returns 503 | Worker loop stalled or database locked; see the journal; restart the service. |
 
+## AgentLine webhook (Phase 2/6)
+
+Run as root; uses `BRIDGE_AGENTLINE_API_KEY` from the env file.
+
+```bash
+python3 -m agentline_bridge agentline-webhook show|test
+python3 -m agentline_bridge agentline-webhook set --confirm      # only with John's authorization
+python3 -m agentline_bridge agentline-webhook delete --confirm   # rollback
+python3 -m agentline_bridge receipts [--raw]                     # what AgentLine sent
+```
+
+`set` generates a new signing secret, saves it, enables the receiver and restarts the bridge before registering the webhook, so no early events are rejected. AgentLine allows one webhook per agent: `set` replaces any existing one (it prints the current config first). After the payload format is confirmed, set `BRIDGE_STORE_RAW_WEBHOOKS=false`.
+
 ## Uninstall
 
 `deploy/uninstall.sh` (prompts before deleting data; writes a final backup to /root first). See README.

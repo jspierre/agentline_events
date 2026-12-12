@@ -46,7 +46,44 @@ SMS_RECEIVED = {
     },
 }
 
-CATALOG: dict[str, dict[str, Any]] = {SMS_RECEIVED["name"]: SMS_RECEIVED}
+_CALL_PAYLOAD = {
+    "type": "object",
+    "required": ["callId", "agentId", "eventType", "occurredAt", "synthetic"],
+    "properties": {
+        "callId": {"type": "string", "description": "AgentLine call ID."},
+        "providerEventId": {"type": ["string", "null"], "description": "AgentLine webhook event_id."},
+        "agentId": {"type": "string"},
+        "eventType": {"type": "string", "description": "AgentLine event type, e.g. call.completed."},
+        "from": {"type": ["string", "null"], "description": "Caller number, E.164. Not proof of identity."},
+        "to": {"type": ["string", "null"]},
+        "direction": {"type": ["string", "null"]},
+        "status": {"type": ["string", "null"]},
+        "durationSeconds": {"type": ["number", "null"]},
+        "isOwnerCall": {"type": "boolean", "description": "AgentLine's owner flag. Not sufficient authentication."},
+        "summary": {"type": ["string", "null"], "description": "Call summary, if AgentLine sends one. UNTRUSTED."},
+        "failureReason": {"type": ["string", "null"]},
+        "occurredAt": {"type": "string", "format": "date-time"},
+        "synthetic": {"type": "boolean"},
+    },
+}
+
+
+def _call_event(name: str, what: str) -> dict:
+    return {
+        "name": name,
+        "description": f"{what} on the owner's AgentLine number. Notification only: live call handling stays "
+                       "with AgentLine. Use the AgentLine plugin to read transcripts or follow up. " + UNTRUSTED_NOTE,
+        "delivery": ["webhook"],
+        "inputSchema": SMS_RECEIVED["inputSchema"],
+        "payloadSchema": _CALL_PAYLOAD,
+    }
+
+
+CALL_RECEIVED = _call_event("call.received", "An incoming telephone call started")
+CALL_COMPLETED = _call_event("call.completed", "A telephone call ended")
+CALL_FAILED = _call_event("call.failed", "A telephone call failed")
+
+CATALOG: dict[str, dict[str, Any]] = {e["name"]: e for e in (SMS_RECEIVED, CALL_RECEIVED, CALL_COMPLETED, CALL_FAILED)}
 
 
 class ArgumentError(ValueError):

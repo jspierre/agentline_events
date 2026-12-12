@@ -13,6 +13,7 @@ from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__
+from .agentline import handle_webhook
 from .config import Config
 from .db import Database
 from .delivery import DeliveryWorker
@@ -128,7 +129,7 @@ def make_handler(app: App):
             if r == "mcp-bad-token":
                 log.warning("mcp request with bad path token from %s", ip)
                 return self._send(404, {"error": "not found"})
-            if r != "mcp":
+            if r not in ("mcp", "/webhooks/agentline"):
                 return self._send(404, {"error": "not found"})
             try:
                 length = int(self.headers.get("Content-Length", ""))
@@ -137,6 +138,17 @@ def make_handler(app: App):
             if length > app.cfg.max_request_bytes:
                 return self._send(413, {"error": "too large"})
             raw = self.rfile.read(length)
+            if r == "/webhooks/agentline":
+                if not app.cfg.agentline_webhook_enabled:
+                    return self._send(404, {"error": "not found"})
+                try:
+                    status, body = handle_webhook(app.db, app.cfg, dict(self.headers.items()), raw, ip)
+                except Exception:
+                    log.exception("agentline webhook processing failed")
+                    return self._send(500, {"error": "internal"})  # AgentLine should retry
+                if status == 200:
+                    app.worker.wake.set()
+                return self._send(status, body)
             try:
                 msg = json.loads(raw)
             except ValueError:

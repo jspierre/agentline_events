@@ -46,6 +46,11 @@ class Config:
     agentline_number: str = ""
     # Phase 2: AgentLine webhook HMAC secret (not used in Phase 1).
     agentline_webhook_secret: str = ""
+    agentline_signature_header: str = "X-Webhook-Signature"
+    # Keep raw AgentLine webhook bodies (contain message text) for format checks; pruned with retention.
+    store_raw_webhooks: bool = True
+    # Phase 2 is off until John authorizes connecting the AgentLine webhook.
+    agentline_webhook_enabled: bool = False
     subscription_default_ttl_s: int = 72 * 3600
     subscription_max_ttl_s: int = 30 * 24 * 3600
     max_subscriptions: int = 20
@@ -90,6 +95,9 @@ class Config:
             agentline_agent_id=g("AGENTLINE_AGENT_ID"),
             agentline_number=g("AGENTLINE_NUMBER"),
             agentline_webhook_secret=g("AGENTLINE_WEBHOOK_SECRET"),
+            agentline_signature_header=g("AGENTLINE_SIGNATURE_HEADER", "X-Webhook-Signature"),
+            store_raw_webhooks=_bool(g("STORE_RAW_WEBHOOKS"), True),
+            agentline_webhook_enabled=_bool(g("AGENTLINE_WEBHOOK_ENABLED"), False),
             subscription_default_ttl_s=int(g("SUB_DEFAULT_TTL_S", str(72 * 3600))),
             subscription_max_ttl_s=int(g("SUB_MAX_TTL_S", str(30 * 24 * 3600))),
             max_subscriptions=int(g("MAX_SUBSCRIPTIONS", "20")),
