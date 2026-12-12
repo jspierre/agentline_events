@@ -35,6 +35,18 @@ ChatGPT, then ask Dante to re-subscribe. Losing `BRIDGE_DATA_KEY` makes the encr
 password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re-enter them and run
 `deploy/admin.sh reset-totp <user>`.
 
+## Contacts (v0.7.0+)
+
+- Panel > Contacts: search, New contact, open one to edit. Phones and emails one per line as
+  `value | label`. Archive hides a contact from Dante (Show archived to restore).
+- Open your own contact and choose **Make this the OWNER**: texts and calls from its numbers are marked
+  as from you when they reach Dante. Only one contact can be the owner, and it can't be archived.
+- Each contact page lists its history (who changed what, Dante or you, with before and after values).
+- Settings > Contacts: Dante's access (read and write, read only, off), whether events name the sender,
+  and (Advanced) whether Dante may change permissions, the default country code, the search result limit.
+- After an upgrade that adds tools, ChatGPT may need the connector refreshed (Settings > Connectors >
+  Dante Bridge > refresh) before Dante sees them.
+
 ## Connecting ChatGPT (OAuth, v0.6.0+)
 
 1. In ChatGPT, add a connector with the URL `https://dante.jlssrv.com/mcp` and authentication **OAuth**

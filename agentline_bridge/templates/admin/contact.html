@@ -1,0 +1,68 @@
+{% extends "admin/base.html" %}{% block title %}{{ c.name or 'New contact' }} · Dante Gateway{% endblock %}{% block body %}
+<p><a href="{{ url_for('admin.contacts_list') }}">← Contacts</a></p>
+<h1>{{ existing.name if existing else 'New contact' }}{% if existing and existing.is_owner %} <span class="pill ok">OWNER</span>{% endif %}
+{% if existing and existing.archived_at %} <span class="pill bad">archived</span>{% endif %}</h1>
+{% if existing %}<p class="muted small">{{ existing.id }} · created {{ existing.created_at|ts }} by {{ 'Dante' if existing.created_by=='dante' else existing.created_by.replace('admin:','') }}
+· updated {{ existing.updated_at|ts }} by {{ 'Dante' if existing.updated_by=='dante' else existing.updated_by.replace('admin:','') }}</p>{% endif %}
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<form method="post" class="contact"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="card"><h2>Details</h2><div class="cols">
+<div><label for="name">Name</label><input type="text" id="name" name="name" value="{{ c.name or '' }}" required maxlength="120"></div>
+<div><label for="nickname">Nickname</label><input type="text" id="nickname" name="nickname" value="{{ c.nickname or '' }}" maxlength="80"></div>
+<div><label for="relationship">Relationship</label><input type="text" id="relationship" name="relationship" value="{{ c.relationship or '' }}" maxlength="80"></div>
+<div><label for="organisation">Organisation</label><input type="text" id="organisation" name="organisation" value="{{ c.organisation or '' }}" maxlength="120"></div>
+<div><label for="phones">Phones, one per line: <span class="mono">number | label</span></label><textarea id="phones" name="phones" rows="3">{{ c.phones_text or '' }}</textarea></div>
+<div><label for="emails">Emails, one per line: <span class="mono">address | label</span></label><textarea id="emails" name="emails" rows="3">{{ c.emails_text or '' }}</textarea></div>
+<div><label for="tags">Tags, comma-separated</label><input type="text" id="tags" name="tags" value="{{ c.tags_text or '' }}"></div>
+<div><label for="preferred_channel">Preferred channel</label><select id="preferred_channel" name="preferred_channel">
+{% for ch in mod.CHANNELS %}<option value="{{ ch }}" {{ 'selected' if c.preferred_channel==ch }}>{{ ch }}</option>{% endfor %}</select></div>
+</div></div>
+
+<div class="card"><h2>Addresses</h2>
+{% set addrs = (c.addresses or []) %}
+{% for i in range(mod.MAX_ADDRESSES) %}{% set a = addrs[i] if i < addrs|length else {} %}
+{% if i < addrs|length + 1 %}<div class="cols addr">
+{% for k in mod.ADDRESS_KEYS %}<div><label for="addr{{i}}_{{k}}">{{ k.replace('_',' ')|capitalize }}</label>
+<input type="text" id="addr{{i}}_{{k}}" name="addr{{i}}_{{k}}" value="{{ a.get(k) or '' }}"></div>{% endfor %}</div>
+{% endif %}{% endfor %}<p class="muted small">Save to get another empty address row. Clear every field to remove one.</p></div>
+
+<div class="card"><h2>Dates</h2>
+{% set ds = (c.dates or []) %}
+{% for i in range(mod.MAX_DATES) %}{% set d = ds[i] if i < ds|length else {} %}
+{% if i < ds|length + 2 %}<div class="cols three">
+<div><label for="date{{i}}_label">Label</label><input type="text" id="date{{i}}_label" name="date{{i}}_label" value="{{ d.get('label') or ('birthday' if i == 0 and not ds else '') }}"></div>
+<div><label for="date{{i}}_date">Date (YYYY-MM-DD, or --MM-DD)</label><input type="text" id="date{{i}}_date" name="date{{i}}_date" value="{{ d.get('date') or '' }}"></div>
+<div><label for="date{{i}}_note">Note</label><input type="text" id="date{{i}}_note" name="date{{i}}_note" value="{{ d.get('note') or '' }}"></div></div>
+{% endif %}{% endfor %}</div>
+
+<div class="card"><h2>Notes</h2>
+<label for="user_notes">User notes (yours; Dante reads them but can't change them)</label>
+<textarea id="user_notes" name="user_notes" rows="5">{{ c.user_notes or '' }}</textarea>
+<label for="instructions">Instructions for Dante (how to handle this person; Dante follows, never edits)</label>
+<textarea id="instructions" name="instructions" rows="4">{{ c.instructions or '' }}</textarea>
+<label for="agent_notes">Agent notes (Dante's own; you can edit them)</label>
+<textarea id="agent_notes" name="agent_notes" rows="5">{{ c.agent_notes or '' }}</textarea></div>
+
+<div class="card"><h2>Permissions</h2>
+<label class="check"><input type="checkbox" name="may_text" {{ 'checked' if c.may_text }}> Dante may text them</label>
+<label class="check"><input type="checkbox" name="may_call" {{ 'checked' if c.may_call }}> Dante may call them</label>
+<label class="check"><input type="checkbox" name="may_share_private" {{ 'checked' if c.may_share_private }}> Dante may share your private details with them</label>
+<label for="trust_level">Trust level</label><select id="trust_level" name="trust_level">
+{% for t in mod.TRUST %}<option value="{{ t }}" {{ 'selected' if c.trust_level==t }}>{{ t }}</option>{% endfor %}</select>
+<p class="muted small">Dante can't change these. On "high" contacts he can't change numbers or emails either.</p></div>
+<p><button class="primary">{{ 'Save' if existing else 'Create contact' }}</button></p></form>
+
+{% if existing %}<div class="card"><h2>Owner, archive</h2>
+{% if existing.is_owner %}<p>This is the <b>OWNER</b> contact: texts and calls from its numbers reach Dante marked as from you
+(a strong hint, not proof, since numbers can be spoofed). Dante can only add agent notes to it.</p>
+<form class="inline" method="post" action="{{ url_for('admin.contact_action', contact_id=existing.id, action='unowner') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Stop being the owner</button></form>
+{% elif not existing.archived_at %}<form class="inline" method="post" action="{{ url_for('admin.contact_action', contact_id=existing.id, action='owner') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Make this the OWNER</button></form>{% endif %}
+{% if existing.archived_at %}<form class="inline" method="post" action="{{ url_for('admin.contact_action', contact_id=existing.id, action='restore') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Restore</button></form>
+{% elif not existing.is_owner %}<form class="inline" method="post" action="{{ url_for('admin.contact_action', contact_id=existing.id, action='archive') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Archive (hide from Dante)</button></form>{% endif %}
+</div>
+<h2>History</h2>
+<table><tr><th>When</th><th>Who</th><th>What</th><th>Changes</th></tr>
+{% for h in history %}<tr><td>{{ h.at|ts }}</td><td>{{ 'Dante' if h.actor=='dante' else h.actor.replace('admin:','') }}</td><td>{{ h.action }}</td>
+<td class="small">{% for f, ba in h.changes.items() %}<div><b>{{ f }}</b>: {% if h.action != 'create' %}<span class="muted">{{ ba[0] if ba[0] is not none else '—' }}</span> → {% endif %}{{ ba[1] if ba[1] is not none else '—' }}</div>{% endfor %}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">No changes recorded.</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}

@@ -219,3 +219,55 @@ oauth_tokens = Table(
     Index("oauth_tokens_family", "family_id"),
     Index("oauth_tokens_client", "client_id"),
 )
+
+# --- Contacts (G3, migration 0004) -------------------------------------------
+# Kept only on this server (John, 2026-12-12): never synced to AgentLine.
+contacts = Table(
+    "contacts", metadata,
+    Column("id", String(32), primary_key=True),          # ct_...
+    Column("name", String(120), nullable=False),
+    Column("nickname", String(80)),
+    Column("organisation", String(120)),
+    Column("relationship", String(80)),
+    Column("preferred_channel", String(8), nullable=False, server_default="any"),
+    Column("tags_json", Text, nullable=False),             # JSON list of strings
+    Column("addresses_json", Text, nullable=False),        # JSON list of {label, street, city, region, postal_code, country}
+    Column("dates_json", Text, nullable=False),            # JSON list of {label, date: YYYY-MM-DD or --MM-DD, note}
+    Column("user_notes", Text),                            # John's; Dante reads, never writes
+    Column("agent_notes", Text),                           # Dante's; John may edit
+    Column("instructions", Text),                          # John's instructions to Dante about this person
+    Column("may_text", Boolean, nullable=False, server_default="1"),
+    Column("may_call", Boolean, nullable=False, server_default="1"),
+    Column("may_share_private", Boolean, nullable=False, server_default="0"),
+    Column("trust_level", String(8), nullable=False, server_default="normal"),
+    Column("is_owner", Boolean, nullable=False, server_default="0"),  # at most one; set by John only
+    Column("created_at", Ts, nullable=False),
+    Column("created_by", String(80), nullable=False),
+    Column("updated_at", Ts, nullable=False),
+    Column("updated_by", String(80), nullable=False),
+    Column("archived_at", Ts),
+    Index("contacts_name", "name"),
+)
+
+contact_points = Table(
+    "contact_points", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32), nullable=False),
+    Column("kind", String(8), nullable=False),            # phone | email
+    Column("value", String(254), nullable=False),         # E.164 phone or lower-case email
+    Column("label", String(40)),
+    Column("position", Integer, nullable=False, server_default="0"),
+    Index("contact_points_value", "kind", "value"),
+    Index("contact_points_contact", "contact_id"),
+)
+
+contact_changes = Table(
+    "contact_changes", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32), nullable=False),
+    Column("at", Ts, nullable=False),
+    Column("actor", String(80), nullable=False),          # "dante" or "admin:<username>"
+    Column("action", String(16), nullable=False),         # create | update | note | archive | restore
+    Column("changes_json", BigText, nullable=False),      # {field: [before, after]}
+    Index("contact_changes_contact", "contact_id", "at"),
+)

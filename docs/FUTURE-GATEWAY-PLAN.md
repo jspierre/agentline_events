@@ -1,6 +1,6 @@
-# Future build: Dante Gateway (not started)
+# Dante Gateway build plan
 
-Status: plan only, written 2026-12-12 at John's request. Nothing here is built or approved yet.
+Status: written 2026-12-12 at John's request. G1, G2 and G3 are built and in production (v0.7.0); G4 is next.
 
 ## Goal
 
@@ -44,7 +44,9 @@ What changes for Dante: the AgentLine plugin is removed from ChatGPT. Dante sees
    - Permissions per contact: may receive texts, may receive calls, may be told John's details, trust level.
    - Created, updated and source timestamps.
    - Read by Dante through the tools, edited in the panel.
-   - One-way sync of name, number and relationship to AgentLine's contact list, so AgentLine's phone voice and call records show names.
+   - **Decided 2026-12-12 (John): contacts live only on our server.** No sync to AgentLine (it doesn't need
+     them for anything). Dante looks contacts up through the gateway's tools, served straight from our
+     database, which holds more fields than AgentLine's list.
    - Email addresses are data only: Dante uses them with his own email tools. The gateway sends no email.
 4. **Call scripts in the panel.**
    - Edit the greeting and voice instructions, with versions, a diff view and one-click rollback. Saving pushes them to AgentLine.
@@ -71,7 +73,7 @@ What changes for Dante: the AgentLine plugin is removed from ChatGPT. Dante sees
 |---|---|---|
 | G1 Foundation | Extend the current Python codebase: Flask web process + separate worker, MySQL with Alembic migrations, panel login (password + TOTP), migrate SQLite data | Existing events still reach Dante; panel shows subscriptions and deliveries |
 | G2 OAuth | Authorization server; ChatGPT plugin reconnected with OAuth; Dante re-subscribes | ChatGPT connects through OAuth; the token URL is retired |
-| G3 Contacts | Contacts database, panel pages, Dante tools, AgentLine sync | Dante finds a contact by name or number; AgentLine shows the synced name |
+| G3 Contacts (done) | Contacts database, panel pages, Dante's contact tools (served from our database; no AgentLine sync) | Dante finds a contact by name or number through the gateway, including fields AgentLine doesn't have |
 | G4 Outgoing gateway | `send_sms` and transcript tools through the rules engine; approvals queue; audit log | Allowed text goes out; a text with a card number is blocked; a first-time recipient is held until approved |
 | G5 Incoming rules | Rules on incoming texts and call transcripts before Dante is woken | Blocked sender doesn't wake Dante; manipulation flag shows in the event |
 | G6 Call scripts | Script editor with versions and rollback; contact facts | Edited greeting is heard on a test call; rollback restores it |
@@ -85,7 +87,7 @@ SQLite and with a scratch install and uninstall. Tested on MySQL 8.0.46 (81 test
 rehearsal, scratch install and uninstall). **In production since 2026-12-12 as v0.5.0** (John approved):
 the v0.4.0 service was stopped, the gateway installed on the same port with the same MCP URL and AgentLine
 keys, and the SQLite data imported (Dante's two subscriptions carried over); about 7 seconds of downtime.
-The old `agentline-bridge` service is disabled but not yet removed (rollback path).
+The old `agentline-bridge` service was removed later the same day at John's request (backups in /root).
 
 **Added to G1 at John's request (2026-12-12):** an admin switch for incoming calls: to Dante, by email to
 John (like Call4Me), or both; SMTP relay details are asked for by the install and editable in the panel.
@@ -99,6 +101,18 @@ Authlib: one owner, opaque hashed tokens, DCR with a redirect allowlist, PKCE S2
 SQLite and MySQL. **Exit test passed 2026-12-12:** John connected ChatGPT through OAuth (after fixes v0.6.1 and v0.6.2), Dante
 subscribed to sms.received and call.completed through it, the old subscriptions were ended, the old connector
 removed, and the old token URL is off (returns 404). G2 done.
+
+**G3 (contacts) built 2026-12-12 (v0.7.0)** with John's answers: start empty (no import); Dante may add and
+edit contacts directly; separate "User notes" (John's: Dante reads, never writes) and "Agent notes" (Dante's:
+John may edit); extra fields: postal addresses, dates (birthday etc.), and per-contact "Instructions for
+Dante". John added an **OWNER** designation: one contact, set only in the panel; incoming texts and calls from
+its numbers carry `senderContact.isOwner: true` so Dante knows it is John, described to Dante as a strong
+hint, not proof (numbers can be spoofed). Safety defaults chosen for John: Dante cannot change permissions or
+trust level (panel setting, off), cannot change the owner contact except agent notes, and cannot change the
+numbers or emails of a high-trust contact. A number may belong to only one active contact. Every change is
+kept with before and after values (contact page history). Contact data stays out of logs. Panel: Contacts
+list and search, contact page (edit, owner, archive, history), Contacts settings. 116 tests on SQLite and
+MySQL. Exit test: Dante finds a contact by name and number through the gateway, and an owner text is marked.
 
 The current bridge service keeps running until the gateway takes over at G7, so Dante is never without texts. Because the gateway grows from the same code, cutover is an upgrade with a data migration, not a switch between two systems.
 
@@ -185,4 +199,4 @@ someone, for a purpose he sets, and gets the result back. Call4Me's own internal
 5. **Panel address:** `dante.jlssrv.com/admin`, or a separate hostname (allows tighter access rules)?
 6. ~~Stack~~: decided, pure Python, growing the current bridge (see Technology).
 7. **Retention:** how long to keep message bodies and transcripts (today 30 days)?
-8. **Contacts sync:** one-way to AgentLine (recommended), or also import from AgentLine or another source such as Google Contacts?
+8. ~~Contacts sync~~: decided 2026-12-12, contacts are kept only on our server; no AgentLine sync.

@@ -42,6 +42,12 @@ class Setting:
     unit: str = ""
 
 
+CONTACTS_ACCESS_CHOICES = {
+    "read_write": "Search, read, add and edit (his own agent notes too)",
+    "read": "Search and read only",
+    "off": "No access (contact tools hidden)",
+}
+
 CALL_ROUTING_CHOICES = {
     "dante": "Send to Dante (ChatGPT)",
     "email": "Email to me only (Dante isn't told about calls)",
@@ -71,6 +77,21 @@ SETTINGS: list[Setting] = [
             help="The sender name shown in your inbox, e.g. Dante Gateway. Leave empty to show only the address."),
     Setting("smtp_from", "email", "From address", section="Email (SMTP)",
             help="Must be an address the SMTP server is allowed to send as."),
+    Setting("dante_contacts_access", "choice", "Dante's access to contacts", section="Contacts",
+            choices=CONTACTS_ACCESS_CHOICES,
+            help="Dante never writes your User notes or Instructions, and never changes the owner contact except "
+                 "his own agent notes."),
+    Setting("annotate_sender_contact", "bool", "Tell Dante who a text or call is from", section="Contacts",
+            help="Adds the matching contact (and whether it is the OWNER) to incoming events. Matched by number "
+                 "only, so Dante is told it is a hint, not proof."),
+    Setting("dante_may_edit_permissions", "bool", "Let Dante change permissions and trust level", section="Contacts",
+            advanced=True, warn="A text that manipulates Dante could then raise someone's access. Leave off unless "
+                                "you need it."),
+    Setting("default_country_code", "choice", "Country code for numbers typed without +", section="Contacts",
+            advanced=True, choices={"1": "+1 (US and Canada)", "44": "+44 (UK)", "33": "+33 (France)",
+                                    "49": "+49 (Germany)", "52": "+52 (Mexico)"}),
+    Setting("contacts_search_limit", "int", "Most contacts returned to Dante per search", section="Contacts",
+            advanced=True, min=1, max=100),
     Setting("legacy_token_url_enabled", "bool", "Allow the old secret-URL connection", section="ChatGPT connection",
             help="The pre-OAuth address /mcp/<token>. Turn this off once ChatGPT is connected with OAuth "
                  "(the Connected apps page shows when it is).",
@@ -149,7 +170,7 @@ SETTINGS: list[Setting] = [
             min=1024, max=16 * 1024 * 1024, unit="bytes"),
 ]
 BY_NAME = {s.name: s for s in SETTINGS}
-SECTION_ORDER = ["Calls", "Email (SMTP)", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
+SECTION_ORDER = ["Calls", "Email (SMTP)", "Contacts", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
 
 
 class SettingError(ValueError):

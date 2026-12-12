@@ -10,6 +10,7 @@ from functools import wraps
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for)
 
 from . import auth
+from . import contacts as contacts_mod
 from .logutil import mask_phone, url_host
 from .subscriptions import iso
 from .web import worker_alive
@@ -419,3 +420,126 @@ def revoke_app(user, client_id):
     auth.audit(db, user["username"], "oauth.client_revoked", {"client_id": client_id[:64]}, _ip())
     flash("Disconnected. That app has to be added again in ChatGPT to reconnect." if n else "Already removed.")
     return redirect(url_for("admin.apps"))
+
+
+# --- contacts (G3) -----------------------------------------------------------------
+
+def _contact_form_data(form) -> dict:
+    """Turn the panel form into contacts.clean_fields input."""
+    def lines(name):
+        out = []
+        for line in (form.get(name) or "").splitlines():
+            if line.strip():
+                value, _, label = line.partition("|")
+                out.append({"value": value.strip(), "label": label.strip() or None})
+        return out
+    addresses = []
+    for i in range(contacts_mod.MAX_ADDRESSES):
+        a = {k: form.get(f"addr{i}_{k}", "") for k in contacts_mod.ADDRESS_KEYS}
+        if any(v.strip() for k, v in a.items() if k != "label"):
+            addresses.append(a)
+    dates = []
+    for i in range(contacts_mod.MAX_DATES):
+        if form.get(f"date{i}_date", "").strip():
+            dates.append({"label": form.get(f"date{i}_label", ""), "date": form.get(f"date{i}_date", "").strip(),
+                          "note": form.get(f"date{i}_note", "")})
+    data = {f: form.get(f, "") for f in ("name", "nickname", "organisation", "relationship", "user_notes",
+                                         "agent_notes", "instructions")}
+    data.update(preferred_channel=form.get("preferred_channel", "any"), trust_level=form.get("trust_level", "normal"),
+                tags=[t for t in (form.get("tags") or "").split(",")], phones=lines("phones"), emails=lines("emails"),
+                addresses=addresses, dates=dates, may_text="may_text" in form, may_call="may_call" in form,
+                may_share_private="may_share_private" in form)
+    return data
+
+
+def _contact_form_view(c: dict | None) -> dict:
+    """Values for the form fields from a stored contact (or blanks)."""
+    c = c or {}
+    fmt = lambda pts: "\n".join(p["value"] + (f" | {p['label']}" if p.get("label") else "") for p in pts or [])
+    return {**c, "phones_text": fmt(c.get("phones")), "emails_text": fmt(c.get("emails")),
+            "tags_text": ", ".join(c.get("tags") or [])}
+
+
+@admin_bp.get("/contacts")
+@login_required
+def contacts_list(user):
+    cfg, db = _ctx()
+    q = request.args.get("q", "")[:100]
+    archived = request.args.get("archived") == "1"
+    rows = contacts_mod.search(db, q, limit=200, include_archived=archived)
+    if archived:
+        rows = [r for r in rows if r["archived_at"]]
+    return render_template("admin/contacts.html", user=user, rows=rows, q=q, archived=archived,
+                           fmt=contacts_mod.format_phone, owner=contacts_mod.owner(db))
+
+
+def _save_contact(user, contact_id=None):
+    cfg, db = _ctx()
+    data = _contact_form_data(request.form)
+    actor = "admin:" + user["username"]
+    try:
+        if contact_id:
+            c = contacts_mod.update(db, contact_id, data, actor, country_code=cfg.default_country_code)
+        else:
+            c = contacts_mod.create(db, data, actor, country_code=cfg.default_country_code)
+    except contacts_mod.ContactError as e:
+        form = {**data, "id": contact_id, "phones_text": request.form.get("phones", ""),
+                "emails_text": request.form.get("emails", ""), "tags_text": request.form.get("tags", "")}
+        existing = contacts_mod.get(db, contact_id, include_archived=True) if contact_id else None
+        return render_template("admin/contact.html", user=user, c=form, existing=existing, error=str(e),
+                               history=contacts_mod.history(db, contact_id) if contact_id else [],
+                               fmt=contacts_mod.format_phone, mod=contacts_mod), 400
+    auth.audit(db, user["username"], "contact.update" if contact_id else "contact.create", {"contact_id": c["id"]},
+               _ip())
+    flash("Saved.")
+    return redirect(url_for("admin.contact_page", contact_id=c["id"]))
+
+
+@admin_bp.route("/contacts/new", methods=["GET", "POST"])
+@login_required
+def contact_new(user):
+    if request.method == "POST":
+        return _save_contact(user)
+    blank = {"preferred_channel": "any", "trust_level": "normal", "may_text": True, "may_call": True}
+    return render_template("admin/contact.html", user=user, c=_contact_form_view(blank), existing=None, history=[],
+                           fmt=contacts_mod.format_phone, mod=contacts_mod)
+
+
+@admin_bp.route("/contacts/<contact_id>", methods=["GET", "POST"])
+@login_required
+def contact_page(user, contact_id):
+    _, db = _ctx()
+    existing = contacts_mod.get(db, contact_id, include_archived=True)
+    if not existing:
+        abort(404)
+    if request.method == "POST":
+        return _save_contact(user, existing["id"])
+    return render_template("admin/contact.html", user=user, c=_contact_form_view(existing), existing=existing,
+                           history=contacts_mod.history(db, existing["id"]), fmt=contacts_mod.format_phone,
+                           mod=contacts_mod)
+
+
+@admin_bp.post("/contacts/<contact_id>/<action>")
+@login_required
+def contact_action(user, contact_id, action):
+    _, db = _ctx()
+    actor = "admin:" + user["username"]
+    try:
+        if action == "archive":
+            contacts_mod.set_archived(db, contact_id, True, actor)
+            flash("Archived: Dante no longer sees this contact.")
+        elif action == "restore":
+            contacts_mod.set_archived(db, contact_id, False, actor)
+            flash("Restored.")
+        elif action == "owner":
+            contacts_mod.set_owner(db, contact_id, actor)
+            flash("This is now the OWNER contact.")
+        elif action == "unowner":
+            contacts_mod.set_owner(db, None, actor)
+            flash("No contact is marked as owner now.")
+        else:
+            abort(404)
+    except contacts_mod.ContactError as e:
+        flash(str(e))
+    auth.audit(db, user["username"], f"contact.{action}", {"contact_id": contact_id[:32]}, _ip())
+    return redirect(url_for("admin.contact_page", contact_id=contact_id))

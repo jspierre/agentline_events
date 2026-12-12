@@ -114,6 +114,11 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 
 ## Security notes
 
+- Contacts (G3, v0.7.0): John's contacts live only in the gateway's database (never synced to AgentLine).
+  Dante uses `search_contacts`, `get_contact`, `create_contact`, `update_contact` and `add_agent_note`;
+  John manages them under Contacts in the panel. One contact can be the OWNER: texts and calls from its
+  numbers reach Dante with `senderContact.isOwner: true` (a hint, not proof). Dante never writes John's
+  User notes or Instructions, permissions or trust (unless allowed in Settings), or the owner contact.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

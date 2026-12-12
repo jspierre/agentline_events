@@ -66,6 +66,12 @@ class Config:
         "https://chatgpt.com/connector_platform_oauth_redirect", "https://chatgpt.com/connector/oauth/"])
     oauth_registration_enabled: bool = True
     oauth_max_clients: int = 25
+    # Contacts (G3)
+    dante_contacts_access: str = "read_write"   # off | read | read_write
+    dante_may_edit_permissions: bool = False
+    annotate_sender_contact: bool = True
+    default_country_code: str = "1"
+    contacts_search_limit: int = 20
     # The pre-OAuth capability URL /mcp/<token>; switch off once ChatGPT is reconnected with OAuth.
     legacy_token_url_enabled: bool = True
     bind_host: str = "127.0.0.1"

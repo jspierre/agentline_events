@@ -179,6 +179,18 @@ def route_call(db: Database, cfg: Config, env: dict, etype: str, eid: str, data:
     return routing in ("dante", "both"), emailed
 
 
+def _sender_contact(db: Database, cfg: Config, phone):
+    """Contact match for the event (G3). A lookup failure must never cost us the event."""
+    if not getattr(cfg, "annotate_sender_contact", True):
+        return None
+    try:
+        from . import contacts
+        return contacts.sender_annotation(db, phone, getattr(cfg, "default_country_code", "1"))
+    except Exception:
+        log.exception("sender contact lookup failed")
+        return None
+
+
 def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote: str) -> tuple[int, dict]:
     """Returns (http_status, json_body). 2xx only after durable acceptance."""
     h = {k.lower(): v for k, v in headers.items()}
@@ -240,6 +252,7 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
                            raw=raw, remote=remote)
             log.info("agentline webhook type=%s provider_id=%s -> %s", etype, eid, outcome)
             return 200, {"ok": True, "duplicate": dup}
+    data["senderContact"] = _sender_contact(db, cfg, data.get("from"))
     res = enqueue_event(db, cfg, name=name, data=data, source="agentline", provider_event_id=eid,
                         occurred_at=occurred)
     record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True,
