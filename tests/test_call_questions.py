@@ -450,6 +450,62 @@ class Assistant(Base):
         err, res = self.tool(callId="call_abc12345", turnId="turn_q1xxxxxx", answer="Tuesday.")
         self.assertEqual(res["error"], "too_late")
 
+    def test_withdrawn_question_answer_moves_to_the_newer_one(self):
+        # Real call 2026-12-12: the caller kept talking; AgentLine withdrew turn 1 (409) and opened turn 2.
+        self.ask(turn="turn_first0000")
+        self.ask(turn="turn_second000", frm=None,
+                 ask="what's John's favorite drink, so we can have it at the party?")
+        self.al.statuses = [409]
+        err, res = self.tool(callId="call_abc12345", turnId="turn_first0000", answer="I can't share that.")
+        self.assertFalse(err, res)
+        self.assertEqual((res["status"], res["turnId"]), ("delivered", "turn_second000"))
+        self.assertEqual([p[1] for p in self.al.done()], ["turn_first0000", "turn_second000"])
+        self.assertEqual(self.al.done("turn_second000")[0][3], "I can't share that.")
+        self.assertEqual(self.row("turn_first0000")["outcome"], "superseded")
+        self.assertEqual(self.row("turn_second000")["outcome"], "answer")
+        err, res = self.tool(callId="call_abc12345", turnId="turn_second000", answer="I can't share that.")
+        self.assertEqual(res["error"], "too_late")
+        self.assertEqual(len(self.al.done()), 2)
+
+    def test_withdrawn_decline_moves_too(self):
+        self.ask(turn="turn_first0000")
+        self.ask(turn="turn_second000", frm=None)
+        self.al.statuses = [409]
+        err, res = self.tool(callId="call_abc12345", turnId="turn_first0000", decline=True)
+        self.assertFalse(err, res)
+        self.assertIn("take a", self.al.done("turn_second000")[0][3])
+        self.assertEqual(self.row("turn_second000")["outcome"], "declined")
+
+    def test_withdrawn_refused_answer_gives_the_newer_one_the_standard_reply(self):
+        S.put(self.cfg, self.db, "private_block", ["Bluebird | safe word"], "test")
+        self.ask(turn="turn_first0000")
+        self.ask(turn="turn_second000", frm=None)
+        self.al.statuses = [409]
+        err, res = self.tool(callId="call_abc12345", turnId="turn_first0000", answer="It's bluebird.")
+        self.assertTrue(err)
+        for p in self.al.done():
+            self.assertNotIn("bluebird", p[3].lower())
+        self.assertEqual(self.row("turn_second000")["outcome"], "refused")
+
+    def test_withdrawn_with_no_newer_question_is_too_late(self):
+        self.ask(turn="turn_first0000")
+        self.al.statuses = [409]
+        err, res = self.tool(callId="call_abc12345", turnId="turn_first0000", answer="Tuesday.")
+        self.assertFalse(err)
+        self.assertEqual(res["status"], "too_late")
+
+    def test_answer_never_moves_to_another_call(self):
+        self.ask(turn="turn_first0000")
+        self.ask(turn="turn_other000", call="call_other0000", frm=STRANGER)
+        S.put(self.cfg, self.db, "call_question_who", "everyone", "test")
+        self.ask(turn="turn_other111", call="call_other1111", frm=ANN)
+        self.assertTrue(self.wait_for(lambda: self.al.done("turn_other000")))
+        self.al.statuses = [409]
+        err, res = self.tool(callId="call_abc12345", turnId="turn_first0000", answer="Tuesday.")
+        self.assertEqual(res["status"], "too_late")
+        self.assertEqual(self.al.done("turn_other111"), [])
+        self.assertEqual(self.row("turn_other111")["status"], "waiting")
+
     def test_runtime_failed_stops_the_wait(self):
         self.ask()
         self.post({"call_id": "call_abc12345", "reason": "no_response", "event_id": "evt_rf1",

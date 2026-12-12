@@ -341,3 +341,7 @@ follow the retention setting.
 
 To use assistant mode, ChatGPT must subscribe to `call.question` (refresh the connector, then add the trigger
 for phone questions as for texts).
+
+v0.15.1: when the caller keeps talking, AgentLine withdraws the open question and asks a new one (new turn_id,
+not the documented higher revision). An answer to the withdrawn question (HTTP 409) now goes to the newest open
+question on the same call, checked again; never to another call. The Calls page shows the first as "superseded".

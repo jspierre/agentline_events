@@ -364,7 +364,9 @@ def answer(db: Database, cfg: Config, call_id, turn_id, text, decline: bool = Fa
         heard = {"timeout": "the caller was already given the standard reply (you answered too late)",
                  "declined": "you already declined it", "answer": "you already answered it",
                  "refused": "your earlier answer was refused", "call_ended": "the call has ended",
-                 "stale": "AgentLine withdrew the question"}.get(row["outcome"] or "", "it is already settled")
+                 "stale": "AgentLine withdrew the question",
+                 "superseded": "AgentLine replaced it with a newer question and your earlier answer went "
+                               "to that one"}.get(row["outcome"] or "", "it is already settled")
         raise AnswerRefused("too_late", f"not delivered: {heard}")
     if decline:
         text, outcome, why = fixed_reply(cfg), "declined", None
@@ -389,14 +391,45 @@ def answer(db: Database, cfg: Config, call_id, turn_id, text, decline: bool = Fa
                                                     "contact_id": row["contact_id"], "reasons": why or []}, None)
     status = settle(cfg, db, row["id"])
     fresh = db.one("SELECT status, outcome FROM call_questions WHERE id=?", (row["id"],))
+    moved = False
+    for _ in range(3):
+        # Seen 2026-12-12: when the caller keeps talking, AgentLine withdraws the open question and asks a new
+        # one (new turn_id, not the documented higher revision). The answer to the withdrawn one is meant for
+        # the caller still on the line: give it to the newest open question on the same call.
+        if fresh["outcome"] != "stale":
+            break
+        newer = db.one("SELECT * FROM call_questions WHERE call_id=? AND id>? AND mode='assistant' "
+                       "AND status='waiting' ORDER BY id DESC", (row["call_id"], row["id"]))
+        if not newer:
+            break
+        if not why and not decline and check_answer(db, cfg, newer, text):
+            why = check_answer(db, cfg, newer, text)
+            outcome, text = "refused", fixed_reply(cfg)
+        n = db.execute("UPDATE call_questions SET status='ready', outcome=?, reply_text=?, answer=?, "
+                       "answered_at=? WHERE id=? AND status='waiting'",
+                       (outcome, text, None if decline else (text if not why else "[refused]"), int(time.time()),
+                        newer["id"])).rowcount
+        if not n:
+            break
+        db.execute("UPDATE call_questions SET outcome='superseded' WHERE id=?", (row["id"],))
+        log.info("call question %s was withdrawn by AgentLine; answer moved to %s", row["turn_id"],
+                 newer["turn_id"])
+        row, moved = newer, True
+        status = settle(cfg, db, row["id"])
+        fresh = db.one("SELECT status, outcome FROM call_questions WHERE id=?", (row["id"],))
     if why:
         raise AnswerRefused("refused", "not said to the caller (" + "; ".join(why) + "). The caller was given "
                                        "the standard reply instead. Caller ID can be faked, so this can't be "
                                        "said on a call.")
     if fresh["status"] == "done" and fresh["outcome"] in ("answer", "declined"):
-        return {"status": "delivered" if not decline else "declined",
-                "detail": "the phone voice has it and will say it in its own words" if not decline else
-                          "the caller is given the standard reply"}
+        res = {"status": "delivered" if not decline else "declined",
+               "detail": "the phone voice has it and will say it in its own words" if not decline else
+                         "the caller is given the standard reply"}
+        if moved:
+            res["turnId"] = row["turn_id"]
+            res["detail"] += ("; the caller kept talking, so AgentLine replaced the question with a newer one "
+                              "and your answer went to that one (don't answer it again)")
+        return res
     if fresh["outcome"] in ("call_ended", "stale"):
         return {"status": "too_late", "detail": "the call ended or AgentLine withdrew the question"}
     return {"status": "queued" if status == "ready" else "failed",
