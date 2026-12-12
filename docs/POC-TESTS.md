@@ -26,18 +26,20 @@ What they cover: initialize and capability negotiation; `events/list` shape; sub
 
 ## D. Live ChatGPT tests
 
+Observed latency, event queued to Dante's run: under 1 minute (bridge part 0.4 s; Dante reported 12:53 AM, the same minute).
+
 Prerequisites: service installed, Apache proxy on, `curl https://dante.jlssrv.com/health` returns ok.
 Watch the log during the tests: `journalctl -u agentline-bridge -f`.
 
 | # | Test | How it is measured | Result |
 |---|---|---|---|
-| 1 | ChatGPT connects | Journal shows `initialize client=...` and `mcp tools/list` when the server is added | Pending |
-| 2 | ChatGPT recognizes the event | Journal shows `mcp events/list`; plugin page lists `sms.received` | Pending |
-| 3 | Dante subscribes | Journal shows `subscription created id=sub_... event=sms.received`; `python3 -m agentline_bridge subs` lists it as active | Pending |
-| 4 | Callback information provided | Journal shows `callback verified host=<ChatGPT host>`; record the host for the allowlist | Pending |
-| 5 | Synthetic event delivered | `emit-test` then `deliveries` shows `delivered` with HTTP 2xx and latency | Pending |
-| 6 | Dante processes it without a prompt | Dot activity shows a run started by the event, with no new message from John | Pending |
-| 7 | Dante replies via the AgentLine plugin | SMS from +1 210-570-1340 arrives on John's phone; AgentLine message log shows it | Pending |
+| 1 | ChatGPT connects | Journal shows `initialize client=...` and `mcp tools/list` when the server is added | **Pass** 2026-12-12 00:50:14: `openai-mcp/1.0.0`, protocol 2025-11-25 negotiated |
+| 2 | ChatGPT recognizes the event | Journal shows `mcp events/list`; plugin page lists `sms.received` | **Pass** 00:50:14 `events/list` |
+| 3 | Dante subscribes | Journal shows `subscription created id=sub_... event=sms.received`; `python3 -m agentline_bridge subs` lists it as active | **Pass** 00:52:29 from Dante's dot; `sub_18a35d42...`, args `{agentId: agt_y8TjpES-KEaMooug}`, granted until 2026-12-15T06:52:29Z (72 h default) |
+| 4 | Callback information provided | Journal shows `callback verified host=<ChatGPT host>`; record the host for the allowlist | **Pass** verification challenge answered by `connectors.api.openai.com` |
+| 5 | Synthetic event delivered | `emit-test` then `deliveries` shows `delivered` with HTTP 2xx and latency | **Pass** queued 00:53:47, HTTP 200 on attempt 1, 415 ms |
+| 6 | Dante processes it without a prompt | Dot activity shows a run started by the event, with no new message from John | **Pass** (reported by John) Dante handled it at 12:53 AM unprompted; he identified it as simulated (`synthetic: true`) |
+| 7 | Dante replies via the AgentLine plugin | SMS from +1 210-570-1340 arrives on John's phone; AgentLine message log shows it | **Not yet shown.** Dante chose not to reply because the event was marked synthetic (correct, cautious behaviour, not a bridge fault). Needs a rerun after John tells Dante to answer bridge test events, or the first real SMS in Phase 6. |
 
 ### Commands
 
