@@ -13,7 +13,7 @@ Environment=BRIDGE_ENV_FILE=/etc/@INSTANCE@/bridge.env
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStartPre=@VENV@/bin/python -m agentline_bridge init-db
-ExecStart=@VENV@/bin/gunicorn --workers 1 --threads 8 --bind 127.0.0.1:@PORT@ --timeout 60 --graceful-timeout 20 --forwarded-allow-ips 127.0.0.1 "agentline_bridge.web:wsgi_app()"
+ExecStart=@VENV@/bin/gunicorn --workers 1 --threads 8 --bind 127.0.0.1:@PORT@ --timeout 60 --graceful-timeout 20 --forwarded-allow-ips 127.0.0.1 --no-control-socket "agentline_bridge.web:wsgi_app()"
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=25
