@@ -255,6 +255,15 @@ trust levels with effects (unknown/low: outgoing texts held and flagged incoming
 from the per-sender limit, contact details protected), one-text approvals by code or panel. Not built from
 the original outgoing list: quiet hours, per-recipient volume limits, link checks, loop protection.
 
+**G8 built 2026-12-12 (v0.12.0):** daily portable backups (deploy/backup.sh now/list/restore), email
+alerts with dashboard banner. **Restore drill passed:** a production backup (22 tables, 207 rows) restored
+into a SQLite scratch install; every table's row count matched production and the instance reported ready.
+**Abuse test passed** on that scratch install: 300 concurrent bad-signature webhooks gave 120 refusals then
+the per-IP limit (429), oversized bodies refused, health stayed at a few ms, and the bad-signature alert
+fired within a minute. The scratch install (holding a copy of production data) was uninstalled at once.
+Release note: v0.12.0's first deploy failed to start for 24 s (a CLI bug, no requests lost); fixed and a
+CLI test added. Open: off-server copies of the backups (John to decide where).
+
 **Costs.** The account has no subscription plan (AgentLine's balance endpoint, checked 2026-12-12), so every text is paid from the balance at AgentLine's rates (incoming too); system texts count. Requested
 by John; capped by the restricted-reply cooldown and the notification cap.
 

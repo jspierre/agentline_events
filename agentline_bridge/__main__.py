@@ -53,7 +53,8 @@ def main(argv=None) -> int:
     rs = sp.add_parser("restore", help="load a backup into this (fresh) database")
     rs.add_argument("path")
     rs.add_argument("--force", action="store_true", help="replace existing data")
-    sp.add_parser("alerts", help="list open alerts")
+    al = sp.add_parser("alerts", help="list open alerts")
+    al.add_argument("--test", action="store_true", help="queue a test alert email to the alert address")
     d = sp.add_parser("deliveries", help="list recent deliveries")
     d.add_argument("--limit", type=int, default=20)
     d.add_argument("--dead", action="store_true", help="only dead-lettered deliveries")
@@ -153,7 +154,13 @@ def main(argv=None) -> int:
             print(f"restore refused: {e}", file=sys.stderr)
             return 1
     elif args.cmd == "alerts":
-        from .alerts import active
+        from .alerts import _send, active, recipient
+        if args.test:
+            ok = _send(db, cfg, f"alert:test:{int(time.time())}", "[Dante Gateway] Test alert",
+                       "This is a test of the Dante Gateway's alert emails. Nothing is wrong.\n", direct=False)
+            print("queued" if ok else "not sent: email isn't set up or no alert address", "->",
+                  "set" if recipient(cfg) else "no address")
+            return 0 if ok else 1
         for a in active(db):
             print(f"{a['akey']}: {a['title']} (since {a['first_seen']}) {a['detail']}")
     elif args.cmd == "subs":
