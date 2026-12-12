@@ -131,6 +131,17 @@ class AdminTests(unittest.TestCase):
         self.assertIn(r.status_code, (301, 308))
         self.assertEqual(r.headers["Location"], "https://dante.jlssrv.com/admin/")
 
+    def test_login_over_https_like_a_browser(self):
+        # Behind Apache the app sees HTTPS; Flask-WTF then also checks the Referer,
+        # which browsers only send if Referrer-Policy allows it for same-origin requests.
+        c = self.app.test_client()
+        base = "https://dante.jlssrv.com"
+        page = c.get("/admin/login", base_url=base)
+        self.assertEqual(page.headers["Referrer-Policy"], "same-origin")
+        r = c.post("/admin/login", base_url=base, headers={"Referer": base + "/admin/login"},
+                   data={"csrf_token": csrf(page.get_data(as_text=True)), "username": "john", "password": PW})
+        self.assertEqual(r.status_code, 302)
+
     def test_short_password_rejected(self):
         with self.assertRaises(auth.AuthError):
             auth.create_user(self.cfg, self.db, "x", "short")
