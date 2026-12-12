@@ -60,6 +60,26 @@ class RateLimiter:
             return True
 
 
+class PublicHost:
+    """For requests that came through Apache, build absolute URLs (e.g. the /admin -> /admin/
+    redirect) from the configured public address instead of the proxy's 127.0.0.1:port Host.
+    Uses BRIDGE_PUBLIC_BASE_URL, not the forwarded headers, so a client can't choose the host."""
+
+    def __init__(self, app, cfg: Config):
+        self.app, self.cfg = app, cfg
+
+    def __call__(self, environ, start_response):
+        if environ.get("HTTP_X_FORWARDED_HOST") or environ.get("HTTP_X_FORWARDED_FOR"):
+            from urllib.parse import urlsplit
+            u = urlsplit(self.cfg.public_base_url)
+            if u.scheme and u.netloc:
+                environ["HTTP_HOST"] = u.netloc
+                environ["SERVER_NAME"] = u.hostname or u.netloc
+                environ["SERVER_PORT"] = str(u.port or (443 if u.scheme == "https" else 80))
+                environ["wsgi.url_scheme"] = u.scheme
+        return self.app(environ, start_response)
+
+
 def worker_alive(db: Database) -> bool:
     row = db.one("SELECT beat_at FROM worker_heartbeat WHERE name=?", ("delivery",))
     return bool(row and time.time() - row["beat_at"] < WORKER_STALE_S)
@@ -67,7 +87,7 @@ def worker_alive(db: Database) -> bool:
 
 def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport | None = None) -> Flask:
     app = Flask(__name__)
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0)  # Apache is the only client
+    app.wsgi_app = PublicHost(ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0), cfg)  # Apache is the only client
     secure = cfg.cookie_secure
     app.config.update(
         SECRET_KEY=cfg.secret_key or secrets.token_urlsafe(32),

@@ -124,6 +124,13 @@ class AdminTests(unittest.TestCase):
         self.assertNotIn(self.totp.secret, row["totp_secret_enc"])
         self.assertEqual(auth.decrypt(self.cfg, row["totp_secret_enc"]), self.totp.secret)
 
+    def test_redirects_use_public_address_behind_proxy(self):
+        # Apache's [P] proxy sends Host 127.0.0.1:8791 plus X-Forwarded-* headers.
+        r = self.c.get("/admin", headers={"Host": "127.0.0.1:8791", "X-Forwarded-For": "203.0.113.5",
+                                          "X-Forwarded-Host": "evil.example"})
+        self.assertIn(r.status_code, (301, 308))
+        self.assertEqual(r.headers["Location"], "https://dante.jlssrv.com/admin/")
+
     def test_short_password_rejected(self):
         with self.assertRaises(auth.AuthError):
             auth.create_user(self.cfg, self.db, "x", "short")
