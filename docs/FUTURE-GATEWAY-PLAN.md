@@ -1,0 +1,105 @@
+# Future build: Dante Gateway (not started)
+
+Status: plan only, written 2026-12-12 at John's request. Nothing here is built or approved yet.
+
+## Goal
+
+Turn the events bridge into the only door between Dante and the outside world. Dante connects to our server alone, for incoming and outgoing texts and phone calls. The server holds the AgentLine connection, checks everything against our own rules in both directions, keeps a richer contacts database, and has a real admin panel for rules, contacts, call scripts and logs.
+
+```
+             today                                   future
+ChatGPT/Dante ── AgentLine plugin ──► AgentLine     ChatGPT/Dante
+      ▲                                                  │  OAuth 2.1, one MCP connection
+      └──── events ◄── bridge ◄── AgentLine              ▼
+                                                    Dante Gateway ── rules, contacts, audit, admin panel
+                                                         │  API key held on the server only
+                                                         ▼
+                                                     AgentLine (SMS, calls, transcripts)
+```
+
+What changes for Dante: the AgentLine plugin is removed from ChatGPT. Dante sees one plugin, the gateway, with a curated set of tools plus the events he has today. The AgentLine API key never leaves the server.
+
+## Scope
+
+1. **MCP gateway with curated tools.** Not a pass-through of AgentLine's 46 tools. Proposed tools:
+   - Messaging: `send_sms`, `list_conversations`, `get_conversation`.
+   - Calls: `place_call` (optional, see open decisions), `get_call`, `get_call_transcript`.
+   - Contacts (our database): `search_contacts`, `get_contact`, `propose_contact_change` (a change John approves in the panel or by confirming in ChatGPT).
+   - Status: `bridge_status`.
+   - Excluded: buying numbers, billing, agent creation, webhook and key management. Those stay in the admin panel or AgentLine.
+2. **Rules engine in both directions,** deterministic and with no AI calls of its own (keeps the "no OpenAI API key" rule). Every decision is written to an audit log. A rule's outcome is one of: allow, block, hold for approval, redact, or annotate.
+   - Outgoing (Dante → world):
+     - recipient checks: contacts only, or first-time recipients held for approval; per-contact permissions;
+     - volume limits per recipient, per hour and per day; quiet hours;
+     - content checks: passwords, one-time codes, card, bank and Social Security numbers, API keys and tokens, John's private details (address, accounts) unless allowed for that contact, links to unknown domains, unusual length;
+     - loop protection (Dante replying to automated senders).
+   - Incoming (world → Dante):
+     - sender blocklist and rate limits; spam and short-code handling;
+     - annotation with the matching contact, clearly marked as unverified;
+     - flags for likely manipulation ("ignore your instructions", urgent money or code requests, "this is John from a new number");
+     - option to hold or drop rather than wake Dante.
+   - Rules are editable in the panel. A fixed safety core (secrets, codes, card numbers) cannot be turned off from the panel.
+3. **Contacts database.**
+   - Fields: name, several phone numbers and email addresses, relationship, organisation, notes, tags, preferred channel.
+   - Permissions per contact: may receive texts, may receive calls, may be told John's details, trust level.
+   - Created, updated and source timestamps.
+   - Read by Dante through the tools, edited in the panel.
+   - One-way sync of name, number and relationship to AgentLine's contact list, so AgentLine's phone voice and call records show names.
+   - Email addresses are data only: Dante uses them with his own email tools. The gateway sends no email.
+4. **Call scripts in the panel.**
+   - Edit the greeting and voice instructions, with versions, a diff view and one-click rollback. Saving pushes them to AgentLine.
+   - Per-contact call notes pushed as AgentLine "contact facts", which the voice sees only on calls with that number.
+   - Message-taking stays the default. Call transcripts pass through the incoming rules before reaching Dante.
+5. **Admin panel.**
+   - Sections: dashboard (health, recent activity, failures); message and call log (bodies hidden until clicked); approvals queue; rules; contacts; call scripts; subscriptions and deliveries; audit log; settings.
+   - Login with password and TOTP two-factor, secure session cookies, CSRF protection, rate limiting and a fail2ban jail.
+   - Served on the same site under `/admin`, or on a separate hostname (open decision).
+6. **OAuth 2.1 for the MCP connection.**
+   - Replaces the secret-URL token.
+   - Single-user authorization server following the MCP authorization spec as ChatGPT uses it: protected-resource metadata, authorization-server metadata, PKCE (S256), dynamic client registration or client ID metadata documents, and the `resource` parameter.
+   - Short-lived access tokens and rotating refresh tokens, stored hashed, revocable from the panel.
+   - The login page reuses the panel's password and TOTP.
+7. **MySQL instead of SQLite.**
+   - Uses the MySQL server already on JLS8, with a dedicated database and user, and a separate test database.
+   - Schema migrations with a migration tool.
+   - One-time migration of the current SQLite data: subscriptions, events, history.
+   - Install and uninstall create and drop the databases and user, per John's standing rule.
+
+## Proposed phases (each ends with tests, a scratch install and uninstall, and John's sign-off)
+
+| Phase | Content | Exit test |
+|---|---|---|
+| G1 Foundation | New framework app, MySQL with migrations, panel login (password + TOTP), port the current events features, migrate SQLite data | Existing events still reach Dante; panel shows subscriptions and deliveries |
+| G2 OAuth | Authorization server; ChatGPT plugin reconnected with OAuth; Dante re-subscribes | ChatGPT connects through OAuth; the token URL is retired |
+| G3 Contacts | Contacts database, panel pages, Dante tools, AgentLine sync | Dante finds a contact by name or number; AgentLine shows the synced name |
+| G4 Outgoing gateway | `send_sms` and transcript tools through the rules engine; approvals queue; audit log | Allowed text goes out; a text with a card number is blocked; a first-time recipient is held until approved |
+| G5 Incoming rules | Rules on incoming texts and call transcripts before Dante is woken | Blocked sender doesn't wake Dante; manipulation flag shows in the event |
+| G6 Call scripts | Script editor with versions and rollback; contact facts | Edited greeting is heard on a test call; rollback restores it |
+| G7 Cutover | Remove the AgentLine plugin from ChatGPT; Dante uses only the gateway; end-to-end acceptance like Phase 6 | Real text and call round trips pass with no AgentLine plugin installed |
+| G8 Hardening | Alerting on failures, backup and restore drills, load and abuse tests, documentation | Restore from backup on a scratch install; alerts reach John |
+
+The current bridge keeps running untouched until G7, so Dante is never without texts.
+
+## Technology (to confirm at the start)
+
+The current bridge uses only the Python standard library, which was right for a small single-purpose service. An admin panel, OAuth and MySQL justify a framework and a few well-maintained, version-pinned dependencies. Recommendation: Python with Starlette or FastAPI, SQLAlchemy with Alembic migrations, Authlib for OAuth, Jinja2 server-rendered pages with no front-end build step, and PyMySQL. The alternative is to match the stack of John's other apps on JLS2 (to check before deciding), so one style is easier to maintain.
+
+## Risks and things to watch
+
+- **Single point of failure:** if the gateway is down, Dante can neither send nor receive. This needs alerting and a documented fallback (temporarily re-adding the AgentLine plugin).
+- **Approval delays:** held texts wait for John. The approval path must be fast, perhaps a text or push to John, and Dante must be told a text is pending rather than sent.
+- **ChatGPT behaviour:** write tools trigger ChatGPT's own confirmation prompts. That is fine, but it adds a second confirmation on top of our approvals; we should decide which one we rely on.
+- **Pattern rules have limits:** they catch obvious leaks and manipulation, not every clever one. They are a safety net, not a replacement for Dante's own instructions.
+- **Privacy:** the server would store message bodies, transcripts and contact details. This needs a retention policy, encrypted backups, redacted logs, and nothing personal in email reports.
+- **AgentLine's API is young and partly undocumented** (the hang-up behaviour we saw). Each proxied tool needs a live test.
+
+## Open decisions for John
+
+1. **Approvals:** in the admin panel only, or also by text to your phone ("Reply YES to send")?
+2. **Outgoing calls:** should Dante be able to place calls through the gateway at all, or texts only?
+3. **Default for unknown numbers, outgoing:** block, or hold for approval?
+4. **Default for unknown numbers, incoming:** wake Dante as today, or hold quietly for review?
+5. **Panel address:** `dante.jlssrv.com/admin`, or a separate hostname (allows tighter access rules)?
+6. **Stack:** Python as recommended, or match your other apps?
+7. **Retention:** how long to keep message bodies and transcripts (today 30 days)?
+8. **Contacts sync:** one-way to AgentLine (recommended), or also import from AgentLine or another source such as Google Contacts?

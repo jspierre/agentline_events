@@ -84,3 +84,4 @@ sudo -u agentline-bridge env BRIDGE_ENV_FILE=/etc/agentline-bridge/bridge.env \
 - `docs/PLAN.md`: verified protocol requirements, discrepancies, design, and what is needed from John.
 - `docs/POC-TESTS.md`: test procedure and recorded results.
 - `docs/OPERATIONS.md`: deploy, monitoring, backup and restore, upgrade and rollback, troubleshooting.
+- `docs/FUTURE-GATEWAY-PLAN.md`: plan for a future build (not started): Dante connects only to this server, with rules, contacts, admin panel, OAuth and MySQL.
