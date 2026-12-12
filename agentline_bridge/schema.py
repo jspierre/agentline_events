@@ -340,6 +340,19 @@ sms_outbox = Table(
 )
 
 
+send_pauses = Table(                                         # loop protection (send_rules.py)
+    "send_pauses", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("number", String(20), nullable=False),
+    Column("contact_id", String(32)),
+    Column("reason", String(32), nullable=False),
+    Column("created_at", Ts, nullable=False),
+    Column("until_at", Ts, nullable=False),
+    Column("lifted_at", Ts),
+    Column("lifted_by", String(64)),
+    Index("send_pauses_number", "number", "until_at"),
+)
+
 alerts = Table(
     "alerts", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),

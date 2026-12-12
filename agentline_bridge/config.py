@@ -78,6 +78,18 @@ class Config:
     flag_high_action: str = "forward_email"    # forward | forward_email | hold (G5)
     flag_extra_words: list[str] = field(default_factory=list)
     inbound_per_sender_per_hour: int = 20
+    # Outgoing rules (John, 2026-12-12; see send_rules.py)
+    per_contact_per_day: int = 20
+    loop_texts: int = 5
+    loop_window_min: int = 10
+    loop_pause_min: int = 60
+    quiet_hours_enabled: bool = True
+    quiet_start: str = "21:00"
+    quiet_end: str = "08:00"
+    quiet_reply_window_min: int = 60
+    quiet_owner_exempt: bool = True
+    link_policy: str = "suspicious"
+    link_allowlist: list[str] = field(default_factory=list)
     assistant_name: str = "Dante"              # shown everywhere instead of a fixed name
     optout_notify_email: bool = True
     balance_warn_below: float = 5.0            # dashboard warning (John, 2026-12-12)

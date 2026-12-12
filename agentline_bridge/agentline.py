@@ -262,6 +262,15 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
             policy = "forwarded"
         if policy == "forwarded" and sender and incoming.over_rate_limit(db, cfg, sender, eid):
             policy = "rate_limited"
+        if policy == "forwarded" and sender:
+            from . import contacts as C
+            from .send_rules import paused
+            try:
+                num = C.normalize_phone(sender, cfg.default_country_code)
+            except Exception:
+                num = sender
+            if paused(db, num):
+                policy = "loop_paused"
         if policy != "forwarded":
             record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome=policy,
                            raw=raw, remote=remote, sender=sender)

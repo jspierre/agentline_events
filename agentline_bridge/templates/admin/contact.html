@@ -13,6 +13,10 @@
 {% if held %}<h2>Held messages</h2><table><tr><th>When</th><th>Direction</th><th>Text (from outside: untrusted)</th></tr>
 {% for h in held %}<tr><td>{{ h.created_at|ts }}</td><td>{{ 'from them' if h.direction=='in' else 'from ' ~ assistant }}</td><td class="small">{{ h.body }}</td></tr>{% endfor %}</table>{% endif %}
 </div>{% endif %}
+{% if pauses %}<div class="card pending"><h2>Texts paused: possible loop</h2>
+<p>{{ assistant }} and this person texted each other very fast, so texts both ways are paused until
+{{ pauses[0].until_at|ts }}. {{ assistant }} can't text them and their texts are logged without waking {{ assistant }}.</p>
+<form method="post" action="{{ url_for('admin.contact_lift_pause', contact_id=existing.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Lift the pause now</button></form></div>{% endif %}
 {% if detail_requests %}<div class="card"><h2>Private details {{ assistant }} asked for</h2>
 <table><tr><th>When</th><th>Label</th><th>Result</th></tr>{% for r in detail_requests %}<tr><td>{{ r.at|ts }}</td><td>{{ r.label }}</td><td>{% if r.granted %}<span class="pill ok">given</span>{% else %}<span class="pill bad">refused</span> <span class="small muted">{{ r.refused }}</span>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
 {% if flagged %}<div class="card pending"><h2>Flagged, held for your review</h2>

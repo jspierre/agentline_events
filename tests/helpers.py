@@ -21,7 +21,8 @@ def make_config(tmpdir: str, **kw) -> Config:
                  mcp_path_token="t" * 40, agentline_agent_id="agt_test", agentline_number="+12105550000",
                  dev_allow_local_callbacks=True, backoff_base_s=0, backoff_max_s=0,
                  database_url=os.environ.get("BRIDGE_TEST_DATABASE_URL", ""),
-                 secret_key="s" * 48, data_key=Fernet.generate_key().decode(), cookie_secure=False)
+                 secret_key="s" * 48, data_key=Fernet.generate_key().decode(), cookie_secure=False,
+                 quiet_hours_enabled=False)  # tests mustn't depend on the time of day; test_rules turns it on
     for k, v in kw.items():
         setattr(cfg, k, v)
     return cfg
@@ -124,7 +125,7 @@ class BridgeUnderTest:
 _RESET_ORDER = ["deliveries", "events", "subscriptions", "verifications", "webhook_receipts", "call_hangups",
                 "login_attempts", "audit_log", "admin_users", "worker_heartbeat", "email_outbox", "settings",
                 "oauth_codes", "oauth_tokens", "oauth_clients", "contact_changes", "contact_points", "contacts",
-                "approval_requests", "held_messages", "sms_outbox", "alerts"]
+                "approval_requests", "held_messages", "sms_outbox", "alerts", "send_pauses"]
 
 
 def reset_database(db):

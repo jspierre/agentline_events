@@ -589,7 +589,11 @@ def _approval_view(db, contact_id) -> dict:
         except ValueError:
             continue
         reqs.append({"at": a["at"], "label": d.get("label"), "granted": d.get("granted"), "refused": d.get("refused")})
-    return {"approval": dict(req) if req else None, "held": view, "flagged": flagged, "detail_requests": reqs}
+    from .send_rules import paused
+    c = contacts_mod.get(db, contact_id, include_archived=True) or {}
+    pauses = [dict(p, phone=p["number"]) for p in (paused(db, ph["value"]) for ph in c.get("phones", [])) if p]
+    return {"approval": dict(req) if req else None, "held": view, "flagged": flagged, "detail_requests": reqs,
+            "pauses": pauses}
 
 
 @admin_bp.post("/contacts/<contact_id>/held/<int:held_id>/<action>")
@@ -674,6 +678,37 @@ def approvals(user):
 def texts(user):
     _, db = _ctx()
     status = request.args.get("status", "")
-    sql = "SELECT * FROM sms_outbox" + (" WHERE status=?" if status else "") + " ORDER BY id DESC LIMIT 200"
-    rows = db.query(sql, (status,) if status else ())
-    return render_template("admin/texts.html", user=user, rows=rows, status=status, fmt=contacts_mod.format_phone)
+    if status == "scheduled":
+        rows = db.query("SELECT * FROM sms_outbox WHERE status='pending' AND attempts=0 AND next_attempt_at>? "
+                        "ORDER BY next_attempt_at, id LIMIT 200", (int(time.time()),))
+    else:
+        sql = "SELECT * FROM sms_outbox" + (" WHERE status=?" if status else "") + " ORDER BY id DESC LIMIT 200"
+        rows = db.query(sql, (status,) if status else ())
+    return render_template("admin/texts.html", user=user, rows=rows, status=status, fmt=contacts_mod.format_phone,
+                           now=int(time.time()))
+
+
+@admin_bp.post("/texts/<int:row_id>/cancel")
+@login_required
+def text_cancel(user, row_id):
+    _, db = _ctx()
+    row = db.one("SELECT * FROM sms_outbox WHERE id=? AND status='pending' AND attempts=0", (row_id,))
+    if row:
+        db.execute("UPDATE sms_outbox SET status='failed', last_error=? WHERE status='pending' AND (id=? OR "
+                   "(group_key IS NOT NULL AND group_key=?))", (f"cancelled by {user['username']}", row_id,
+                                                                row["group_key"]))
+        auth.audit(db, user["username"], "text.cancel", {"id": row_id}, _ip())
+    flash("Cancelled." if row else "Already sent or handled.")
+    return redirect(url_for("admin.texts", status="scheduled"))
+
+
+@admin_bp.post("/contacts/<contact_id>/lift-pause")
+@login_required
+def contact_lift_pause(user, contact_id):
+    _, db = _ctx()
+    from .send_rules import lift
+    c = contacts_mod.get(db, contact_id, include_archived=True)
+    n = sum(lift(db, p["value"], "admin:" + user["username"]) for p in (c or {}).get("phones", []))
+    auth.audit(db, user["username"], "contact.lift_pause", {"contact_id": contact_id, "lifted": n}, _ip())
+    flash("Pause lifted." if n else "Nothing was paused.")
+    return redirect(url_for("admin.contact_page", contact_id=contact_id))

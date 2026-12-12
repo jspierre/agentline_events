@@ -112,6 +112,8 @@ def check(cfg: Config, contact: dict, body: str) -> list[str]:
         why += [f"contains your private detail: {lbl}" for lbl in private_matches(body, cfg.private_hold)]
     if cfg.trust_hold_outgoing and contact.get("trust_level") in LOW_TRUST:
         why.append(f"goes to a contact with {contact['trust_level']} trust")
+    from .send_rules import link_reasons
+    why += link_reasons(cfg, body)
     return why
 
 

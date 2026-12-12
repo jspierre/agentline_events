@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 
 from . import contacts as C
-from . import outgoing
+from . import outgoing, send_rules
 from .config import Config
 from .db import Database
 from .logutil import mask_phone
@@ -36,7 +36,7 @@ COMMAND_RE = re.compile(r"^(APPROVED?|REJECT(?:ED)?|DROP(?:PED)?)\s+(\d{4})$")
 COMMAND_RESOLUTION = {"APPROVE": "approved", "APPROVED": "approved", "REJECT": "reject", "REJECTED": "reject",
                       "DROP": "drop", "DROPPED": "drop"}
 POLICY_OUTCOMES = ("forwarded", "held", "join", "opted_out", "ignored_opt_out", "restricted", "dropped",
-                   "rate_limited", "flag_held",
+                   "rate_limited", "flag_held", "loop_paused",
                    "admin_command", "call_hangup")
 SYSTEM = "system"
 
@@ -151,7 +151,7 @@ def split_text(body: str, numbered: bool = False) -> list[str]:
 
 
 def queue_sms(conn, *, dedup_key: str, kind: str, to: str, body: str, contact_id: str | None = None,
-              cfg: Config | None = None, status: str = "pending") -> bool:
+              cfg: Config | None = None, status: str = "pending", send_at: int | None = None) -> bool:
     if cfg is None or cfg.sms_plain_punctuation:
         body = plain_text(body)
     now = int(time.time())
@@ -163,7 +163,7 @@ def queue_sms(conn, *, dedup_key: str, kind: str, to: str, body: str, contact_id
         multi = len(pieces) > 1
         conn.execute("INSERT INTO sms_outbox(dedup_key, kind, contact_id, to_number, body, status, attempts, "
                      "next_attempt_at, created_at, group_key, part, parts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                     (key[:191], kind, contact_id, to, piece, status, 0, now, now,
+                     (key[:191], kind, contact_id, to, piece, status, 0, send_at or now, now,
                       dedup_key[:191] if multi else None, i if multi else None, len(pieces) if multi else None))
     return True
 
@@ -240,10 +240,28 @@ class SmsSender:
                     continue
                 if not prev or prev["status"] != "sent" or (prev["sent_at"] or 0) > now - self.cfg.sms_part_gap_s:
                     continue  # the part before isn't out yet: keep the order
+            if row["kind"] == "dante" and row["contact_id"] and (not row["part"] or row["part"] == 1):
+                why = _no_longer_allowed(self.db, row)  # a scheduled text: the contact may have changed since
+                if why:
+                    self.db.execute("UPDATE sms_outbox SET status='failed', last_error=? WHERE id=? OR "
+                                    "(group_key IS NOT NULL AND group_key=?)", (why, row["id"], row["group_key"]))
+                    continue
             if claim(self.db, row["id"]):
                 send_outbox_row(self.db, self.cfg, row)
                 sent += 1
         return sent
+
+
+def _no_longer_allowed(db: Database, row) -> str | None:
+    if row["attempts"]:
+        return None  # a retry of a text already allowed
+    c = C.get(db, row["contact_id"])
+    if not c or c["status"] != "active" or not c["may_text"]:
+        return "not sent: the contact is no longer allowed to receive texts"
+    from .send_rules import paused
+    if paused(db, row["to_number"]):
+        return "not sent: texts with this number are paused (possible loop)"
+    return None
 
 
 # --- contacts helpers ------------------------------------------------------------------
@@ -602,6 +620,10 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
         raise SendRefused("invalid", "body contains control characters")
     if not (cfg.agentline_api_key and cfg.agentline_agent_id):
         raise SendRefused("unavailable", "texting is not set up on the gateway")
+    short = send_rules.shorteners(body)
+    if short:
+        raise SendRefused("link_shortener", f"link shorteners aren't allowed ({', '.join(short)}); AgentLine "
+                                            "refuses them. Use the full link.")
     contact = None
     if contact_id:
         contact = C.get(db, str(contact_id))
@@ -646,12 +668,26 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
         raise SendRefused("contact_not_allowed", "this contact is not allowed")
     if not contact["may_text"]:
         raise SendRefused("not_permitted", "John hasn't allowed texting this contact")
+    try:
+        send_rules.check_refusals(db, cfg, contact, number)
+    except send_rules.Refused as e:
+        raise SendRefused(e.code, str(e)) from None
     why = _private_block(cfg, contact, body)
     if why:
         outgoing.hold_text(db, cfg, contact, number, body, why)
         return {"status": "held", "contactId": contact["id"],
                 "detail": "Held for John's approval because it " + "; ".join(why) + ". It is sent automatically "
                           "if he approves. Don't resend it."}
+    later = send_rules.quiet_delay(db, cfg, contact, number)
+    if later is not None:
+        with db.transaction() as c:
+            queue_sms(c, cfg=cfg, dedup_key="dante:" + secrets.token_hex(8), kind="dante", to=number, body=body,
+                      contact_id=contact["id"], send_at=int(later.timestamp()))
+        log.info("dante text scheduled for the end of quiet hours contact=%s", contact["id"])
+        return {"status": "scheduled", "contactId": contact["id"], "sendAt": later.isoformat(timespec="minutes"),
+                "detail": f"It's quiet hours for John's contacts, so the text is scheduled for "
+                          f"{later.strftime('%-I:%M %p').lower()} ({cfg.timezone}). Don't resend it. If it's urgent, "
+                          "tell John."}
     with db.transaction() as c:
         key = "dante:" + secrets.token_hex(8)
         # Inserted already claimed ("sending"): this call sends it; the worker only retries it if this fails.

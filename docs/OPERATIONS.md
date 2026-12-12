@@ -272,3 +272,26 @@ off the server, and outside the web root (`html/`), so they are never served. Th
 `--backup-dir DIR` picks another). If the folder's owner is ever reset (for example a recursive chown of
 the site folder), backups fail and the backup alert emails John; fix with
 `chown -R dante-gateway:dante-gateway /var/www/dante.jlssrv.com/backups/dante-gateway`.
+
+## Outgoing rules (v0.13.0)
+
+Settings > Outgoing rules. They apply to the assistant's texts (send_sms), not to the gateway's own notices.
+- **Daily limit per person** (default 20 in 24 hours, 0 = none): beyond it send_sms returns `daily_limit`.
+- **Quiet hours** (default on, 21:00 to 08:00 in the gateway's time zone): texts are scheduled for the end of
+  quiet hours (send_sms returns `scheduled` with `sendAt`) unless the person texted within the last 60
+  minutes. Texts John approves go out at once; texts to John aren't delayed (Advanced). Scheduled texts are
+  on Texts > scheduled, with Cancel. A scheduled text is dropped if the contact is no longer Active or
+  allowed by the time it's due.
+- **Loop protection:** if the assistant and one number each send 5 texts within 10 minutes (Advanced), the
+  number is paused for 60 minutes both ways (`loop_paused`; incoming texts logged, not delivered), and John
+  gets one email. Lift it on the contact page.
+- **Links:** shorteners are refused (`link_shortener`). Suspicious links (raw IP, `xn--` names, a user name
+  before the host) are held for approval; with "Hold every link not on my list", so is any site not on
+  John's list (subdomains included).
+- The OWNER contact is exempt from all but the shortener rule.
+
+## Retention
+
+Settings > Data > "Keep message text and call transcripts for" (default 30 days). Older events, texts,
+emails, held messages and webhook records are deleted daily. Contacts and the audit log are kept; backups
+keep copies for `backup_keep_days`; AgentLine keeps its own history.

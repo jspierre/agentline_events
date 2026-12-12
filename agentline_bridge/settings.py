@@ -57,6 +57,36 @@ CALL_ROUTING_CHOICES = {
 }
 
 SETTINGS: list[Setting] = [
+    Setting("per_contact_per_day", "int", "Most texts to one person per day", section="Outgoing rules",
+            min=0, max=500, help="{assistant}'s texts to one person in any 24 hours; beyond this they're refused. "
+                                 "0 = no limit. Doesn't apply to you (OWNER)."),
+    Setting("quiet_hours_enabled", "bool", "Quiet hours", section="Outgoing rules",
+            help="During quiet hours {assistant}'s texts are scheduled for the morning instead of sent, unless the "
+                 "person texted recently. Texts you approve go out at once. Times use the gateway's time zone."),
+    Setting("quiet_start", "time", "Quiet hours start", section="Outgoing rules", help="24-hour time, e.g. 21:00"),
+    Setting("quiet_end", "time", "Quiet hours end", section="Outgoing rules", help="24-hour time, e.g. 08:00"),
+    Setting("quiet_reply_window_min", "int", "Allow replies during quiet hours if they texted within",
+            section="Outgoing rules", advanced=True, min=0, max=1440, unit="minutes",
+            help="0 = schedule even replies."),
+    Setting("quiet_owner_exempt", "bool", "Quiet hours don't apply to texts to you", section="Outgoing rules",
+            advanced=True),
+    Setting("loop_pause_min", "int", "Pause a possible loop for", section="Outgoing rules", min=1, max=1440,
+            unit="minutes",
+            help="If {assistant} and one number keep texting each other fast (two automated systems answering "
+                 "each other), texts both ways are paused this long and you're emailed. Lift it on the contact page."),
+    Setting("loop_texts", "int", "Loop: texts each way", section="Outgoing rules", advanced=True, min=0, max=100,
+            help="A loop is this many texts from {assistant} and this many from them within the window. 0 = off."),
+    Setting("loop_window_min", "int", "Loop: within", section="Outgoing rules", advanced=True, min=1, max=240,
+            unit="minutes"),
+    Setting("link_policy", "choice", "Links in {assistant}'s texts", section="Outgoing rules",
+            choices={"suspicious": "Hold suspicious links for my approval",
+                     "unlisted": "Hold every link not on my list of sites",
+                     "off": "Don't check links"},
+            help="Suspicious: raw IP addresses, look-alike (xn--) names, a user name before the site. Link "
+                 "shorteners (bit.ly etc.) are always refused; AgentLine refuses them too. Doesn't apply to you."),
+    Setting("link_allowlist", "hosts", "My list of sites", section="Outgoing rules", optional=True,
+            help="Sites {assistant} may link to without approval when the setting above is \"every link not on my "
+                 "list\". A site includes its subdomains (example.com covers www.example.com)."),
     Setting("assistant_name", "name", "Assistant's name", section="General",
             help="Used everywhere the gateway names your assistant: these pages, emails, text notices, alerts and "
                  "the descriptions the assistant's tools give it. The gateway is called \"<name> Gateway\"."),
@@ -275,8 +305,11 @@ SETTINGS: list[Setting] = [
             advanced=True, min=0, max=90 * 86400, unit="seconds"),
     Setting("secret_rotation_overlap_s", "int", "Old signing secret stays valid for", section="Subscriptions",
             advanced=True, min=0, max=7 * 86400, unit="seconds"),
-    Setting("event_retention_days", "int", "Keep events, emails and webhook records for", section="Data",
-            advanced=True, min=1, max=3650, unit="days"),
+    Setting("event_retention_days", "int", "Keep message text and call transcripts for", section="Data",
+            min=1, max=3650, unit="days",
+            help="Events sent to {assistant} (texts and call transcripts), texts sent, emails, held messages and "
+                 "AgentLine webhook records older than this are deleted daily. Contacts and the audit log are kept. "
+                 "Daily backups hold copies for as long as backups are kept, and AgentLine keeps its own history."),
     Setting("store_raw_webhooks", "bool", "Keep raw AgentLine webhook bodies", section="Data", advanced=True,
             help="Useful for troubleshooting; they contain message text."),
     Setting("log_message_bodies", "bool", "Write message text to the system log", section="Data", advanced=True,
@@ -295,7 +328,8 @@ SETTINGS: list[Setting] = [
             min=1024, max=16 * 1024 * 1024, unit="bytes"),
 ]
 BY_NAME = {s.name: s for s in SETTINGS}
-SECTION_ORDER = ["Alerts and backups", "Calls", "Email (SMTP)", "Contacts", "Private details", "Approvals", "Incoming rules", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
+SECTION_ORDER = ["Alerts and backups", "Calls", "Email (SMTP)", "Contacts", "Private details", "Outgoing rules",
+                 "Approvals", "Incoming rules", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
 
 
 class SettingError(ValueError):
@@ -379,6 +413,11 @@ def parse(s: Setting, raw: str):
             if not re.match(r"^https://[A-Za-z0-9.-]+(:\d+)?/[^\s#]*$", u):
                 raise SettingError(f"{u!r} is not an https URL")
         return urls
+    if s.kind == "time":
+        m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", v)
+        if not m:
+            raise SettingError("use 24-hour time like 21:00")
+        return f"{int(m.group(1)):02d}:{m.group(2)}"
     if s.kind == "timezone":
         from zoneinfo import ZoneInfo
         try:
