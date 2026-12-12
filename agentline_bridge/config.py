@@ -90,6 +90,9 @@ class Config:
     sms_sends_per_hour: int = 60
     sms_max_attempts: int = 5
     sms_plain_punctuation: bool = True
+    sms_split_long: bool = True
+    sms_number_parts: bool = True
+    sms_part_gap_s: int = 3
     # The pre-OAuth capability URL /mcp/<token>; switch off once ChatGPT is reconnected with OAuth.
     legacy_token_url_enabled: bool = True
     bind_host: str = "127.0.0.1"

@@ -111,6 +111,13 @@ SETTINGS: list[Setting] = [
             help="Replaces dashes, curly quotes and \"...\" with plain ones. One such character makes a text "
                  "split into parts after 70 characters instead of 160, and some phones show the parts as "
                  "separate texts."),
+    Setting("sms_split_long", "bool", "Split long texts into separate texts, in order", section="Approvals",
+            advanced=True, help="AgentLine's own split arrives as separate texts in random order on some phones. "
+                                "With this on, the gateway splits at sentence or word breaks and sends each part "
+                                "after the one before. Each part is billed as a text."),
+    Setting("sms_number_parts", "bool", "Number the parts, e.g. (1/2)", section="Approvals", advanced=True),
+    Setting("sms_part_gap_s", "int", "Pause between parts", section="Approvals", advanced=True, min=0, max=30,
+            unit="seconds"),
     Setting("sms_max_attempts", "int", "Attempts for a system text before giving up", section="Approvals",
             advanced=True, min=1, max=20),
     Setting("dante_contacts_access", "choice", "Dante's access to contacts", section="Contacts",

@@ -97,6 +97,56 @@ def segments(body: str) -> int:
     return 1 if n <= 70 else -(-n // 67)
 
 
+def _split(body: str, reserve: int, marks_order) -> list[str]:
+    parts, rest = [], body.strip()
+    while rest:
+        if segments(rest + " " * reserve) <= 1:
+            parts.append(rest)
+            break
+        lo, hi = 1, len(rest)
+        while lo < hi:  # the longest prefix that still fits one SMS with the "(i/n)" suffix
+            mid = (lo + hi + 1) // 2
+            if segments(rest[:mid] + " " * reserve) <= 1:
+                lo = mid
+            else:
+                hi = mid - 1
+        cut, window = lo, rest[:lo]
+        for marks in marks_order:
+            best = max((window.rfind(m) + len(m) for m in marks if window.rfind(m) > 0), default=0)
+            if best >= lo // 2:
+                cut = best
+                break
+        parts.append(rest[:cut].rstrip())
+        rest = rest[cut:].lstrip()
+    return parts
+
+
+SENTENCE, CLAUSE, WORD = (". ", "! ", "? ", "\n"), (", ", "; ", ": "), (" ",)
+
+
+def split_text(body: str, numbered: bool = True) -> list[str]:
+    """Split a long text into parts that each fit one SMS, using as few parts as possible and, among those,
+    the most natural breaks (sentence, then clause, then word).
+
+    AgentLine sends a long text as several SMS that John's phone shows as separate texts, out of order
+    (2026-12-12), so the gateway splits it itself and sends the parts in order, numbered "(1/3)".
+    """
+    if segments(body) <= 1:
+        return [body]
+    for n_guess in range(2, 40):
+        reserve = len(f" ({n_guess}/{n_guess})") if numbered else 0
+        fewest = len(_split(body, reserve, (WORD,)))
+        if fewest > n_guess:
+            continue
+        for order in ((SENTENCE, CLAUSE, WORD), (CLAUSE, WORD), (WORD,)):
+            parts = _split(body, reserve, order)
+            if len(parts) == fewest:
+                break
+        n = len(parts)
+        return [f"{p} ({i}/{n})" for i, p in enumerate(parts, 1)] if numbered else parts
+    return [body]
+
+
 def queue_sms(conn, *, dedup_key: str, kind: str, to: str, body: str, contact_id: str | None = None,
               cfg: Config | None = None, status: str = "pending") -> bool:
     if cfg is None or cfg.sms_plain_punctuation:
@@ -104,9 +154,14 @@ def queue_sms(conn, *, dedup_key: str, kind: str, to: str, body: str, contact_id
     now = int(time.time())
     if conn.execute("SELECT 1 FROM sms_outbox WHERE dedup_key=?", (dedup_key[:191],)).fetchone():
         return False
-    conn.execute("INSERT INTO sms_outbox(dedup_key, kind, contact_id, to_number, body, status, attempts, "
-                  "next_attempt_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                  (dedup_key[:191], kind, contact_id, to, body, status, 0, now, now))
+    pieces = split_text(body, cfg.sms_number_parts) if (cfg is not None and cfg.sms_split_long) else [body]
+    for i, piece in enumerate(pieces, 1):
+        key = dedup_key if i == 1 else f"{dedup_key[:180]}#{i}"
+        multi = len(pieces) > 1
+        conn.execute("INSERT INTO sms_outbox(dedup_key, kind, contact_id, to_number, body, status, attempts, "
+                     "next_attempt_at, created_at, group_key, part, parts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (key[:191], kind, contact_id, to, piece, status, 0, now, now,
+                      dedup_key[:191] if multi else None, i if multi else None, len(pieces) if multi else None))
     return True
 
 
@@ -114,9 +169,14 @@ def _record_result(db: Database, cfg: Config, row, status, detail, error) -> str
     now = int(time.time())
     attempts = row["attempts"] + 1
     if status is not None and 200 <= status < 300:
-        mid = (detail or {}).get("id") or (detail or {}).get("message_id")
+        d = detail if isinstance(detail, dict) else {}
+        mid = d.get("id") or d.get("message_id")
+        seg = d.get("segments")
+        cost = d.get("cost")
         db.execute("UPDATE sms_outbox SET status='sent', attempts=?, sent_at=?, provider_message_id=?, http_status=?, "
-                   "last_error=NULL WHERE id=?", (attempts, now, str(mid)[:64] if mid else None, status, row["id"]))
+                   "last_error=NULL, segments=?, cost=? WHERE id=?",
+                   (attempts, now, str(mid)[:64] if mid else None, status, seg if isinstance(seg, int) else None,
+                    str(cost)[:12] if cost is not None else None, row["id"]))
         log.info("sms %s sent kind=%s to=%s", row["id"], row["kind"], mask_phone(row["to_number"]))
         return "sent"
     if status == 409 and row["contact_id"] and row["kind"] != "optout_confirm":
@@ -160,6 +220,15 @@ class SmsSender:
                              "ORDER BY id LIMIT ?", (now, limit))
         sent = 0
         for row in rows:
+            if row["group_key"] and row["part"] > 1:
+                prev = self.db.one("SELECT status, sent_at FROM sms_outbox WHERE group_key=? AND part=?",
+                                   (row["group_key"], row["part"] - 1))
+                if prev and prev["status"] in ("failed", "dead"):
+                    self.db.execute("UPDATE sms_outbox SET status='failed', last_error=? WHERE id=?",
+                                    ("an earlier part failed", row["id"]))
+                    continue
+                if not prev or prev["status"] != "sent" or (prev["sent_at"] or 0) > now - self.cfg.sms_part_gap_s:
+                    continue  # the part before isn't out yet: keep the order
             if claim(self.db, row["id"]):
                 send_outbox_row(self.db, self.cfg, row)
                 sent += 1
@@ -508,16 +577,34 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
         # Inserted already claimed ("sending"): this call sends it; the worker only retries it if this fails.
         queue_sms(c, cfg=cfg, dedup_key=key, kind="dante", to=number, body=body, contact_id=contact["id"],
                   status="sending")
-        row = c.execute("SELECT * FROM sms_outbox WHERE dedup_key=?", (key,)).fetchone()
-    outcome = send_outbox_row(db, cfg, row)
+        rows = c.execute("SELECT * FROM sms_outbox WHERE dedup_key=? OR group_key=? ORDER BY id",
+                         (key, key)).fetchall()
+    ids = [r["id"] for r in rows]
+    for i, row in enumerate(rows):
+        if i:
+            time.sleep(cfg.sms_part_gap_s)  # the carrier keeps the order more reliably with a gap
+        outcome = send_outbox_row(db, cfg, row)
+        if outcome != "sent":
+            rest = ids[i + 1:]
+            if rest:  # the worker continues in order (pending) or gives up (failed)
+                new = "pending" if outcome == "pending" else "failed"
+                db.execute(f"UPDATE sms_outbox SET status=?, last_error=? WHERE id IN ({','.join('?' * len(rest))})",
+                           (new, None if new == "pending" else "an earlier part failed", *rest))
+            break
     row = db.one("SELECT * FROM sms_outbox WHERE id=?", (row["id"],))
-    parts = segments(row["body"])
     if outcome == "sent":
-        out = {"status": "sent", "contactId": contact["id"], "messageId": row["provider_message_id"], "parts": parts}
-        if parts > 1:
-            out["note"] = (f"Sent as {parts} parts; some phones show them as separate texts. Keep texts under 160 "
-                           "plain characters (no emoji) to send one part.")
+        first = db.one("SELECT provider_message_id FROM sms_outbox WHERE id=?", (ids[0],))
+        out = {"status": "sent", "contactId": contact["id"], "messageId": first["provider_message_id"],
+               "parts": len(rows)}
+        if len(rows) > 1:
+            out["note"] = (f"Long text: sent as {len(rows)} separate numbered texts, in order. Shorter texts "
+                           "(under 160 plain characters) go as one.")
         return out
+    if i > 0:
+        return {"status": "partly_sent" if outcome == "failed" else "queued", "contactId": contact["id"],
+                "parts": len(rows), "sentParts": i,
+                "detail": "Some parts went out; the gateway retries the rest in order." if outcome == "pending"
+                else "Some parts went out, then AgentLine refused one; the rest were not sent."}
     if outcome == "pending":
         return {"status": "queued", "contactId": contact["id"],
                 "detail": "AgentLine didn't answer; the gateway will retry."}

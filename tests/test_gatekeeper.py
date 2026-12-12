@@ -289,10 +289,74 @@ class DanteSends(Base):
         self.assertEqual(G.segments("\U0001F600" + "x" * 69), 2)
         r = self.tool("send_sms", contact_id=c["id"], body="\U0001F600" + "x" * 100)["structuredContent"]
         self.assertEqual(r["parts"], 2)
-        self.assertIn("separate texts", r["note"])
+        self.assertIn("separate numbered texts", r["note"])
         S.put(self.cfg, self.db, "sms_plain_punctuation", False, "test")
         self.tool("send_sms", contact_id=c["id"], body="a \u2014 b")
         self.assertEqual(self.al.sent[-1][1], "a \u2014 b")
+
+    def test_long_text_split_in_order(self):
+        S.put(self.cfg, self.db, "sms_part_gap_s", 0, "test")
+        c = C.create(self.db, {"name": "Ann", "phones": ["+15045550120"]}, "admin:john")
+        body = ("Hi John, this is Dante testing a longer message through the bridge. The first check is that this "
+                "arrives only once. The second is that your phone shows the beginning, middle, and end together "
+                "in one message. Please let me know what you see and whether the final sentence is visible. "
+                "This is the end.")
+        r = self.tool("send_sms", contact_id=c["id"], body=body)["structuredContent"]
+        self.assertEqual((r["status"], r["parts"]), ("sent", 2))
+        texts = [b for _, b in self.al.sent]
+        self.assertTrue(texts[0].endswith("(1/2)") and texts[1].endswith("(2/2)"))
+        self.assertTrue(all(G.segments(t) == 1 for t in texts))
+        self.assertTrue(texts[0].startswith("Hi John") and "This is the end. (2/2)" in texts[1])
+        self.assertFalse(texts[0][:-6].endswith(("sho", "phon")))  # whole words only
+        joined = " ".join(re.sub(r" \(\d/2\)$", "", t) for t in texts)
+        self.assertEqual(joined, body)
+
+    def test_split_unit(self):
+        self.assertEqual(G.split_text("short"), ["short"])
+        two = "First sentence is right here and is fairly long. " * 2 + "Second part follows, " * 4
+        parts = G.split_text(two)
+        self.assertEqual(len(parts), 2)
+        self.assertRegex(parts[0], r"long\. \(1/2\)$")  # a sentence break when it costs no extra part
+        long_words = " ".join(["word"] * 120)  # 599 characters, no sentence breaks
+        parts = G.split_text(long_words)
+        self.assertTrue(all(G.segments(p) == 1 for p in parts))
+        self.assertEqual(" ".join(re.sub(r" \(\d/\d\)$", "", p) for p in parts), long_words)
+        emoji = G.split_text("\U0001F600 " + "x " * 80)  # the emoji part is limited to 70 characters
+        self.assertEqual(len(emoji), 2)
+        self.assertTrue(all(G.segments(p) == 1 for p in emoji))
+        self.assertEqual(G.split_text("y" * 400, numbered=False), ["y" * 160, "y" * 160, "y" * 80])
+
+    def test_worker_keeps_part_order_and_stops_after_failure(self):
+        S.put(self.cfg, self.db, "sms_part_gap_s", 0, "test")
+        c = C.create(self.db, {"name": "Ann", "phones": ["+15045550120"]}, "admin:john")
+        with self.db.transaction() as conn:
+            G.queue_sms(conn, cfg=self.cfg, dedup_key="g1", kind="approved", to="+15045550120",
+                        body="Sentence one is here. " * 12, contact_id=c["id"])
+        n = len(self.outbox())
+        self.assertGreater(n, 1)
+        self.al.responses.append((None, None, "TimeoutError"))  # part 1 fails once
+        self.send()
+        self.assertEqual(self.al.sent and len(self.al.sent), 1)  # part 2 did not jump ahead
+        self.db.execute("UPDATE sms_outbox SET next_attempt_at=0 WHERE status='pending'")
+        for _ in range(n + 1):
+            self.send()
+        self.assertEqual([b[-5:] for _, b in self.al.sent[1:]], [f"({i}/{n})" for i in range(1, n + 1)])
+        # A part refused for good stops the rest.
+        with self.db.transaction() as conn:
+            G.queue_sms(conn, cfg=self.cfg, dedup_key="g2", kind="approved", to="+15045550120",
+                        body="Another sentence here. " * 12, contact_id=c["id"])
+        self.al.responses.append((403, {}, "HTTP 403"))
+        for _ in range(3):
+            self.send()
+        st = [r["status"] for r in self.db.query("SELECT status FROM sms_outbox WHERE group_key='g2' ORDER BY part")]
+        self.assertEqual(set(st), {"failed"})
+
+    def test_cost_recorded(self):
+        c = C.create(self.db, {"name": "Ann", "phones": ["+15045550120"]}, "admin:john")
+        self.al.responses.append((200, {"id": "msg_x", "segments": 1, "cost": 0.02}, None))
+        self.tool("send_sms", contact_id=c["id"], body="hi")
+        r = self.outbox("dante")[0]
+        self.assertEqual((r["segments"], r["cost"]), (1, "0.02"))
 
     def test_refusals(self):
         for st, code in (("opt_out", "opted_out"), ("reject", "contact_not_allowed"), ("drop", "contact_not_allowed")):

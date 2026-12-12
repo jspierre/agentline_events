@@ -322,7 +322,14 @@ sms_outbox = Table(
     Column("provider_message_id", String(64)),
     Column("http_status", Integer),
     Column("last_error", String(255)),
+    # A long text the gateway split itself (v0.8.2): parts go out in order, each after the one before is sent.
+    Column("group_key", String(191)),
+    Column("part", Integer),
+    Column("parts", Integer),
+    Column("segments", Integer),                           # as AgentLine reports it
+    Column("cost", String(12)),                            # USD, as AgentLine reports it
     UniqueConstraint("dedup_key", name="sms_outbox_dedup"),
     Index("sms_outbox_due", "status", "next_attempt_at"),
     Index("sms_outbox_to", "to_number", "kind", "created_at"),
+    Index("sms_outbox_group", "group_key", "part"),
 )

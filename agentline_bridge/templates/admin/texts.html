@@ -5,6 +5,6 @@ the system's own (opt-out confirmations, restricted replies, approval notices). 
 <p class="filters">{% for s in ['', 'pending', 'sending', 'sent', 'failed', 'dead'] %}<a href="{{ url_for('admin.texts', status=s or None) }}" class="{{ 'on' if status==s }}">{{ s or 'all' }}</a>{% endfor %}</p>
 <table><tr><th>When</th><th>To</th><th>Kind</th><th>Status</th><th>Text</th><th>Result</th></tr>
 {% for r in rows %}<tr><td>{{ r.created_at|ts }}</td><td>{% if r.contact_id %}<a href="{{ url_for('admin.contact_page', contact_id=r.contact_id) }}">{{ fmt(r.to_number) }}</a>{% else %}{{ fmt(r.to_number) }}{% endif %}</td>
-<td>{{ r.kind }}</td><td><span class="pill {{ 'ok' if r.status=='sent' else ('bad' if r.status in ('failed','dead') else 'warn') }}">{{ r.status }}</span></td>
-<td class="small">{{ r.body }}</td><td class="small">{% if r.http_status %}HTTP {{ r.http_status }}{% endif %} {{ r.last_error or '' }}{% if r.attempts > 1 %} ({{ r.attempts }} tries){% endif %}</td></tr>
+<td>{{ r.kind }}{% if r.parts %}<br><span class="muted small">part {{ r.part }}/{{ r.parts }}</span>{% endif %}</td><td><span class="pill {{ 'ok' if r.status=='sent' else ('bad' if r.status in ('failed','dead') else 'warn') }}">{{ r.status }}</span></td>
+<td class="small">{{ r.body }}</td><td class="small">{% if r.http_status %}HTTP {{ r.http_status }}{% endif %} {{ r.last_error or '' }}{% if r.attempts > 1 %} ({{ r.attempts }} tries){% endif %}{% if r.segments %}<br>{{ r.segments }} SMS{% endif %}{% if r.cost %}, ${{ r.cost }}{% endif %}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">No texts yet.</td></tr>{% endfor %}</table>{% endblock %}
