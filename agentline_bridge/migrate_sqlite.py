@@ -21,7 +21,9 @@ TABLES = {
     "deliveries": (["event_id", "subscription_id"], ["event_id", "subscription_id", "body", "status", "attempts",
                                                      "next_attempt_at", "last_status", "last_error", "created_at",
                                                      "delivered_at"]),
-    "webhook_receipts": (["received_at", "outcome", "provider_event_id"],
+    # No natural key: a row counts as already imported only if every column matches.
+    "webhook_receipts": (["received_at", "event_type", "provider_event_id", "signature_ok", "outcome", "remote",
+                          "raw_body"],
                          ["received_at", "event_type", "provider_event_id", "signature_ok", "outcome", "remote",
                           "raw_body"]),
     "call_hangups": (["call_id", "received_at"], ["call_id", "caller", "received_at", "finished_at", "outcome",
@@ -42,7 +44,12 @@ def migrate(path: str, db: Database) -> dict:
             copied = skipped = 0
             for row in src.execute(f"SELECT * FROM {table}"):
                 where = " AND ".join(f"{k} IS ?" if db.dialect == "sqlite" else f"{k} <=> ?" for k in keys)
-                if c.execute(f"SELECT 1 FROM {table} WHERE {where}", [row[k] for k in keys]).fetchone():
+                vals_k = [bool(row[k]) if k == "signature_ok" else row[k] for k in keys]
+                n_src = sum(1 for _ in src.execute(
+                    f"SELECT 1 FROM {table} WHERE " + " AND ".join(f"{k} IS ?" for k in keys), vals_k)) \
+                    if table == "webhook_receipts" else 1
+                n_dst = c.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}", vals_k).fetchone()[0]
+                if n_dst >= n_src:  # identical rows: import as many as the source has
                     skipped += 1
                     continue
                 vals = [bool(row[k]) if k == "signature_ok" else row[k] for k in cols]

@@ -191,7 +191,7 @@ class SettingsPanel(unittest.TestCase):
         other.data_key = self.cfg.data_key
         S.refresh(other, self.db, force=True)
         self.save(callback_timeout_s="4", call_email_to="j@example.com")
-        S._state[id(other)]["at"] = 0  # skip the 3 s throttle
+        S._st(other)["at"] = 0  # skip the 3 s throttle
         S.refresh(other, self.db)
         self.assertEqual((other.callback_timeout_s, other.call_email_to), (4, "j@example.com"))
 

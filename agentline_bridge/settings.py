@@ -243,12 +243,16 @@ def reset(cfg: Config, db: Database, name: str, actor: str = "") -> bool:
 # --- applying to the running Config -------------------------------------------
 
 _lock = threading.Lock()
-_state: dict[int, dict] = {}  # id(cfg) -> {"base": {...}, "sig": ..., "at": float, "errors": {...}}
+_STATE_ATTR = "_settings_state"  # kept on the Config object itself
 
 
 def _st(cfg: Config) -> dict:
-    return _state.setdefault(id(cfg), {"base": {s.name: getattr(cfg, s.name) for s in SETTINGS},
-                                       "sig": None, "at": 0.0, "errors": {}, "applied": False})
+    st = cfg.__dict__.get(_STATE_ATTR)
+    if st is None:
+        st = {"base": {s.name: getattr(cfg, s.name) for s in SETTINGS},
+              "sig": None, "at": 0.0, "errors": {}, "applied": False}
+        cfg.__dict__[_STATE_ATTR] = st
+    return st
 
 
 def defaults(cfg: Config) -> dict:
