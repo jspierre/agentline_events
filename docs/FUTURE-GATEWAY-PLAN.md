@@ -130,10 +130,51 @@ John usually prefers PHP for web projects. A comparison of pure Python, a Python
 - **Privacy:** the server would store message bodies, transcripts and contact details. This needs a retention policy, encrypted backups, redacted logs, and nothing personal in email reports.
 - **AgentLine's API is young and partly undocumented** (the hang-up behaviour we saw). Each proxied tool needs a live test.
 
+## To investigate: Dante placing voice calls (outgoing)
+
+Added 2026-12-12 at John's request. Related to open decision 2 (outgoing calls). Findings so far come from
+AgentLine's published API (api.agentline.cloud/openapi.json and agentline.cloud/skill.md, read 2026-12-12);
+nothing has been tested yet.
+
+**How it works.** `POST /v1/calls` (agent id, number, optional per-call `system_prompt`, `initial_greeting`,
+`voice_id`, `speech_language`, `on_behalf_of`) dials from Dante's number. AgentLine's hosted voice holds the
+whole conversation itself (speech recognition, its own language model, speech synthesis). Dante, in ChatGPT,
+is never on the line; he writes the brief beforehand and reads the transcript afterwards (`call.completed`).
+Cost: $0.12 a minute, first minute charged in full, from plan minutes first. Calls placed through an OAuth
+connector open with "Hello, this is an AI assistant calling on behalf of <name>. This call is transcribed."
+Transcript kept, no audio. Any +1 555 number is a free test line.
+
+**Back and forth during a call.** The hosted voice handles every turn. When it needs something it does not
+know, AgentLine can ask the agent's runtime:
+- relay mode (automatic when a healthy webhook, i.e. our gateway, is connected): a `call.utterance` /
+  `call.task.open` event; the answer goes to `POST /v1/calls/{id}/context` as short facts, which the voice
+  rephrases. First reply expected within a few seconds; a task with no answer for 45 s is closed;
+- or `stay_on_line` with a `/v1/calls/{id}/listen` loop;
+- or declared abilities (typed lookups), and the agent's knowledge / contact-facts store.
+ChatGPT events take tens of seconds to reach Dante, so Dante cannot reliably answer live. Live answers would
+have to come from the gateway itself (stored facts, contact facts) or be skipped.
+
+**To find out / decide before building (G4 or later):**
+1. Test call to the +1 555 line, then one to John: voice quality, delay per turn, interruptions, voicemail.
+2. Does the gateway's webhook switch on relay mode for inbound calls? So far no `call.utterance` has
+   arrived (receipts checked 2026-12-12). The gateway should answer such events with `noop` rather than leave
+   the voice waiting 45 s.
+3. Gateway tool design: `place_call(contact, purpose)` with approval (decision 2/3), a script built from an
+   approved template plus Dante's brief, spending limits, quiet hours, and `on_behalf_of` = John.
+4. Safety: the brief is Dante's text and the callee's words are untrusted; the voice must not disclose
+   private data; transcripts come back to Dante marked untrusted, as for inbound calls.
+5. Compare with Call4Me (see below).
+
+**Different from Call4Me (as John described it: incoming calls answered and sent to him by email).** Call4Me
+is an answering service: it reacts to callers. The gateway already does that same job for inbound calls
+(message-taking voice + call email, v0.5). Outgoing calls are the opposite direction: Dante decides to call
+someone, for a purpose he sets, and gets the result back. Call4Me's own internals have not been looked at.
+
 ## Open decisions for John
 
 1. **Approvals:** in the admin panel only, or also by text to your phone ("Reply YES to send")?
-2. **Outgoing calls:** should Dante be able to place calls through the gateway at all, or texts only?
+2. **Outgoing calls:** should Dante be able to place calls through the gateway at all, or texts only? (See
+   "To investigate: Dante placing voice calls" above.)
 3. **Default for unknown numbers, outgoing:** block, or hold for approval?
 4. **Default for unknown numbers, incoming:** wake Dante as today, or hold quietly for review?
 5. **Panel address:** `dante.jlssrv.com/admin`, or a separate hostname (allows tighter access rules)?
