@@ -81,7 +81,8 @@ class Flow(Base):
 
     def test_may_share_private_skips_lists_not_core(self):
         C.update(self.db, self.ann["id"], {"may_share_private": True}, "admin:john")
-        self.assertEqual(self.send_sms("123 Main St, and bluebird")["structuredContent"]["status"], "sent")
+        self.assertEqual(self.send_sms("123 Main St")["structuredContent"]["status"], "sent")
+        self.assertTrue(self.send_sms("and bluebird")["isError"])  # "Never send" applies to them too
         self.assertEqual(self.send_sms("code is 4829")["structuredContent"]["status"], "held")
 
     def test_owner_never_checked(self):
@@ -189,3 +190,63 @@ class Panel(TG.Panel):
 
 
 import re  # noqa: E402
+
+
+class PrivateLookup(Base):
+    def setUp(self):
+        super().setUp()
+        S.put(self.cfg, self.db, "private_hold", ["12 Oak Lane, Metairie LA 70001 | home address",
+                                                   "504-555-7788 | landline", "untagged thing"], "test")
+        S.put(self.cfg, self.db, "private_block", ["Bluebird | safe word"], "test")
+        self.bro = C.create(self.db, {"name": "Bro", "phones": [ANN], "may_share_private": True}, "admin:john")
+        self.other = C.create(self.db, {"name": "Ed", "phones": ["+15045550121"]}, "admin:john")
+
+    def test_list_shows_labels_only(self):
+        r = self.tool("list_private_details", contact_id=self.bro["id"])["structuredContent"]
+        self.assertEqual(r["labels"], ["home address", "landline"])  # never-send and unlabeled not offered
+        self.assertEqual(r["unlabeled"], 1)
+        self.assertTrue(r["contact"]["allowed"])
+        self.assertNotIn("Oak", json.dumps(r))
+        self.assertFalse(self.tool("list_private_details", contact_id=self.other["id"])
+                         ["structuredContent"]["contact"]["allowed"])
+
+    def test_request_logged_and_gated(self):
+        r = self.tool("get_private_detail", label="Home Address", contact_id=self.bro["id"])
+        self.assertEqual(r["structuredContent"]["value"], "12 Oak Lane, Metairie LA 70001")
+        self.assertTrue(self.tool("get_private_detail", label="home address", contact_id=self.other["id"])["isError"])
+        self.assertTrue(self.tool("get_private_detail", label="safe word", contact_id=self.bro["id"])["isError"])
+        own = self.tool("get_private_detail", label="landline", contact_id=self.owner["id"])
+        self.assertFalse(own["isError"])
+        rows = [json.loads(a["detail"]) for a in self.db.query(
+            "SELECT detail FROM audit_log WHERE action='private_detail.request' ORDER BY id")]
+        self.assertEqual([(d["label"], d["granted"]) for d in rows],
+                         [("Home Address", True), ("home address", False), ("safe word", False), ("landline", True)])
+        self.assertNotIn("Oak", json.dumps(rows))  # the value is never logged
+        # And the text to the allowed contact goes straight out.
+        self.assertEqual(self.tool("send_sms", contact_id=self.bro["id"],
+                                   body="John's address: 12 Oak Lane, Metairie LA 70001")["structuredContent"]["status"],
+                         "sent")
+
+    def test_never_send_applies_to_allowed_contacts_too(self):
+        r = self.tool("send_sms", contact_id=self.bro["id"], body="the word is bluebird")
+        self.assertEqual(r["structuredContent"]["error"], "private_detail")
+
+    def test_setting_hides_tools_and_unique_labels(self):
+        S.put(self.cfg, self.db, "dante_private_details", False, "test")
+        names = {t["name"] for t in self.mcp.tools()}
+        self.assertNotIn("get_private_detail", names)
+        with self.assertRaises(S.SettingError):
+            S.parse(S.BY_NAME["private_hold"], "a b c | home\nd e f | Home")
+
+
+class PrivatePanel(TG.Panel):
+    test_approvals_page_and_buttons = test_status_change_in_edit_form_resolves = None  # run in test_gatekeeper
+
+    def test_contact_page_lists_requests(self):
+        S.put(self.cfg, self.db, "private_hold", ["12 Oak Lane | home address"], "test")
+        bro = C.create(self.db, {"name": "Bro", "phones": [ANN], "may_share_private": True}, "admin:john")
+        self.tool("get_private_detail", label="home address", contact_id=bro["id"])
+        page = self.c.get(f"/admin/contacts/{bro['id']}").get_data(as_text=True)
+        self.assertIn("Private details Dante asked for", page)
+        self.assertIn("home address", page)
+        self.assertNotIn("12 Oak Lane", page.split("Private details Dante asked for")[1][:600])

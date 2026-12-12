@@ -581,7 +581,15 @@ def _approval_view(db, contact_id) -> dict:
             continue
         view.append({"id": h["id"], "direction": h["direction"], "created_at": h["created_at"],
                      "body": d.get("body") if h["direction"] == "in" else p.get("body")})
-    return {"approval": dict(req) if req else None, "held": view, "flagged": flagged}
+    reqs = []
+    for a in db.query("SELECT at, detail FROM audit_log WHERE action='private_detail.request' AND detail LIKE ? "
+                      "ORDER BY id DESC LIMIT 20", (f'%"contact_id": "{contact_id[:32]}"%',)):
+        try:
+            d = json.loads(a["detail"])
+        except ValueError:
+            continue
+        reqs.append({"at": a["at"], "label": d.get("label"), "granted": d.get("granted"), "refused": d.get("refused")})
+    return {"approval": dict(req) if req else None, "held": view, "flagged": flagged, "detail_requests": reqs}
 
 
 @admin_bp.post("/contacts/<contact_id>/held/<int:held_id>/<action>")

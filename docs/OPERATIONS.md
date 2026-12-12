@@ -81,6 +81,12 @@ Every text Dante sends (except to the OWNER contact) is checked before it goes o
   ignored; numbers match with any separators. Contacts with "Dante may share your private details with
   them" skip both lists. The values never reach logs, the audit log (only a count), Dante or the text
   notices: only the labels do.
+- **Looking up details for allowed contacts** (v0.12.2): Dante's `list_private_details` shows the labels
+  of the "Hold for my approval" entries that have one (never values; "Never send" entries are never
+  offered), and `get_private_detail(label, contact_id)` gives one value, only for an Active contact marked
+  "may share private details" or the OWNER. Every request, given or refused, is in the audit log
+  (label and contact, never the value) and on the contact's page. "Never send" now applies to allowed
+  contacts too. Setting: "Dante may look up private details for allowed contacts".
 - **Safety core** (always on, every contact but the OWNER): card numbers (checksum-valid), Social Security
   numbers, verification codes or PINs, and passwords are held for approval.
 - **Trust level** per contact: *unknown* and *low*: Dante's texts to them wait for approval, and their

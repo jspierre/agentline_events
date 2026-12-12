@@ -16,7 +16,7 @@ from tests.helpers import make_config, reset_database
 from tests.test_agentline_webhook import SECRET, sign, sms_envelope
 
 PW = "correct horse battery"
-HIST = {"list_conversations", "get_conversation", "list_calls", "get_call"}
+HIST = {"list_conversations", "get_conversation", "list_calls", "get_call", "list_private_details", "get_private_detail"}
 
 
 def csrf(html):

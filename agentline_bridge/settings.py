@@ -102,12 +102,19 @@ SETTINGS: list[Setting] = [
             help="One per line: the detail, then optionally | and a label, e.g. \"123 Main St | home address\" or "
                  "\"4417 1234 5678 9113 | Visa card\". A text from Dante that contains one waits for your approval "
                  "(by text code or on the Approvals page). Case, spacing and punctuation don't matter; numbers "
-                 "match with any separators. Dante and the notices see only the label. Not checked for contacts "
-                 "marked \"Dante may share your private details with them\", or for your OWNER contact."),
+                 "match with any separators. Not checked for contacts marked \"Dante may share your private "
+                 "details with them\", or for your OWNER contact. Dante can see the labels, and can ask for a "
+                 "labeled entry's value for one of those allowed contacts; each request is in the audit log "
+                 "and on the contact's page. Entries without a label can't be asked for."),
     Setting("private_block", "lines", "Never send", section="Private details", optional=True, private=True,
-            help="Same format. A text containing one of these is refused outright, and Dante is told which label "
-                 "matched so he can leave it out. Card numbers, Social Security numbers, verification codes and "
+            help="Same format. A text containing one of these is refused outright, to anyone but you (allowed "
+                 "contacts included), and Dante is told which label matched so he can leave it out. Dante can "
+                 "never ask for these. Card numbers, Social Security numbers, verification codes and "
                  "passwords are always held for approval, whatever is listed here."),
+    Setting("dante_private_details", "bool", "Dante may look up private details for allowed contacts",
+            section="Private details",
+            help="Gives Dante the list of labels and lets him ask for a value when texting a contact you marked "
+                 "\"may share private details\" (or you). Every request is logged."),
     Setting("trust_hold_outgoing", "bool", "Hold Dante's texts to unknown and low trust contacts",
             section="Contacts",
             help="Each text waits for your approval. Contacts Dante creates start at unknown trust."),
@@ -343,6 +350,14 @@ def parse(s: Setting, raw: str):
             if len(value) < 3:
                 raise SettingError(f"line {len(lines) + 1}: the detail needs at least 3 characters")
             lines.append(ln)
+        if s.name in ("private_hold", "private_block"):
+            seen = {}
+            for ln in lines:
+                if "|" in ln:
+                    lbl = ln.partition("|")[2].strip().lower()
+                    if lbl in seen:
+                        raise SettingError(f"the label {lbl!r} is used twice; labels must be unique")
+                    seen[lbl] = True
         if len(lines) > 200:
             raise SettingError("at most 200 lines")
         return lines

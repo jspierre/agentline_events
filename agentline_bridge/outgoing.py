@@ -104,16 +104,73 @@ def check(cfg: Config, contact: dict, body: str) -> list[str]:
     if contact.get("is_owner"):
         return []
     shares = bool(contact.get("may_share_private"))
-    if not shares:
-        blocked = private_matches(body, cfg.private_block)
-        if blocked:
-            raise Blocked(blocked)
+    blocked = private_matches(body, cfg.private_block)  # "Never send" means never, allowed contacts too
+    if blocked:
+        raise Blocked(blocked)
     why = [f"contains {k}" for k in core_findings(body)]
     if not shares:
         why += [f"contains your private detail: {lbl}" for lbl in private_matches(body, cfg.private_hold)]
     if cfg.trust_hold_outgoing and contact.get("trust_level") in LOW_TRUST:
         why.append(f"goes to a contact with {contact['trust_level']} trust")
     return why
+
+
+# -- details Dante may look up for allowed contacts (John, 2026-12-12) --------------------------------
+
+class DetailRefused(Exception):
+    pass
+
+
+def shareable(cfg: Config) -> list[tuple[str, str]]:
+    """(label, value) for the 'Hold for my approval' entries that have a label. 'Never send' entries are
+    never offered."""
+    out = []
+    for line in cfg.private_hold:
+        if "|" in line:
+            value, label = parse_entry(line)
+            out.append((label, value))
+    return out
+
+
+def list_for_dante(db: Database, cfg: Config, contact_id: str | None = None) -> dict:
+    labels = [lbl for lbl, _ in shareable(cfg)]
+    out = {"labels": labels,
+           "unlabeled": sum(1 for ln in cfg.private_hold if "|" not in ln),
+           "rule": "Ask for one with get_private_detail, naming the contact it is for. Only contacts John "
+                   "marked 'may share private details' (and John himself) can receive them; to anyone else "
+                   "texts containing them wait for John's approval. Share only what the person needs."}
+    if contact_id:
+        c = C.get(db, str(contact_id))
+        out["contact"] = None if not c else {"contactId": c["id"], "name": c["name"],
+                                             "allowed": bool(c["may_share_private"] or c["is_owner"])}
+    return out
+
+
+def request_detail(db: Database, cfg: Config, label: str, contact_id: str) -> dict:
+    """The value of one labeled detail, for a contact allowed to receive it. Every request is logged in
+    the audit log (label and contact, never the value)."""
+    from .auth import audit
+    c = C.get(db, str(contact_id or ""))
+    match = [(lbl, v) for lbl, v in shareable(cfg) if lbl.lower() == str(label or "").strip().lower()]
+    if not c:
+        reason = "no such contact"
+    elif not (c["may_share_private"] or c["is_owner"]):
+        reason = "John hasn't allowed sharing private details with this contact"
+    elif c["status"] != "active":
+        reason = "this contact isn't Active"
+    elif not match:
+        reason = "no private detail with that label (see list_private_details)"
+    else:
+        reason = None
+    audit(db, "dante", "private_detail.request",
+          {"label": str(label)[:80], "contact_id": c["id"] if c else str(contact_id)[:32],
+           "granted": reason is None, **({"refused": reason} if reason else {})})
+    log.info("private detail request contact=%s granted=%s", c["id"] if c else "-", reason is None)
+    if reason:
+        raise DetailRefused(reason)
+    lbl, value = match[0]
+    return {"label": lbl, "value": value, "for": {"contactId": c["id"], "name": c["name"]},
+            "note": "Use it only for this contact and only as far as needed; don't store it in your memory."}
 
 
 # -- one text held for John's approval ------------------------------------------------------------
