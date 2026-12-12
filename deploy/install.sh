@@ -267,5 +267,5 @@ Installed. Manifest: $MANIFEST
 Next steps:
   - create the admin user (prints a QR code for your authenticator app):
       sudo deploy/admin.sh --instance $INSTANCE create <username>
-  - MCP URL for ChatGPT: sudo deploy/show-mcp-url.sh --instance $INSTANCE
+  - MCP URL for ChatGPT (OAuth): sudo deploy/show-mcp-url.sh --instance $INSTANCE
 MSG
