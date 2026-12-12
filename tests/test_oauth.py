@@ -248,12 +248,13 @@ class OAuthFlow(unittest.TestCase):
     def test_other_pages_keep_strict_form_action(self):
         self.assertIn("form-action 'self';", self.c.get("/admin/login").headers["Content-Security-Policy"])
 
-    def test_legacy_url_switch(self):
-        url = "/mcp/" + self.cfg.mcp_path_token
+    def test_old_secret_url_is_gone(self):
+        # Removed in v0.15.3: only OAuth reaches the MCP server.
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
-        self.assertEqual(self.c.post(url, json=body).status_code, 200)
-        S.put(self.cfg, self.db, "legacy_token_url_enabled", False, "test")
-        self.assertEqual(self.c.post(url, json=body).status_code, 404)
+        for url in ("/mcp/" + "t" * 40, "/mcp/anything"):
+            self.assertEqual(self.c.post(url, json=body).status_code, 404)
+        self.assertEqual(self.c.post("/mcp", json=body).status_code, 401)
+        self.assertNotIn("legacy_token_url_enabled", S.BY_NAME)
 
     def test_expired_access_token(self):
         _, _, _, tok = self.full_flow()

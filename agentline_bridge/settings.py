@@ -107,7 +107,7 @@ SETTINGS: list[Setting] = [
     Setting("call_question_wait_s", "int", "Wait for {assistant}'s answer for", min=5, max=170,
             unit="seconds",
             help="Then the caller gets the standard reply. The caller hears \"still looking...\" meanwhile. "
-                 "AgentLine gave up after 45 seconds in the first test, so keep it below that until tested."),
+                 "AgentLine itself stops waiting after about 45 seconds, so keep this below that (40 works)."),
     Setting("call_question_private", "bool", "Let {assistant} give your private details on calls",
             advanced=True,
             help="Off: an answer containing one of your 'Hold for my approval' private details is never said on "
@@ -211,9 +211,6 @@ SETTINGS: list[Setting] = [
     Setting("default_country_code", "choice", "Country code for numbers typed without +", advanced=True, choices={"1": "+1 (US and Canada)", "44": "+44 (UK)", "33": "+33 (France)",
                                     "49": "+49 (Germany)", "52": "+52 (Mexico)"}),
     Setting("contacts_search_limit", "int", "Most contacts returned to {assistant} per search", advanced=True, min=1, max=100),
-    Setting("legacy_token_url_enabled", "bool", "Allow the old secret-URL connection", help="The pre-OAuth address /mcp/<token>. Turn this off once ChatGPT is connected with OAuth "
-                 "(the Connected apps page shows when it is).",
-            warn="While on, anyone with the old URL can use the MCP server without signing in."),
     Setting("timezone", "timezone", "Time zone", help="Used for times in emails, e.g. America/Chicago."),
     Setting("agentline_webhook_enabled", "bool", "Receive AgentLine events", warn="Turning this off stops texts and calls from reaching {assistant} or your email."),
     # --- Advanced -------------------------------------------------------
@@ -230,7 +227,8 @@ SETTINGS: list[Setting] = [
             advanced=True, min=5, max=1440, unit="minutes"),
     Setting("alert_bad_signatures_per_hour", "int", "Alert at this many bad webhook signatures in an hour",
             advanced=True, min=1, max=10000),
-    Setting("backup_enabled", "bool", "Back up the database every day", help="A compressed copy of every table in the server's data folder (backups/), readable only by "
+    Setting("backup_enabled", "bool", "Back up the database every day", help="A compressed copy of every table, in the backup folder chosen at install (normally backups/ "
+                 "beside the site folder under /var/www, so a whole-server backup includes it), readable only by "
                  "the gateway's service user. It holds messages and contacts: treat it like the database."),
     Setting("backup_hour", "int", "Back up at", min=0, max=23,
             unit="hour, local time"),
@@ -245,12 +243,6 @@ SETTINGS: list[Setting] = [
     Setting("agentline_api_key", "secret", "AgentLine API key", advanced=True,
             help="Stored encrypted. Used by webhook management and the hang-up policy. Blank keeps the current key."),
     Setting("agentline_signature_header", "str", "Webhook signature header", advanced=True),
-    Setting("hangup_inbound_calls", "choice", "Hang up incoming calls", advanced=True,
-            choices={"off": "Off", "all": "Hang up every incoming call"},
-            warn="Tested 2026-12-12: AgentLine's hang-up endpoint did not disconnect callers."),
-    Setting("hangup_attempts", "int", "Hang-up attempts", advanced=True, min=1, max=10),
-    Setting("hangup_timeout_s", "float", "Hang-up request timeout", advanced=True,
-            min=1, max=60, unit="seconds"),
     Setting("oauth_registration_enabled", "bool", "Allow new apps to register", advanced=True, help="ChatGPT registers itself once when you add the connector. Existing connections "
                                 "keep working when this is off."),
     Setting("oauth_redirect_prefixes", "urls", "Allowed sign-in return addresses", advanced=True, help="Comma-separated https URL prefixes an app may register as its redirect URI. "
@@ -285,8 +277,6 @@ SETTINGS: list[Setting] = [
                  "Daily backups hold copies for as long as backups are kept, and AgentLine keeps its own history."),
     Setting("store_raw_webhooks", "bool", "Keep raw AgentLine webhook bodies", advanced=True,
             help="Useful for troubleshooting; they contain message text."),
-    Setting("log_message_bodies", "bool", "Write message text to the system log", advanced=True,
-            warn="Leave off: message text would end up in the journal."),
     Setting("admin_session_idle_s", "int", "Sign out after idle", advanced=True,
             min=60, max=86400, unit="seconds"),
     Setting("admin_session_max_s", "int", "Sign out after (any activity)", advanced=True,
@@ -322,8 +312,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("Automatic texts", ["msg_optout_confirm", "msg_restricted", "msg_approved", "msg_rejected", "msg_dropped"]),
     ]),
     ("Calls", [
-        ("Incoming calls", ["call_routing", "call_email_to", "hangup_inbound_calls", "hangup_attempts",
-                            "hangup_timeout_s"]),
+        ("Incoming calls", ["call_routing", "call_email_to"]),
         ("Questions during calls", ["call_question_mode", "call_question_reply", "call_question_who",
                                     "call_question_wait_s", "call_question_private", "call_question_max_per_call"]),
     ]),
@@ -338,7 +327,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
                        "agentline_agent_id", "agentline_number", "agentline_api_key", "agentline_signature_header"]),
         ("Email (SMTP)", ["smtp_host", "smtp_port", "smtp_security", "smtp_user", "smtp_password", "smtp_from_name",
                           "smtp_from"]),
-        ("ChatGPT connection", ["legacy_token_url_enabled", "oauth_registration_enabled", "oauth_redirect_prefixes",
+        ("ChatGPT connection", ["oauth_registration_enabled", "oauth_redirect_prefixes",
                                 "oauth_max_clients", "oauth_access_ttl_s", "oauth_refresh_ttl_s",
                                 "oauth_code_ttl_s"]),
         ("Delivery retries", ["max_attempts", "backoff_base_s", "backoff_max_s", "callback_timeout_s",
@@ -347,7 +336,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
                            "verification_cache_s", "secret_rotation_overlap_s"]),
     ]),
     ("Data and security", [
-        ("Data", ["event_retention_days", "store_raw_webhooks", "log_message_bodies"]),
+        ("Data", ["event_retention_days", "store_raw_webhooks"]),
         ("Sign-in and limits", ["admin_session_idle_s", "admin_session_max_s", "login_max_failures", "login_window_s",
                                 "rate_limit_per_minute", "max_request_bytes"]),
     ]),

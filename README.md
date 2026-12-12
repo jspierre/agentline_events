@@ -72,7 +72,7 @@ Secrets live only there and in the database, never in the repository.
 ```bash
 sudo deploy/install.sh [--instance NAME] [--port PORT] [--apache] [--sqlite] [--test-db] [--dev]
 sudo deploy/admin.sh create <username>   # first admin; prints a QR code for the authenticator app
-sudo deploy/show-mcp-url.sh              # URL to add in ChatGPT (auth: None until G2 OAuth)
+sudo deploy/show-mcp-url.sh              # URL to add in ChatGPT (auth: OAuth)
 sudo deploy/uninstall.sh                 # removes all of it; final backup first, asks before dropping data
 ```
 

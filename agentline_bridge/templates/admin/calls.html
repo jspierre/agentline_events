@@ -14,8 +14,8 @@ Now: {% if mode == 'assistant' %}{{ assistant }} is asked first; the standard re
 <td class="small">{{ q.reply_text or '' }}</td>
 <td>{% if q.settled_at %}{{ q.settled_at - q.created_at }} s{% else %}-{% endif %}</td>
 </tr>{% else %}<tr><td colspan="7" class="muted">None yet.</td></tr>{% endfor %}</table>
-<h2>Hang-up attempts</h2>
-<p class="muted">The hang-up policy is off (AgentLine's hang-up endpoint did not disconnect callers). Calls are answered by AgentLine's message-taking voice.</p>
+<h2>Hang-up requests for Drop contacts</h2>
+<p class="muted">A call from a contact set to Drop gets one hang-up request. In testing, AgentLine's hang-up endpoint did not actually disconnect callers, so they may still reach the phone voice.</p>
 <table><tr><th>#</th><th>Received</th><th>Call</th><th>From</th><th>Outcome</th><th>HTTP</th><th>Attempts</th></tr>
 {% for c in rows %}<tr><td>{{ c.id }}</td><td>{{ c.received_at|ts }}</td><td class="mono">{{ c.call_id }}</td><td>{{ c.caller|phone }}</td><td>{{ c.outcome }}</td><td>{{ c.http_status or c.error or '-' }}</td><td>{{ c.attempts }}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">None.</td></tr>{% endfor %}</table>{% endblock %}

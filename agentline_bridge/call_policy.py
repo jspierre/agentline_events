@@ -1,7 +1,8 @@
-"""Inbound call policy: hang up incoming calls via AgentLine's REST API.
+"""Hang up a call through AgentLine's REST API (calls from Drop contacts).
 
-John's decision (2026-12-12): hang up on every incoming call to Dante's
-AgentLine number, his own included, and only log it (Dante is not told).
+History: John first chose to hang up on every incoming call (2026-12-12), but AgentLine's hang-up
+endpoint did not disconnect callers in testing, and the phone voice now answers every call; that policy
+and its settings were removed in v0.15.3. Calls from Drop contacts still get one hang-up request.
 
 AgentLine documents POST /v1/calls/{call_id}/hangup ("Hang up an active
 phone call"); there is no way to decline before answer and no webhook
@@ -30,11 +31,8 @@ CALL_ID = re.compile(r"^call_[A-Za-z0-9_-]{4,64}$")
 NO_RETRY = {400, 401, 403, 404, 409, 410, 422}
 
 
-def should_hang_up(cfg: Config, data: dict) -> bool:
-    if cfg.hangup_inbound_calls != "all":
-        return False
-    direction = (data.get("direction") or "inbound").lower()
-    return direction == "inbound" and bool(CALL_ID.match(data.get("callId") or ""))
+ATTEMPTS = 3
+TIMEOUT_S = 5.0
 
 
 def _post_hangup(cfg: Config, call_id: str) -> int:
@@ -42,7 +40,7 @@ def _post_hangup(cfg: Config, call_id: str) -> int:
         f"{API}/v1/calls/{urllib.parse.quote(call_id)}/hangup", data=b"", method="POST",
         headers={"Authorization": "Bearer " + cfg.agentline_api_key, "User-Agent": "agentline-events-bridge"})
     try:
-        with urllib.request.urlopen(req, timeout=cfg.hangup_timeout_s) as r:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
             return r.status
     except urllib.error.HTTPError as e:
         return e.code
@@ -52,7 +50,7 @@ def hang_up(cfg: Config, db: Database, call_id: str, caller: str | None, receive
             sender=_post_hangup) -> str:
     """Try to hang up (with quick retries). Returns the final outcome."""
     outcome, status, err = "failed", None, None
-    for attempt in range(1, cfg.hangup_attempts + 1):
+    for attempt in range(1, ATTEMPTS + 1):
         try:
             status = sender(cfg, call_id)
             err = None
@@ -63,7 +61,7 @@ def hang_up(cfg: Config, db: Database, call_id: str, caller: str | None, receive
             break
         if status in NO_RETRY:
             break
-        if attempt < cfg.hangup_attempts:
+        if attempt < ATTEMPTS:
             time.sleep(attempt)
     ms = int((time.time() - received_at) * 1000)
     db.execute("INSERT INTO call_hangups(call_id, caller, received_at, finished_at, outcome, http_status, error,"

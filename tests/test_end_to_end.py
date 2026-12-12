@@ -42,7 +42,7 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(s, 200)
         self.assertEqual(r["result"]["protocolVersion"], "2025-06-18")
         self.assertIn("events", r["result"]["capabilities"])
-        s, _, _ = post_json(self.bridge.mcp_url, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+        s, _, _ = self.bridge.post_mcp({"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.assertEqual(s, 202)
         _, r = self.bridge.rpc("events/list", {})
         ev = r["result"]["events"][0]
@@ -195,16 +195,16 @@ class EndToEnd(unittest.TestCase):
         s, _, h = post_json(self.bridge.base + "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"})
         self.assertEqual(s, 401)  # G2: OAuth-protected endpoint points to its metadata
         self.assertIn("resource_metadata=", h.get("WWW-Authenticate", ""))
-        s, _, _ = post_json(self.bridge.mcp_url, None, raw=b"x" * (300 * 1024))
+        s, _, _ = self.bridge.post_mcp(None, raw=b"x" * (300 * 1024))
         self.assertEqual(s, 413)
-        s, r, _ = post_json(self.bridge.mcp_url, None, raw=b"{not json")
+        s, r, _ = self.bridge.post_mcp(None, raw=b"{not json")
         self.assertEqual(r["error"]["code"], -32700)
         s, r = self.bridge.rpc("tools/call", {"name": "bridge_status", "arguments": {}})
         self.assertFalse(r["result"]["isError"])
 
     def test_rate_limit(self):
         self.bridge.app.limiter.per_minute = 3
-        codes = [post_json(self.bridge.mcp_url, {"jsonrpc": "2.0", "id": 1, "method": "ping"})[0] for _ in range(5)]
+        codes = [self.bridge.post_mcp({"jsonrpc": "2.0", "id": 1, "method": "ping"})[0] for _ in range(5)]
         self.assertEqual(codes[-1], 429)
 
     def test_health_ready(self):

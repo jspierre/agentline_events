@@ -1,7 +1,5 @@
 {% extends "admin/base.html" %}{% block body %}<h1>Connected apps</h1>
 <p class="muted">Apps that signed in with OAuth to use <code>{{ mcp_url }}</code>, for example ChatGPT's connector for {{ assistant }}.</p>
-{% if legacy %}<div class="flash">The old secret-URL connection is still allowed. Once ChatGPT is connected here with OAuth,
-turn off "Allow the old secret-URL connection" in <a href="{{ url_for('admin.settings_page') }}">Settings</a>.</div>{% endif %}
 <table><tr><th>App</th><th>Returns to</th><th>Client</th><th>Registered</th><th>Last used</th><th>Signed in</th><th></th></tr>
 {% for a in rows %}<tr><td>{{ a.client_name }}<br><span class="mono muted">{{ a.client_id }}</span></td><td>{{ a.hosts }}</td>
 <td>{{ 'public (PKCE)' if a.token_auth_method == 'none' else 'confidential' }}</td><td>{{ a.created_at|ts }}</td><td>{{ a.last_used_at|ts }}</td>

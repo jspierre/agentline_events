@@ -15,7 +15,7 @@ Two systemd services: `dante-gateway-web` (gunicorn on 127.0.0.1:8791, behind Ap
 ```bash
 deploy/install.sh --apache          # everything; asks for SMTP details (or set them in the panel later)
 deploy/admin.sh create <username>   # first admin (run in a real terminal: password prompt + QR code)
-deploy/show-mcp-url.sh              # the URL to paste into ChatGPT (secret)
+deploy/show-mcp-url.sh              # the URL to paste into ChatGPT (sign in with OAuth)
 ```
 
 Apache: the site's `.htaccess` holds `RewriteRule ^(.*)$ http://127.0.0.1:8791/$1 [P,L]` (template
@@ -28,10 +28,10 @@ the rest). From the server: `gw settings list`, `gw settings set NAME VALUE`, se
 `echo VALUE | gw settings set NAME`, and `gw settings unset NAME` (back to the env-file default).
 
 The env file `/etc/dante-gateway/bridge.env` keeps only bootstrap values (database DSN, keys, bind
-address, MCP token, AgentLine webhook secret). Change it, then
+address, AgentLine webhook secret). Change it, then
 `systemctl restart dante-gateway-web dante-gateway-worker`.
-To rotate the MCP token: set a new `BRIDGE_MCP_PATH_TOKEN` (`gw gen-token`), restart, update the URL in
-ChatGPT, then ask Dante to re-subscribe. Losing `BRIDGE_DATA_KEY` makes the encrypted settings (SMTP
+ChatGPT connects to `https://dante.jlssrv.com/mcp` with OAuth (the pre-OAuth secret URL `/mcp/<token>` was
+removed in v0.15.3). Losing `BRIDGE_DATA_KEY` makes the encrypted settings (SMTP
 password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re-enter them and run
 `deploy/admin.sh reset-totp <user>`.
 
@@ -162,11 +162,10 @@ each time someone opts out.
    (no client ID or secret needed: ChatGPT registers itself).
 2. ChatGPT opens the gateway's sign-in: password, authenticator code, then **Allow**.
 3. Ask Dante (in his dot) to subscribe to `sms.received` and `call.completed` through the new connector.
-4. In the panel: Subscriptions > **End** the old subscriptions (those created through the old connector),
-   remove the old connector in ChatGPT, then Settings > turn off "Allow the old secret-URL connection".
+4. If an old connector exists: Subscriptions > **End** its subscriptions and remove it in ChatGPT.
 
 Connected apps (panel) lists each app with a Disconnect button. Token lifetimes, the redirect allowlist and
-registration on/off are Advanced settings under "ChatGPT connection".
+registration on/off are under Settings > Connections > ChatGPT connection > More options.
 
 ## Admin users
 
@@ -352,3 +351,14 @@ Settings are grouped (General, Texts, Calls, People and privacy, Connections, Da
 navigation bar that stays on screen. Each section keeps its less-used settings under "More options". The order
 is defined once in settings.LAYOUT; a setting missing from it stops the gateway from starting (and fails the
 tests), so a new setting can't silently disappear from the page.
+
+## Settings removed in v0.15.3
+
+John, 2026-12-12: remove settings that no longer apply.
+- "Allow the old secret-URL connection": ChatGPT uses OAuth; the `/mcp/<token>` address and
+  `BRIDGE_MCP_PATH_TOKEN` are gone (the install removes the old line from the env file).
+- "Write message text to the system log": nothing read it.
+- "Hang up incoming calls", "Hang-up attempts", "Hang-up request timeout": AgentLine's hang-up endpoint did
+  not disconnect callers (tested 2026-12-12) and the phone voice now answers every call. Calls from Drop
+  contacts are still sent one hang-up request (3 attempts, 5 s timeout), listed on the Calls page.
+Saved values of these settings are deleted by migration 0013.

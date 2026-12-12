@@ -494,7 +494,7 @@ def apps(user):
         d["hosts"] = ", ".join(sorted({urlsplit(u).netloc for u in json.loads(r["redirect_uris"])}))
         view.append(d)
     from .oauth import resource_id
-    return render_template("admin/apps.html", user=user, rows=view, legacy=cfg.legacy_token_url_enabled,
+    return render_template("admin/apps.html", user=user, rows=view,
                            mcp_url=resource_id(cfg))
 
 

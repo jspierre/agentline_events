@@ -32,7 +32,6 @@ def main(argv=None) -> int:
     wd.add_argument("--port", type=int, default=0)
     sp.add_parser("init-db", help="create or migrate the database (Alembic upgrade head)")
     sp.add_parser("db-sql", help="print the full schema SQL for this database type (no changes; for DBA review)")
-    sp.add_parser("gen-token", help="print a new random MCP path token")
     sp.add_parser("gen-secret", help="print a new random secret (BRIDGE_SECRET_KEY)")
     sp.add_parser("gen-data-key", help="print a new data encryption key (BRIDGE_DATA_KEY)")
     ad = sp.add_parser("admin", help="manage admin panel users")
@@ -77,9 +76,6 @@ def main(argv=None) -> int:
 
     setup(os.environ.get("BRIDGE_LOG_LEVEL", "INFO"))
 
-    if args.cmd == "gen-token":
-        print(secrets.token_urlsafe(32))
-        return 0
     if args.cmd == "gen-secret":
         print(secrets.token_urlsafe(48))
         return 0
@@ -98,7 +94,7 @@ def main(argv=None) -> int:
         command.upgrade(ac, "head", sql=True)
         return 0
     if args.cmd == "worker":
-        problems = [p for p in cfg.validate_for_serving() if "MCP_PATH_TOKEN" not in p and "SECRET_KEY" not in p]
+        problems = [p for p in cfg.validate_for_serving() if "SECRET_KEY" not in p]
         if problems:
             for p_ in problems:
                 print("config:", p_, file=sys.stderr)

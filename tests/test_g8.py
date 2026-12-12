@@ -227,7 +227,7 @@ class Cli(unittest.TestCase):
         import subprocess
         import sys
         env = dict(os.environ, BRIDGE_ENV_FILE="/nonexistent")
-        for args in (["--help"], ["gen-token"]):
+        for args in (["--help"], ["gen-secret"]):
             r = subprocess.run([sys.executable, "-m", "agentline_bridge", *args], capture_output=True, text=True,
                                env=env, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), timeout=60)
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])

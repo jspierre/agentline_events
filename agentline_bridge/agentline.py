@@ -23,7 +23,6 @@ from datetime import datetime, timezone
 from .config import Config
 from .db import Database
 from .delivery import enqueue_event
-from .call_policy import hang_up_async, should_hang_up
 from .call_questions import RELAY_TYPES, sanitize_raw
 from .logutil import mask_phone
 from .subscriptions import iso
@@ -249,15 +248,6 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
         log.info("agentline webhook type=%s acknowledged (not forwarded)", etype)
         return 200, {"ok": True}
     name, data, occurred = translate(env, cfg)
-    if etype == "call.received" and should_hang_up(cfg, data):
-        # Policy: hang up every inbound call; log only, Dante is not notified.
-        dup = eid and db.one("SELECT 1 FROM webhook_receipts WHERE provider_event_id=? AND outcome='hangup'",
-                             (eid,))
-        record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True,
-                       outcome="duplicate" if dup else "hangup", raw=raw, remote=remote)
-        if not dup:
-            hang_up_async(cfg, db, data["callId"], data.get("from"))
-        return 200, {"ok": True, "duplicate": bool(dup)}
     if not eid:
         # No provider id: derive one from the body so retries still dedupe.
         eid = "sha256:" + hashlib.sha256(raw).hexdigest()

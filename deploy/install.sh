@@ -132,7 +132,8 @@ if [[ ! -f "$ENVF" ]]; then
   echo "created $ENVF"
 fi
 chown root:"$INSTANCE" "$ENVF"; chmod 0640 "$ENVF"
-[[ -n "$(getenv BRIDGE_MCP_PATH_TOKEN)" ]] || setenv BRIDGE_MCP_PATH_TOKEN "$(rand 32)"
+# Retired settings (v0.15.3): the pre-OAuth MCP URL token and the hang-up policy. Remove stale lines.
+sed -i -E '/^BRIDGE_(MCP_PATH_TOKEN|HANGUP_INBOUND_CALLS|LEGACY_TOKEN_URL_ENABLED|LOG_MESSAGE_BODIES)=/d' "$ENVF"
 [[ -n "$(getenv BRIDGE_SECRET_KEY)" ]] || setenv BRIDGE_SECRET_KEY "$(rand 48)"
 [[ -n "$(getenv BRIDGE_DATA_KEY)" ]] || setenv BRIDGE_DATA_KEY "$("$VENV/bin/python" -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
 setenv BRIDGE_BIND_PORT "$PORT"

@@ -319,7 +319,9 @@ class SettingsLayout(TG.Panel):
         sending = sending[:sending.index("</section>")]
         self.assertIn('id="f_sms_split_long"', sending)
         incoming = page[page.index('id="incoming-calls"'):]
-        self.assertIn('for="f_hangup_inbound_calls"', incoming[:incoming.index("</section>")])
+        self.assertIn('for="f_call_routing"', incoming[:incoming.index("</section>")])
+        self.assertNotIn("hangup", page)
+        self.assertNotIn("secret-URL", page)
 
     def test_error_opens_its_section_and_marks_the_nav(self):
         r = self.c.post("/admin/settings", data={"csrf_token": self.tok("/admin/settings"),

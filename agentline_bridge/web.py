@@ -6,7 +6,6 @@ only stores work in the database.
 
 from __future__ import annotations
 
-import hmac
 import json
 import logging
 import secrets
@@ -208,17 +207,6 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
                 log.info("mcp request without a valid token from %s", client_ip())
             resp = jsonify(error="unauthorized", error_description="sign in through ChatGPT's connector settings")
             return resp, 401, {"WWW-Authenticate": oauth.www_authenticate(cfg, error)}
-        return handle_mcp()
-
-    @app.route("/mcp/<token>", methods=["GET", "POST", "DELETE"])
-    @csrf.exempt
-    def mcp_endpoint(token):
-        """Pre-OAuth capability URL; kept until ChatGPT is reconnected with OAuth (admin setting)."""
-        if not cfg.legacy_token_url_enabled or not cfg.mcp_path_token \
-                or not hmac.compare_digest(token.encode(), cfg.mcp_path_token.encode()):
-            if request.method == "POST":
-                log.warning("mcp request with bad or retired path token from %s", client_ip())
-            abort(404)
         return handle_mcp()
 
     app.register_blueprint(oauth.oauth_bp)

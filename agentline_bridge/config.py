@@ -141,13 +141,11 @@ class Config:
     sms_part_gap_s: int = 3
     history_visible: str = "active"            # active | everyone
     # The pre-OAuth capability URL /mcp/<token>; switch off once ChatGPT is reconnected with OAuth.
-    legacy_token_url_enabled: bool = True
     bind_host: str = "127.0.0.1"
     bind_port: int = 8791
     public_base_url: str = "https://dante.jlssrv.com"
     # Capability token in the MCP URL path: /mcp/<token>. ChatGPT custom MCP
     # servers support OAuth or no-auth only; see docs/PLAN.md section 4.
-    mcp_path_token: str = ""
     # Single principal this bridge serves (one owner, one dot).
     principal: str = "owner"
     agentline_agent_id: str = ""
@@ -160,10 +158,7 @@ class Config:
     # Phase 2 is off until John authorizes connecting the AgentLine webhook.
     agentline_webhook_enabled: bool = False
     # Inbound call policy: "off" or "all" (hang up every incoming call). Needs the API key.
-    hangup_inbound_calls: str = "off"
     agentline_api_key: str = ""
-    hangup_attempts: int = 3
-    hangup_timeout_s: float = 5.0
     subscription_default_ttl_s: int = 72 * 3600
     subscription_max_ttl_s: int = 30 * 24 * 3600
     max_subscriptions: int = 20
@@ -178,7 +173,6 @@ class Config:
     event_retention_days: int = 30
     max_request_bytes: int = 256 * 1024
     rate_limit_per_minute: int = 120
-    log_message_bodies: bool = False
     # DEVELOPMENT ONLY: allow http:// and loopback callbacks for local tests.
     dev_allow_local_callbacks: bool = False
 
@@ -219,11 +213,9 @@ class Config:
             call_email_to=g("CALL_EMAIL_TO"),
             timezone=g("TIMEZONE", "America/Chicago"),
             call_routing=g("CALL_ROUTING", "dante"),
-            legacy_token_url_enabled=_bool(g("LEGACY_TOKEN_URL_ENABLED"), True),
             bind_host=g("BIND_HOST", "127.0.0.1"),
             bind_port=int(g("BIND_PORT", "8791")),
             public_base_url=g("PUBLIC_BASE_URL", "https://dante.jlssrv.com").rstrip("/"),
-            mcp_path_token=g("MCP_PATH_TOKEN"),
             principal=g("PRINCIPAL", "owner"),
             agentline_agent_id=g("AGENTLINE_AGENT_ID"),
             agentline_number=g("AGENTLINE_NUMBER"),
@@ -231,7 +223,6 @@ class Config:
             agentline_signature_header=g("AGENTLINE_SIGNATURE_HEADER", "X-Webhook-Signature"),
             store_raw_webhooks=_bool(g("STORE_RAW_WEBHOOKS"), True),
             agentline_webhook_enabled=_bool(g("AGENTLINE_WEBHOOK_ENABLED"), False),
-            hangup_inbound_calls=g("HANGUP_INBOUND_CALLS", "off").strip().lower(),
             agentline_api_key=g("AGENTLINE_API_KEY"),
             subscription_default_ttl_s=int(g("SUB_DEFAULT_TTL_S", str(72 * 3600))),
             subscription_max_ttl_s=int(g("SUB_MAX_TTL_S", str(30 * 24 * 3600))),
@@ -244,7 +235,6 @@ class Config:
             event_retention_days=int(g("EVENT_RETENTION_DAYS", "30")),
             max_request_bytes=int(g("MAX_REQUEST_BYTES", str(256 * 1024))),
             rate_limit_per_minute=int(g("RATE_LIMIT_PER_MINUTE", "120")),
-            log_message_bodies=_bool(g("LOG_MESSAGE_BODIES"), False),
             dev_allow_local_callbacks=_bool(g("DEV_ALLOW_LOCAL_CALLBACKS"), False),
         )
         return cfg
@@ -283,12 +273,6 @@ class Config:
             problems.append("BRIDGE_SECRET_KEY must be set (at least 32 random characters)")
         if not self.data_key:
             problems.append("BRIDGE_DATA_KEY must be set (python3 -m agentline_bridge gen-data-key)")
-        if len(self.mcp_path_token) < 32:
-            problems.append("BRIDGE_MCP_PATH_TOKEN must be set (at least 32 random URL-safe characters)")
         if self.dev_allow_local_callbacks and self.bind_host not in ("127.0.0.1", "::1", "localhost"):
             problems.append("BRIDGE_DEV_ALLOW_LOCAL_CALLBACKS may only be used with a loopback bind address")
-        if self.hangup_inbound_calls not in ("off", "all"):
-            problems.append("BRIDGE_HANGUP_INBOUND_CALLS must be 'off' or 'all'")
-        if self.hangup_inbound_calls == "all" and not self.agentline_api_key:
-            problems.append("BRIDGE_HANGUP_INBOUND_CALLS=all needs BRIDGE_AGENTLINE_API_KEY")
         return problems

@@ -18,7 +18,7 @@ def new_secret() -> str:
 def make_config(tmpdir: str, **kw) -> Config:
     from cryptography.fernet import Fernet
     cfg = Config(db_path=os.path.join(tmpdir, "bridge.db"), bind_host="127.0.0.1", bind_port=0,
-                 mcp_path_token="t" * 40, agentline_agent_id="agt_test", agentline_number="+12105550000",
+                 agentline_agent_id="agt_test", agentline_number="+12105550000",
                  dev_allow_local_callbacks=True, backoff_base_s=0, backoff_max_s=0,
                  database_url=os.environ.get("BRIDGE_TEST_DATABASE_URL", ""),
                  secret_key="s" * 48, data_key=Fernet.generate_key().decode(), cookie_secure=False,
@@ -102,7 +102,8 @@ class BridgeUnderTest:
         self.app.cfg, self.app.db, self.app.transport = cfg, db, transport
         self.app.worker = DeliveryWorker(cfg, db, transport)
         self.app.limiter = self.flask.extensions["bridge"]["limiter"]
-        self.app.mcp_path = "/mcp/" + cfg.mcp_path_token
+        self.app.mcp_path = "/mcp"
+        self.bearer = oauth_bearer(cfg, db)
         self.httpd = make_server("127.0.0.1", 0, self.flask, threaded=True)
         self.base = f"http://127.0.0.1:{self.httpd.server_port}"
         self.mcp_url = self.base + self.app.mcp_path
@@ -114,8 +115,14 @@ class BridgeUnderTest:
         msg = {"jsonrpc": "2.0", "id": self._id, "method": method}
         if params is not None:
             msg["params"] = params
-        status, body, _ = post_json(url or self.mcp_url, msg)
+        status, body, _ = post_json(url or self.mcp_url, msg, headers=self.auth())
         return status, body
+
+    def auth(self) -> dict:
+        return {"Authorization": "Bearer " + self.bearer}
+
+    def post_mcp(self, obj, raw: bytes | None = None):
+        return post_json(self.mcp_url, obj, raw=raw, headers=self.auth())
 
     def close(self):
         self.httpd.shutdown()
@@ -134,11 +141,30 @@ def reset_database(db):
             c.execute(f"DELETE FROM {t}")
 
 
-def post_json(url, obj, raw: bytes | None = None):
+def oauth_bearer(cfg, db) -> str:
+    """An OAuth access token for /mcp, as ChatGPT would hold after signing in (the only way in since v0.15.3)."""
+    import time
+    from agentline_bridge import auth, oauth
+    if not db.one("SELECT id FROM admin_users WHERE username='mcp-test'"):
+        auth.create_user(cfg, db, "mcp-test", "correct horse battery staple 42")
+    uid = db.one("SELECT id FROM admin_users WHERE username='mcp-test'")["id"]
+    cid = "dgwc_test_" + secrets.token_hex(6)
+    now = int(time.time())
+    db.execute("INSERT INTO oauth_clients(client_id, client_name, redirect_uris, token_auth_method, created_at) "
+               "VALUES (?,?,?,?,?)", (cid, "test client", '["https://chatgpt.com/connector/oauth/x"]', "none", now))
+    tok = oauth.ACCESS_PREFIX + secrets.token_urlsafe(32)
+    db.execute("INSERT INTO oauth_tokens(token_hash, kind, family_id, client_id, user_id, scope, resource, created_at, "
+               "expires_at) VALUES (?,?,?,?,?,?,?,?,?)",
+               (oauth._h(tok), "access", "fam_" + secrets.token_hex(6), cid, uid, oauth.SCOPE,
+                oauth.resource_id(cfg), now, now + 86400))
+    return tok
+
+
+def post_json(url, obj, raw: bytes | None = None, headers: dict | None = None):
     data = raw if raw is not None else json.dumps(obj).encode()
     req = urllib.request.Request(url, data=data, method="POST",
                                  headers={"Content-Type": "application/json",
-                                          "Accept": "application/json, text/event-stream"})
+                                          "Accept": "application/json, text/event-stream", **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             b = r.read()
