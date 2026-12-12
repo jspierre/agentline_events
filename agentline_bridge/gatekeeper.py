@@ -180,6 +180,10 @@ def _record_result(db: Database, cfg: Config, row, status, detail, error) -> str
                     str(cost)[:12] if cost is not None else None, row["id"]))
         log.info("sms %s sent kind=%s to=%s", row["id"], row["kind"], mask_phone(row["to_number"]))
         return "sent"
+    if status == 409:
+        # AgentLine blocks every text to a number that texted STOP until it texts START, our own
+        # one-time confirmation included (seen live 2026-12-12).
+        error = "AgentLine blocks texts to this number since it texted STOP (until it texts START)"
     if status == 409 and row["contact_id"] and row["kind"] != "optout_confirm":
         # AgentLine says the recipient opted out (texted STOP): mirror it on the contact.
         _set_status_quietly(db, row["contact_id"], "opt_out", "agentline")
@@ -187,8 +191,8 @@ def _record_result(db: Database, cfg: Config, row, status, detail, error) -> str
     new = ("failed" if status in NO_RETRY else "dead") if final else "pending"
     db.execute("UPDATE sms_outbox SET status=?, attempts=?, next_attempt_at=?, http_status=?, last_error=? WHERE id=?",
                (new, attempts, now + 60 * attempts * attempts, status, (error or "")[:255], row["id"]))
-    log.warning("sms %s kind=%s to=%s: %s (%s)", row["id"], row["kind"], mask_phone(row["to_number"]),
-                new, error or status)
+    (log.info if status == 409 and row["kind"] == "optout_confirm" else log.warning)(
+        "sms %s kind=%s to=%s: %s (%s)", row["id"], row["kind"], mask_phone(row["to_number"]), new, error or status)
     return new
 
 

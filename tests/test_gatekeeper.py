@@ -378,6 +378,7 @@ class DanteSends(Base):
         r = self.tool("send_sms", contact_id=c["id"], body="hi")
         self.assertEqual(r["structuredContent"]["error"], "opted_out")
         self.assertEqual(C.get(self.db, c["id"])["status"], "opt_out")
+        self.assertIn("texted STOP", self.outbox("dante")[0]["last_error"])
 
     def test_network_error_retried_by_worker(self):
         c = C.create(self.db, {"name": "Ann", "phones": ["+15045550120"]}, "admin:john")
