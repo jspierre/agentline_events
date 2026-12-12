@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Backups, as the service user with the installed venv and config.
-# Usage: sudo deploy/backup.sh [--instance NAME] now | list | restore FILE [--force]
+# Usage: sudo deploy/backup.sh [--instance NAME] now | list | restore FILE [--force] [--drill]
 #   now      write a backup to /var/lib/NAME/backups now
 #   list     list the backups there
 #   restore  stop both services, load FILE into this instance's database, start them again.
 #            Refuses a database that already has data unless --force (which replaces everything).
+#            --drill: for a test restore on a scratch install. Switches off email, AgentLine, deliveries to
+#            ChatGPT and queued texts in the copy, so it can't act as the real gateway. ALWAYS use it
+#            anywhere but the real instance.
 set -euo pipefail
 INSTANCE=dante-gateway
 if [[ "${1:-}" == "--instance" ]]; then INSTANCE="$2"; shift 2; fi
@@ -24,5 +27,5 @@ case "${1:-}" in
     rm -rf "$TMP"
     systemctl start "$INSTANCE-web" "$INSTANCE-worker"
     exit $rc ;;
-  *) sed -n '2,7p' "$0"; exit 2 ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
 esac

@@ -81,6 +81,23 @@ def read(path: str) -> dict:
     return doc
 
 
+def neutralize(db: Database, cfg: Config) -> None:
+    """For a restore drill: make the restored copy unable to reach the outside world. No email, no
+    AgentLine, no deliveries to ChatGPT, no queued texts, no alerts. (A drill copy can't decrypt production's
+    secrets anyway; with the mail username but no password it tried to log in and got this server banned
+    by the mail server, 2026-12-12.)"""
+    from . import settings as S
+    for name, value in (("smtp_host", ""), ("smtp_user", ""), ("call_email_to", ""), ("approval_email_to", ""),
+                        ("alert_email_to", ""), ("alerts_enabled", False), ("agentline_webhook_enabled", False)):
+        if name in S.BY_NAME:
+            S.put(cfg, db, name, value, "restore-drill")
+    db.execute("DELETE FROM settings WHERE name IN ('smtp_password', 'agentline_api_key')")
+    db.execute("UPDATE subscriptions SET status='cancelled', last_error='restore drill' WHERE status='active'")
+    db.execute("UPDATE deliveries SET status='dead', last_error='restore drill' WHERE status='pending'")
+    db.execute("UPDATE sms_outbox SET status='failed', last_error='restore drill' WHERE status IN ('pending','sending')")
+    db.execute("UPDATE email_outbox SET status='failed', last_error='restore drill' WHERE status='pending'")
+
+
 def restore(db: Database, path: str, force: bool = False) -> dict:
     """Load a backup into this database. The database must be at the backup's schema revision and, unless
     force, have no contacts, events or settings yet (a fresh install)."""

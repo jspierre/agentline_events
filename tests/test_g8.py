@@ -187,6 +187,39 @@ class Alerts(G8Base):
         self.assertEqual(self.mails(), [])  # not through the outbox: the worker sends that
 
 
+class DrillSafety(G8Base):
+    def test_drill_neutralizes_copy(self):
+        now = int(time.time())
+        self.db.execute("INSERT INTO subscriptions(id, principal, name, arguments_json, url, secret, created_at, "
+                        "refreshed_at, expires_at, status) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        ("s1", "p", "sms.received", "{}", "https://chatgpt.com/x", "k", now, now, now + 3600, "active"))
+        self.db.execute("INSERT INTO sms_outbox(dedup_key, kind, to_number, body, status, attempts, next_attempt_at, "
+                        "created_at) VALUES (?,?,?,?,?,?,?,?)", ("k1", "dante", "+15045550120", "x", "pending", 0, now, now))
+        S.put(self.cfg, self.db, "smtp_host", "mail.example.com", "test")
+        path = os.path.join(self.tmp.name, "b.json.gz")
+        B.dump(self.db, path)
+        other = Database(sqlite_url(os.path.join(self.tmp.name, "drill.db")))
+        cfg2 = make_config(self.tmp.name, db_path=os.path.join(self.tmp.name, "drill.db"))
+        B.restore(other, path)
+        B.neutralize(other, cfg2)
+        S.refresh(cfg2, other, force=True)
+        self.assertEqual((cfg2.smtp_host, cfg2.alerts_enabled), ("", False))
+        self.assertEqual(other.one("SELECT status FROM subscriptions")["status"], "cancelled")
+        self.assertEqual(other.one("SELECT status FROM sms_outbox")["status"], "failed")
+        other.close()
+
+    def test_no_login_without_password(self):
+        from agentline_bridge.mailer import Mailer
+        self.cfg.smtp_user, self.cfg.smtp_password = "smtp@example.com", ""
+        self.assertFalse(self.cfg.smtp_configured)
+        self.db.execute("INSERT INTO email_outbox(dedup_key, kind, to_addr, subject, body, status, attempts, "
+                        "next_attempt_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                        ("e1", "test", "john@example.com", "s", "b", "pending", 0, 0, 0))
+        sender = mock.Mock()
+        self.assertEqual(Mailer(self.cfg, self.db, sender=sender).run_once(), 0)
+        sender.assert_not_called()  # never tries to log in with a missing password
+
+
 class Cli(unittest.TestCase):
     def test_cli_starts(self):
         """Every service start runs the CLI (init-db): it must at least start (v0.12.0 crashed here)."""

@@ -47,6 +47,10 @@ on the database type: a MySQL backup restores into a SQLite scratch install.
   `sudo deploy/backup.sh restore /path/backup-....json.gz`. It stops both services, loads the file and
   starts them again. It refuses a database that already has data unless `--force` is added, which
   replaces everything. Add `--instance NAME` before the command for another instance.
+- **Restore drill** (test a backup on a scratch install): always add `--drill`. It switches off email,
+  AgentLine, deliveries to ChatGPT and queued texts in the copy. Without it, a copy holding production's
+  settings tries to act as the gateway: on 2026-12-12 one tried to email with a password it couldn't
+  decrypt, and the mail server (JLS2) banned this server for 10 minutes.
 - The backups hold messages, contacts and the encrypted secrets; restoring needs the same
   `BRIDGE_DATA_KEY` (in bridge.env) to read the secrets. Keep a copy of bridge.env with the backups you
   keep elsewhere.

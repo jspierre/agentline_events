@@ -137,6 +137,12 @@ class Mailer:
     def run_once(self) -> int:
         if not self.cfg.smtp_host:
             return 0
+        if self.cfg.smtp_user and not self.cfg.smtp_password:
+            if not getattr(self, "_warned_no_password", False):
+                log.warning("email not sent: SMTP user is set but the password is missing or unreadable")
+                self._warned_no_password = True
+            return 0
+        self._warned_no_password = False
         now = int(time.time())
         due = self.db.query("SELECT * FROM email_outbox WHERE status='pending' AND next_attempt_at<=? "
                             "ORDER BY id LIMIT 20", (now,))

@@ -230,7 +230,10 @@ class Config:
 
     @property
     def smtp_configured(self) -> bool:
-        return bool(self.smtp_host and self.smtp_from and self.call_email_to)
+        # A username without a readable password would only fail to log in, and repeated failures get this
+        # server banned by the mail server's fail2ban (happened 2026-12-12 with a restored copy).
+        return bool(self.smtp_host and self.smtp_from and self.call_email_to
+                    and not (self.smtp_user and not self.smtp_password))
 
     def validate_for_serving(self) -> list[str]:
         problems = []

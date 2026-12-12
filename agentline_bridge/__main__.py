@@ -53,6 +53,8 @@ def main(argv=None) -> int:
     rs = sp.add_parser("restore", help="load a backup into this (fresh) database")
     rs.add_argument("path")
     rs.add_argument("--force", action="store_true", help="replace existing data")
+    rs.add_argument("--drill", action="store_true",
+                    help="restore drill: switch off email, AgentLine, deliveries and queued texts in the copy")
     al = sp.add_parser("alerts", help="list open alerts")
     al.add_argument("--test", action="store_true", help="queue a test alert email to the alert address")
     d = sp.add_parser("deliveries", help="list recent deliveries")
@@ -147,9 +149,13 @@ def main(argv=None) -> int:
             out = os.path.join(backup_dir(cfg), _t.strftime("backup-%Y%m%d-%H%M%S.json.gz"))
         print(json.dumps({"path": out, **dump(db, out)}))
     elif args.cmd == "restore":
-        from .backup import BackupError, restore
+        from .backup import BackupError, neutralize, restore
         try:
-            print(json.dumps(restore(db, args.path, force=args.force)))
+            res = restore(db, args.path, force=args.force)
+            if args.drill:
+                neutralize(db, cfg)
+                res["drill"] = "email, AgentLine, deliveries and queued texts switched off in this copy"
+            print(json.dumps(res))
         except BackupError as e:
             print(f"restore refused: {e}", file=sys.stderr)
             return 1
