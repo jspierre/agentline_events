@@ -194,6 +194,8 @@ SETTINGS: list[Setting] = [
             min=0, max=10000, unit="USD"),
     Setting("balance_cache_s", "int", "Re-check the AgentLine balance at most every", section="AgentLine",
             advanced=True, min=30, max=3600, unit="seconds", help="The dashboard's Refresh link checks at once."),
+    Setting("agentline_dashboard_url", "url", "Top-up link (AgentLine's dashboard)", section="AgentLine",
+            advanced=True, help="Opened in a new tab from the balance on the dashboard."),
     Setting("agentline_agent_id", "str", "AgentLine agent ID", section="AgentLine", advanced=True,
             help="Webhooks for any other agent are ignored."),
     Setting("agentline_number", "str", "Dante's phone number", section="AgentLine", advanced=True),

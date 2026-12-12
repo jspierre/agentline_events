@@ -12,7 +12,8 @@
 <h2>AgentLine account <a class="small" href="{{ url_for('admin.dashboard', refresh_balance=1) }}">Refresh</a></h2>
 {% if acct.ok %}{% set a = acct.data %}
 <div class="grid">
-<div class="stat"><b class="{{ 'bad' if a.low else 'ok' }}">{% if a.balance is not none %}${{ '%.2f'|format(a.balance) }}{% else %}?{% endif %}</b><span>Balance{% if a.currency != 'USD' %} ({{ a.currency }}){% endif %}{% if a.low %} <span class="bad">below ${{ '%.2f'|format(cfg.balance_warn_below) }}: top up</span>{% endif %}</span></div>
+<div class="stat"><b class="{{ 'bad' if a.low else 'ok' }}">{% if a.balance is not none %}${{ '%.2f'|format(a.balance) }}{% else %}?{% endif %}</b><span>Balance{% if a.currency != 'USD' %} ({{ a.currency }}){% endif %}{% if a.low %} <span class="bad">below ${{ '%.2f'|format(cfg.balance_warn_below) }}</span>{% endif %}
+<br><a href="{{ cfg.agentline_dashboard_url }}" target="_blank" rel="noopener noreferrer">Top up balance ↗</a></span></div>
 {% if a.afford_minutes is not none %}<div class="stat"><b>{{ '%d'|format(a.afford_minutes) }}</b><span>Call minutes it covers</span></div>{% endif %}
 {% if a.afford_sms is not none %}<div class="stat"><b>{{ a.afford_sms }}</b><span>Texts it covers</span></div>{% endif %}
 {% if a.plan %}<div class="stat"><b>{{ a.plan.name or 'Plan' }}</b><span>{{ a.plan.status or '' }}{% if a.plan.next_payment %} · next payment {{ a.plan.next_payment }}{% endif %}{% if a.plan.cancelling %} · <span class="warn">ends {{ a.plan.ends }}</span>{% endif %}</span></div>

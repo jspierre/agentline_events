@@ -80,6 +80,7 @@ class Config:
     optout_notify_email: bool = True
     balance_warn_below: float = 5.0            # dashboard warning (John, 2026-12-12)
     balance_cache_s: int = 300
+    agentline_dashboard_url: str = "https://agentline.cloud/dashboard"   # dashboard "Top up" link
     private_hold: list[str] = field(default_factory=list)    # "value | label" lines (John, 2026-12-12)
     private_block: list[str] = field(default_factory=list)
     trust_hold_outgoing: bool = True           # texts to unknown/low trust contacts need John's approval

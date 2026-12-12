@@ -180,7 +180,7 @@ class Panel(TG.Panel):
         self.assertIn("$12.34", page)
         self.assertIn("Trial left, ends 2026-12-19", page)
         self.assertIn("balance: $3.00", page)
-        self.assertNotIn("top up", page)
+        self.assertIn('href="https://agentline.cloud/dashboard" target="_blank" rel="noopener noreferrer">Top up balance', page)
 
 
 import re  # noqa: E402
