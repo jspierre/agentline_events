@@ -114,6 +114,9 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 
 ## Security notes
 
+- Outgoing checks (v0.11.0): John's private-details lists (hold or never send), an always-on safety core
+  (card numbers, SSNs, codes, passwords held for approval) and per-contact trust levels with real effects;
+  held texts are approved one by one by text code or on the Approvals page.
 - Incoming rules (G5, v0.10.0): warning flags (`flags`, `riskLevel`) on texts and call transcripts for
   manipulation attempts, requests for secrets or money, and owner impersonation; optional hold for John's
   review; per-sender rate limit.

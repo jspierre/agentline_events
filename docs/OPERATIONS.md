@@ -35,6 +35,27 @@ ChatGPT, then ask Dante to re-subscribe. Losing `BRIDGE_DATA_KEY` makes the encr
 password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re-enter them and run
 `deploy/admin.sh reset-totp <user>`.
 
+## Outgoing checks: private details, safety core, trust (v0.11.0+)
+
+Every text Dante sends (except to the OWNER contact) is checked before it goes out:
+- **Private details** (Settings > Private details): two lists, one entry per line, "the detail | a label",
+  e.g. `123 Main St | home address`. "Hold for my approval": the text waits for John. "Never send": the
+  text is refused and Dante is told the label so he can leave it out. Case, spacing and punctuation are
+  ignored; numbers match with any separators. Contacts with "Dante may share your private details with
+  them" skip both lists. The values never reach logs, the audit log (only a count), Dante or the text
+  notices: only the labels do.
+- **Safety core** (always on, every contact but the OWNER): card numbers (checksum-valid), Social Security
+  numbers, verification codes or PINs, and passwords are held for approval.
+- **Trust level** per contact: *unknown* and *low*: Dante's texts to them wait for approval, and their
+  flagged incoming texts are always held for review; *normal*: usual rules; *high*: Dante can't change
+  their numbers or emails, and they're exempt from the per-sender text limit. Contacts Dante creates start
+  at unknown; approving one raises it to normal. Each effect is a setting under Contacts.
+
+A held text shows on the Approvals page (Send or Cancel) and John is notified by text and/or email (the
+approval setting). By text: reply `APPROVED 1234` to send it or `REJECT 1234` to cancel. Approving a new
+contact doesn't skip these checks: a held text to them that contains a private detail or code waits for
+its own approval.
+
 ## Incoming rules (v0.10.0+)
 
 Every incoming text, and the caller's side of every completed call, is checked before Dante sees it. The

@@ -11,7 +11,7 @@ from flask import (Blueprint, abort, current_app, flash, redirect, render_templa
 
 from . import auth
 from . import contacts as contacts_mod
-from . import gatekeeper, incoming
+from . import gatekeeper, incoming, outgoing
 from .logutil import mask_phone, url_host
 from .subscriptions import iso
 from .web import worker_alive
@@ -324,7 +324,8 @@ def settings_page(user):
                 else:
                     S.put(cfg, db, s.name, value, user["username"])
                     changes.append(s.name)
-                    shown = "(secret)" if s.kind == "secret" else S.to_text(s, value)
+                    shown = ("(secret)" if s.kind == "secret" else
+                             f"(private: {len(value)} entries)" if s.private else S.to_text(s, value))
                     auth.audit(db, user["username"], "setting.change", {"name": s.name, "value": shown}, _ip())
             flash(f"Saved {len(changes)} change(s)." if changes else "Nothing changed.")
             return redirect(url_for("admin.settings_page"))
@@ -609,6 +610,23 @@ def contact_status(user, contact_id):
                     else url_for("admin.contact_page", contact_id=contact_id))
 
 
+@admin_bp.post("/approvals/texts/<int:held_id>/<action>")
+@login_required
+def held_text_action(user, held_id, action):
+    cfg, db = _ctx()
+    actor = "admin:" + user["username"]
+    if action == "send":
+        ok = outgoing.approve_text(db, cfg, held_id, actor)
+        flash("Approved: the text is on its way." if ok else "Already handled.")
+    elif action == "cancel":
+        ok = outgoing.cancel_text(db, held_id, actor)
+        flash("Cancelled: the text won't be sent." if ok else "Already handled.")
+    else:
+        abort(404)
+    auth.audit(db, user["username"], f"heldtext.{action}", {"held_id": held_id}, _ip())
+    return redirect(url_for("admin.approvals"))
+
+
 @admin_bp.get("/approvals")
 @login_required
 def approvals(user):
@@ -626,7 +644,14 @@ def approvals(user):
                        "AND h.discarded_at IS NULL GROUP BY h.contact_id ORDER BY since")
     recent = db.query("SELECT a.*, c.name FROM approval_requests a LEFT JOIN contacts c ON c.id=a.contact_id "
                       "WHERE a.resolved_at IS NOT NULL ORDER BY a.resolved_at DESC LIMIT 30")
+    texts_waiting = []
+    for h in db.query("SELECT h.*, c.name FROM held_messages h LEFT JOIN contacts c ON c.id=h.contact_id "
+                      "WHERE h.reason='outgoing' AND h.released_at IS NULL AND h.discarded_at IS NULL ORDER BY h.id"):
+        p = json.loads(h["payload_json"])
+        texts_waiting.append({"id": h["id"], "name": h["name"], "contact_id": h["contact_id"], "to": p.get("to"),
+                              "body": p.get("body"), "why": h["why"], "code": h["code"], "created_at": h["created_at"]})
     return render_template("admin/approvals.html", user=user, rows=rows, recent=recent, flagged=flagged,
+                           texts_waiting=texts_waiting,
                            fmt=contacts_mod.format_phone, reasons=gatekeeper.REASON_TEXT)
 
 

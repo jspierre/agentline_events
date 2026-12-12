@@ -305,7 +305,9 @@ held_messages = Table(
     Column("released_at", Ts),
     Column("discarded_at", Ts),
     Column("outcome", String(32)),
-    Column("reason", String(16)),                           # NULL: waiting for approval (G4) | flagged (G5)
+    Column("reason", String(16)),                           # NULL: contact approval (G4) | flagged (G5) | outgoing
+    Column("code", String(8)),                              # outgoing: John's approval code for this one text
+    Column("why", String(255)),                             # outgoing: why it was held (labels only, no values)
     Index("held_messages_contact", "contact_id", "released_at", "discarded_at"),
 )
 

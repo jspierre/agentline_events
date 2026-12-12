@@ -10,6 +10,13 @@ Drop discard held texts. Someone who messaged in gets the matching notice by tex
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="{{ st }}">
 <input type="hidden" name="back" value="{{ url_for('admin.approvals') }}"><button{{ ' class=primary' if st=='active' }}>{{ label }}</button></form> {% endfor %}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">Nobody is waiting.</td></tr>{% endfor %}</table>
+<h2>Texts from Dante waiting for approval</h2>
+<p class="muted small">Held by your Private details list, the safety checks (card numbers, codes, passwords) or a contact's trust level. Send approves that one text.</p>
+<table><tr><th>To</th><th>Why</th><th>Text</th><th>Code</th><th></th></tr>
+{% for t in texts_waiting %}<tr><td><a href="{{ url_for('admin.contact_page', contact_id=t.contact_id) }}">{{ t.name or t.contact_id }}</a><br><span class="muted small">{{ fmt(t.to) }} · {{ t.created_at|ts }}</span></td>
+<td class="small">{{ t.why }}</td><td class="small" style="white-space:pre-wrap">{{ t.body }}</td><td class="mono">{{ t.code }}</td>
+<td>{% for act, label in [('send','Send'),('cancel','Cancel')] %}<form class="inline" method="post" action="{{ url_for('admin.held_text_action', held_id=t.id, action=act) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button{{ ' class=primary' if act=='send' }}>{{ label }}</button></form> {% endfor %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">None.</td></tr>{% endfor %}</table>
 {% if flagged %}<h2>Flagged messages held for review</h2>
 <p class="muted small">Texts or calls that looked like manipulation, held by the Incoming rules setting. Open the contact to release or discard them.</p>
 <table><tr><th>Contact</th><th>Held</th><th>Since</th></tr>{% for f in flagged %}<tr><td><a href="{{ url_for('admin.contact_page', contact_id=f.contact_id) }}">{{ f.name or f.contact_id }}</a></td><td>{{ f.n }}</td><td>{{ f.since|ts }}</td></tr>{% endfor %}</table>{% endif %}

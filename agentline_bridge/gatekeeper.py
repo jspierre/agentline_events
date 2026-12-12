@@ -24,6 +24,7 @@ import urllib.error
 import urllib.request
 
 from . import contacts as C
+from . import outgoing
 from .config import Config
 from .db import Database
 from .logutil import mask_phone
@@ -268,6 +269,15 @@ def notify_optout(db: Database, cfg: Config, contact: dict, how: str, dedup: str
                 body=body)
 
 
+def _private_block(cfg, contact, body) -> list[str]:
+    """Outgoing checks (outgoing.py): raises SendRefused for 'never send', returns reasons to hold."""
+    try:
+        return outgoing.check(cfg, contact, body)
+    except outgoing.Blocked as e:
+        raise SendRefused("private_detail", "this text contains John's private detail (" + ", ".join(e.labels) +
+                          ") that may never be sent to this contact; leave it out") from None
+
+
 def _set_status_quietly(db, contact_id, status, actor):
     try:
         C.update(db, contact_id, {"status": status}, actor)
@@ -317,7 +327,9 @@ def open_request(db, contact_id):
 def _new_code(db) -> str:
     for _ in range(50):
         code = f"{secrets.randbelow(9000) + 1000}"
-        if not db.one("SELECT 1 FROM approval_requests WHERE code=? AND resolved_at IS NULL", (code,)):
+        if not db.one("SELECT 1 FROM approval_requests WHERE code=? AND resolved_at IS NULL", (code,)) and \
+                not db.one("SELECT 1 FROM held_messages WHERE code=? AND released_at IS NULL AND discarded_at IS NULL",
+                           (code,)):
             return code
     raise RuntimeError("no free approval code")
 
@@ -418,6 +430,13 @@ def _resolve(db, cfg, contact, req, resolution, actor):
             queue_sms(c, cfg=cfg, dedup_key=f"approval:{req['id']}:{resolution}", kind=kind, to=phone, body=notice,
                       contact_id=contact["id"])
     if resolution == "approved":
+        if cfg.trust_raise_on_approve and contact["trust_level"] == "unknown":
+            try:
+                C.update(db, contact["id"], {"trust_level": "normal"}, actor if actor.startswith("admin:")
+                         else "admin:" + actor)
+                contact = C.get(db, contact["id"])
+            except C.ContactError:
+                pass
         for h in held:
             p = json.loads(h["payload_json"])
             if h["direction"] == "in":
@@ -427,10 +446,19 @@ def _resolve(db, cfg, contact, req, resolution, actor):
                               provider_event_id=h["provider_event_id"], occurred_at=p["occurred"])
                 outcome = "delivered"
             else:
-                with db.transaction() as c:
-                    queue_sms(c, cfg=cfg, dedup_key=f"held:{h['id']}", kind="dante", to=p["to"], body=p["body"],
-                              contact_id=contact["id"])
-                outcome = "queued"
+                # The outgoing checks still apply: approving a contact isn't approving every text to them.
+                try:
+                    why = outgoing.check(cfg, contact, p["body"])
+                except outgoing.Blocked:
+                    why, outcome = None, "blocked"
+                if why:
+                    outgoing.hold_text(db, cfg, contact, p["to"], p["body"], why)
+                    outcome = "held_for_review"
+                elif why is not None:
+                    with db.transaction() as c:
+                        queue_sms(c, cfg=cfg, dedup_key=f"held:{h['id']}", kind="dante", to=p["to"], body=p["body"],
+                                  contact_id=contact["id"])
+                    outcome = "queued"
             db.execute("UPDATE held_messages SET released_at=?, outcome=? WHERE id=?", (now, outcome, h["id"]))
     log.info("approval %s for contact=%s by %s (held: %d)", resolution, contact["id"], actor, len(held))
 
@@ -470,11 +498,20 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
         resolution, code = COMMAND_RESOLUTION[m.group(1)], m.group(2)
         req = db.one("SELECT * FROM approval_requests WHERE code=? AND resolved_at IS NULL", (code,))
         target = C.get(db, req["contact_id"]) if req else None
+        held_text = None if target else outgoing.open_held_text(db, code)
         if target:
             set_status(db, cfg, target["id"], {"approved": "active"}.get(resolution, resolution), "owner-text")
             reply = f"Done: {target['name']} is now {C.STATUS_LABELS[{'approved': 'active'}.get(resolution, resolution)]}."
+        elif held_text:
+            if resolution == "approved":
+                outgoing.approve_text(db, cfg, held_text["id"], "owner-text")
+                reply = "Done: Dante's text is on its way."
+            else:
+                outgoing.cancel_text(db, held_text["id"], "owner-text")
+                reply = "Done: Dante's text was cancelled."
+            target = True
         else:
-            reply = f"No contact is waiting with code {code}."
+            reply = f"Nothing is waiting with code {code}."
         with db.transaction() as c:
             queue_sms(c, cfg=cfg, dedup_key=f"{eid}:admin_reply", kind="admin_reply", to=owner_phone, body=reply,
                       contact_id=own["id"])
@@ -593,6 +630,8 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
         raise SendRefused("rate_limited", "hourly text limit reached; try later")
     status = contact["status"] if contact else None
     if status in (None, "pending"):
+        if contact is not None:
+            _private_block(cfg, contact, body)
         if contact is None:
             contact = ensure_contact(db, cfg, number, "pending", actor="dante", name=name)
         _hold(db, contact, "out", {"to": number, "body": body})
@@ -607,6 +646,12 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
         raise SendRefused("contact_not_allowed", "this contact is not allowed")
     if not contact["may_text"]:
         raise SendRefused("not_permitted", "John hasn't allowed texting this contact")
+    why = _private_block(cfg, contact, body)
+    if why:
+        outgoing.hold_text(db, cfg, contact, number, body, why)
+        return {"status": "held", "contactId": contact["id"],
+                "detail": "Held for John's approval because it " + "; ".join(why) + ". It is sent automatically "
+                          "if he approves. Don't resend it."}
     with db.transaction() as c:
         key = "dante:" + secrets.token_hex(8)
         # Inserted already claimed ("sending"): this call sends it; the worker only retries it if this fails.

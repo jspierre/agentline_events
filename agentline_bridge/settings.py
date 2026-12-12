@@ -40,6 +40,8 @@ class Setting:
     max: float | None = None
     warn: str = ""           # shown next to the field (consequences of changing it)
     unit: str = ""
+    optional: bool = False   # words/lines: may be empty
+    private: bool = False    # value kept out of the audit log
 
 
 CONTACTS_ACCESS_CHOICES = {
@@ -96,6 +98,24 @@ SETTINGS: list[Setting] = [
             advanced=True),
     Setting("msg_dropped", "sms", "One-time text when you drop someone who messaged in", section="Approvals",
             advanced=True),
+    Setting("private_hold", "lines", "Hold for my approval", section="Private details", optional=True, private=True,
+            help="One per line: the detail, then optionally | and a label, e.g. \"123 Main St | home address\" or "
+                 "\"4417 1234 5678 9113 | Visa card\". A text from Dante that contains one waits for your approval "
+                 "(by text code or on the Approvals page). Case, spacing and punctuation don't matter; numbers "
+                 "match with any separators. Dante and the notices see only the label. Not checked for contacts "
+                 "marked \"Dante may share your private details with them\", or for your OWNER contact."),
+    Setting("private_block", "lines", "Never send", section="Private details", optional=True, private=True,
+            help="Same format. A text containing one of these is refused outright, and Dante is told which label "
+                 "matched so he can leave it out. Card numbers, Social Security numbers, verification codes and "
+                 "passwords are always held for approval, whatever is listed here."),
+    Setting("trust_hold_outgoing", "bool", "Hold Dante's texts to unknown and low trust contacts",
+            section="Contacts",
+            help="Each text waits for your approval. Contacts Dante creates start at unknown trust."),
+    Setting("trust_hold_flagged", "bool", "Always hold flagged texts from unknown and low trust contacts",
+            section="Contacts", help="Whatever 'When a text or call looks like manipulation' says. High trust "
+                                     "contacts are also exempt from the per-sender text limit."),
+    Setting("trust_raise_on_approve", "bool", "Approving a contact raises unknown trust to normal",
+            section="Contacts", advanced=True),
     Setting("flag_high_action", "choice", "When a text or call looks like manipulation", section="Incoming rules",
             choices={"forward_email": "Pass it to Dante with a warning, and email me",
                      "forward": "Pass it to Dante with a warning",
@@ -104,7 +124,7 @@ SETTINGS: list[Setting] = [
                  "or account details, requests for money, gift cards or crypto, and someone claiming to be you "
                  "from another number. Dante always sees the warning. Held messages can be released or "
                  "discarded on the contact page. Unknown senders are held for approval anyway."),
-    Setting("flag_extra_words", "words", "Watch words", section="Incoming rules",
+    Setting("flag_extra_words", "words", "Watch words", section="Incoming rules", optional=True,
             help="Extra words or phrases that flag a text as high risk, e.g. your bank's name. Comma-separated."),
     Setting("inbound_per_sender_per_hour", "int", "Texts per sender per hour passed to Dante",
             section="Incoming rules", advanced=True, min=0, max=1000,
@@ -237,7 +257,7 @@ SETTINGS: list[Setting] = [
             min=1024, max=16 * 1024 * 1024, unit="bytes"),
 ]
 BY_NAME = {s.name: s for s in SETTINGS}
-SECTION_ORDER = ["Calls", "Email (SMTP)", "Contacts", "Approvals", "Incoming rules", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
+SECTION_ORDER = ["Calls", "Email (SMTP)", "Contacts", "Private details", "Approvals", "Incoming rules", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
 
 
 class SettingError(ValueError):
@@ -279,9 +299,26 @@ def parse(s: Setting, raw: str):
                 if not re.fullmatch(r"[A-Z0-9][A-Z0-9 '-]{0,29}", w):
                     raise SettingError(f"{w!r}: use letters, digits and spaces only")
                 words.append(w)
-        if not words:
+        if not words and not s.optional:
             raise SettingError("give at least one word")
         return words
+    if s.kind == "lines":
+        lines = []
+        for ln in v.replace("\r", "").split("\n"):
+            ln = " ".join(ln.split())
+            if not ln or ln in lines:
+                continue
+            if len(ln) > 200:
+                raise SettingError("keep each line to 200 characters")
+            if any(ord(ch) < 32 or ord(ch) == 127 for ch in ln):
+                raise SettingError("contains control characters")
+            value = ln.partition("|")[0].strip()
+            if len(value) < 3:
+                raise SettingError(f"line {len(lines) + 1}: the detail needs at least 3 characters")
+            lines.append(ln)
+        if len(lines) > 200:
+            raise SettingError("at most 200 lines")
+        return lines
     if s.kind == "sms":
         if not v:
             raise SettingError("can't be empty")
@@ -321,6 +358,8 @@ def to_text(s: Setting, value) -> str:
         return ",".join(value or [])
     if s.kind == "words":
         return ", ".join(value or [])
+    if s.kind == "lines":
+        return "\n".join(value or [])
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return "" if value is None else str(value)

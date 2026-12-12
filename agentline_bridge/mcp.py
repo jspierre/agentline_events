@@ -83,7 +83,8 @@ CONTACT_READ_TOOLS = [
         "title": "Get contact",
         "description": "Full record for one contact, by id or by phone number: details, John's User notes and "
                        "Instructions for you (follow them), your own Agent notes, permissions (may_text, "
-                       "may_call, may_share_private: whether you may share John's private details with them), "
+                       "may_call, may_share_private: whether you may share John's private details with them; the "
+                       "gateway enforces John's list of private details for contacts without it), "
                        "trust_level, and is_owner (John's own contact). editable_by_you lists what you may change.",
         "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
             "id": {"type": "string", "description": "Contact id (ct_...)."},
@@ -96,10 +97,13 @@ SEND_TOOLS = [
         "name": "send_sms",
         "title": "Send text message",
         "description": "Text someone from Dante's number, through John's rules. Give contact_id (preferred) or "
-                       "to (a phone number). status 'sent': delivered to AgentLine. 'held': the recipient is new "
-                       "or Pending; John has been asked and the text goes out automatically if he approves. "
-                       "'queued': AgentLine didn't answer; the gateway retries. Errors: opted_out, "
-                       "contact_not_allowed, not_permitted, rate_limited, rejected_by_carrier_review (reword; no "
+                       "to (a phone number). status 'sent': delivered to AgentLine. 'held': John must approve it "
+                       "first (new or Pending recipient, a contact with unknown or low trust, or the text contains "
+                       "a card number, code, password or one of John's private details); detail says why, and it "
+                       "goes out automatically if he approves. 'queued': AgentLine didn't answer; the gateway "
+                       "retries. Errors: opted_out, contact_not_allowed, not_permitted, private_detail (contains "
+                       "something John never allows to this contact: leave it out), rate_limited, "
+                       "rejected_by_carrier_review (reword; no "
                        "ads, link shorteners or prohibited topics). A text over 160 plain characters (70 with "
                        "an emoji) is sent as several texts in order, each billed: prefer short texts. "
                        "Each call sends once: don't call again to 'make sure'. Costs money: send only when John "

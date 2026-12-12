@@ -9,6 +9,8 @@
     {% for key, text in s.choices.items() %}
     <label class="check"><input type="radio" name="{{ s.name }}" value="{{ key }}" {{ 'checked' if (v.posted or v.value) == key }}> {{ text }}</label>
     {% endfor %}
+  {% elif s.kind == 'lines' %}
+    <textarea id="f_{{ s.name }}" name="{{ s.name }}" rows="5" spellcheck="false">{{ v.posted if v.posted is not none else v.value }}</textarea>
   {% elif s.kind == 'secret' %}
     <input type="password" id="f_{{ s.name }}" name="{{ s.name }}" autocomplete="new-password" placeholder="{{ 'set (leave blank to keep)' if v.is_set else 'not set' }}">
   {% else %}

@@ -127,7 +127,7 @@ class Incoming(Base):
         self.text_in(STRANGER, "hi")
         code = self.code_for(STRANGER)
         self.assertEqual(self.text_in(OWNER, "APPROVED 0000" if code != "0000" else "APPROVED 0001"), "admin_command")
-        self.assertIn("No contact is waiting", self.outbox("admin_reply")[0]["body"])
+        self.assertIn("Nothing is waiting", self.outbox("admin_reply")[0]["body"])
         self.assertEqual(self.contact(STRANGER)["status"], "pending")
         # Someone else (or a spoofer without the code) sending the command gets nothing approved.
         other = "+15045550102"

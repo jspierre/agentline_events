@@ -147,7 +147,7 @@ def over_rate_limit(db: Database, cfg: Config, number: str | None, eid: str) -> 
     if not number or not cfg.inbound_per_sender_per_hour:
         return False
     sc = C.sender_annotation(db, number, cfg.default_country_code) or {}
-    if sc.get("isOwner"):
+    if sc.get("isOwner") or sc.get("trustLevel") == "high":
         return False
     n = db.one("SELECT COUNT(*) n FROM webhook_receipts WHERE sender=? AND received_at>? AND event_type='sms.received' "
                "AND outcome NOT IN ('duplicate','rejected_signature')", (number, int(time.time()) - 3600))["n"]
@@ -182,12 +182,15 @@ def _email(db, cfg, key, subject, body) -> bool:
 
 def handle_flagged(db: Database, cfg: Config, *, name: str, data: dict, eid: str, occurred: str) -> bool:
     """Apply flag_high_action to a high-risk event. Returns True if it was held (not sent to Dante)."""
-    if data.get("riskLevel") != HIGH or cfg.flag_high_action == "forward":
+    if data.get("riskLevel") != HIGH:
         return False
     number = data.get("from")
     sc = data.get("senderContact") or {}
     contact_id = sc.get("contactId")
-    held = cfg.flag_high_action == "hold" and bool(contact_id)
+    low_trust = cfg.trust_hold_flagged and sc.get("trustLevel") in ("unknown", "low")
+    if cfg.flag_high_action == "forward" and not low_trust:
+        return False
+    held = (cfg.flag_high_action == "hold" or low_trust) and bool(contact_id)
     reasons = "\n".join(f"- {f['meaning']}" for f in data["flags"] if f["severity"] == HIGH)
     what = "text" if name == "sms.received" else "call"
     said = text_of(name, data)

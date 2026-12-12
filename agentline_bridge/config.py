@@ -77,7 +77,12 @@ class Config:
     flag_high_action: str = "forward_email"    # forward | forward_email | hold (G5)
     flag_extra_words: list[str] = field(default_factory=list)
     inbound_per_sender_per_hour: int = 20
-    optout_notify_email: bool = True           # John, 2026-12-12
+    optout_notify_email: bool = True
+    private_hold: list[str] = field(default_factory=list)    # "value | label" lines (John, 2026-12-12)
+    private_block: list[str] = field(default_factory=list)
+    trust_hold_outgoing: bool = True           # texts to unknown/low trust contacts need John's approval
+    trust_hold_flagged: bool = True            # flagged texts from unknown/low trust contacts are always held
+    trust_raise_on_approve: bool = True        # approving a contact raises trust unknown -> normal           # John, 2026-12-12
     approval_email_to: str = ""                # blank: the call email address
     optout_keywords: list[str] = field(default_factory=lambda: [
         "STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "OPT OUT", "REVOKE"])

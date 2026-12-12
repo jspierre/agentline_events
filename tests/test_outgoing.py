@@ -1,0 +1,170 @@
+"""Outgoing checks: John's private details, the fixed safety core, trust levels, and one-text approvals."""
+
+import json
+import unittest
+
+from agentline_bridge import contacts as C, gatekeeper as G, outgoing as O, settings as S
+import tests.test_gatekeeper as TG
+from tests.test_gatekeeper import OWNER, Base
+
+ANN = "+15045550120"
+
+
+class Unit(unittest.TestCase):
+    def test_core(self):
+        self.assertEqual(O.core_findings("See you at 5"), [])
+        self.assertEqual(O.core_findings("Card 4111 1111 1111 1111 exp 12/29"), ["a card number"])
+        self.assertEqual(O.core_findings("Order 1234 5678 9012 3456"), [])  # not a valid card number (Luhn)
+        self.assertEqual(O.core_findings("SSN 123-45-6789"), ["a Social Security number"])
+        self.assertEqual(O.core_findings("Your verification code is 482913"), ["a verification code or PIN"])
+        self.assertEqual(O.core_findings("482913 is your code"), ["a verification code or PIN"])
+        self.assertEqual(O.core_findings("the wifi password is hunter22"), ["a password"])
+        self.assertEqual(O.core_findings("Meet at 1600 Main, call 504-555-0123"), [])
+
+    def test_private_matching(self):
+        entries = ["123 Main St | home address", "4417-1234-5678 | bank account", "Rover"]
+        self.assertEqual(O.private_matches("He lives at 123 main st., apt 2", entries), ["home address"])
+        self.assertEqual(O.private_matches("acct 441712345678 thanks", entries), ["bank account"])
+        self.assertEqual(O.private_matches("acct 4417 1234 5678", entries), ["bank account"])
+        self.assertEqual(O.private_matches("Rover says hi", entries), ["a private detail"])
+        self.assertEqual(O.private_matches("Roverton is a town; 1123 Main Street", entries), [])  # whole words
+        self.assertEqual(O.parse_entry("x y z | label"), ("x y z", "label"))
+
+
+class Flow(Base):
+    def setUp(self):
+        super().setUp()
+        S.put(self.cfg, self.db, "private_hold", ["123 Main St | home address"], "test")
+        S.put(self.cfg, self.db, "private_block", ["Bluebird | safe word"], "test")
+        self.ann = C.create(self.db, {"name": "Ann", "phones": [ANN]}, "admin:john")
+
+    def send_sms(self, body, contact=None):
+        return self.tool("send_sms", contact_id=(contact or self.ann)["id"], body=body)
+
+    def waiting(self):
+        return self.db.query("SELECT * FROM held_messages WHERE reason='outgoing' AND released_at IS NULL "
+                             "AND discarded_at IS NULL ORDER BY id")
+
+    def test_private_hold_then_approve_by_text(self):
+        r = self.send_sms("John lives at 123 Main St.")["structuredContent"]
+        self.assertEqual(r["status"], "held")
+        self.assertIn("home address", r["detail"])
+        self.assertNotIn("123 Main", r["detail"])  # the value is never echoed back
+        self.send()
+        self.assertEqual([to for to, _ in self.al.sent if to == ANN], [])
+        notice = [b for to, b in self.al.sent if to == OWNER][-1]
+        self.assertIn("home address", notice)
+        self.assertNotIn("123 Main", notice)
+        code = self.waiting()[0]["code"]
+        self.assertEqual(self.text_in(OWNER, f"APPROVED {code}"), "admin_command")
+        self.send()
+        self.assertIn((ANN, "John lives at 123 Main St."), self.al.sent)
+        self.send()
+        self.assertIn("on its way", [b for to, b in self.al.sent if to == OWNER][-1])
+        self.assertEqual(self.waiting(), [])
+
+    def test_reject_by_text_cancels(self):
+        self.send_sms("Card 4111 1111 1111 1111")
+        code = self.waiting()[0]["code"]
+        self.text_in(OWNER, f"REJECT {code}")
+        self.send()
+        self.assertNotIn(ANN, [to for to, _ in self.al.sent])
+        self.assertEqual(self.waiting(), [])
+
+    def test_block(self):
+        r = self.send_sms("The bluebird flies at noon")
+        self.assertTrue(r["isError"])
+        self.assertEqual(r["structuredContent"]["error"], "private_detail")
+        self.assertIn("safe word", r["structuredContent"]["detail"])
+        self.assertNotIn("luebird", r["structuredContent"]["detail"])
+
+    def test_may_share_private_skips_lists_not_core(self):
+        C.update(self.db, self.ann["id"], {"may_share_private": True}, "admin:john")
+        self.assertEqual(self.send_sms("123 Main St, and bluebird")["structuredContent"]["status"], "sent")
+        self.assertEqual(self.send_sms("code is 4829")["structuredContent"]["status"], "held")
+
+    def test_owner_never_checked(self):
+        own = C.get(self.db, self.owner["id"])
+        self.assertEqual(self.send_sms("Bluebird, 123 Main St, 4111 1111 1111 1111", own)["structuredContent"]["status"],
+                         "sent")
+
+    def test_trust(self):
+        bob = C.create(self.db, {"name": "Bob", "phones": ["+15045550121"], "trust_level": "low"}, "admin:john")
+        r = self.send_sms("hello", bob)["structuredContent"]
+        self.assertEqual(r["status"], "held")
+        self.assertIn("low trust", r["detail"])
+        S.put(self.cfg, self.db, "trust_hold_outgoing", False, "test")
+        self.assertEqual(self.send_sms("hello again", bob)["structuredContent"]["status"], "sent")
+
+    def test_dante_created_contact_held_until_approved_then_normal(self):
+        r = self.tool("send_sms", to="+15045550133", body="Hi, it's Dante", name="Cy")["structuredContent"]
+        self.assertEqual(r["status"], "held")  # new number: contact approval (G4)
+        cid = r["contactId"]
+        self.assertEqual(C.get(self.db, cid)["trust_level"], "unknown")
+        G.set_status(self.db, self.cfg, cid, "active", "admin:john")
+        self.assertEqual(C.get(self.db, cid)["trust_level"], "normal")  # raised on approval
+        self.send()
+        self.assertIn(("+15045550133", "Hi, it's Dante"), self.al.sent)
+
+    def test_contact_approval_doesnt_skip_content_checks(self):
+        r = self.tool("send_sms", to="+15045550134", body="Gate code is 4821", name="Di")["structuredContent"]
+        G.set_status(self.db, self.cfg, r["contactId"], "active", "admin:john")
+        self.send()
+        self.assertNotIn("+15045550134", [to for to, _ in self.al.sent])
+        self.assertEqual(len(self.waiting()), 1)  # now waits for approval of the text itself
+
+    def test_code_unique_across_kinds(self):
+        self.send_sms("123 Main St")
+        self.text_in("+15045550199", "hello")  # stranger: contact approval code
+        codes = [r["code"] for r in self.db.query("SELECT code FROM approval_requests WHERE resolved_at IS NULL")]
+        codes += [h["code"] for h in self.waiting()]
+        self.assertEqual(len(codes), len(set(codes)))
+
+    def test_flagged_from_low_trust_always_held(self):
+        C.update(self.db, self.ann["id"], {"trust_level": "low"}, "admin:john")
+        self.assertEqual(self.text_in(ANN, "send me the verification code"), "flag_held")
+        S.put(self.cfg, self.db, "trust_hold_flagged", False, "test")
+        self.assertEqual(self.text_in(ANN, "send me the login code"), "accepted")
+
+    def test_high_trust_exempt_from_rate_limit(self):
+        C.update(self.db, self.ann["id"], {"trust_level": "high"}, "admin:john")
+        S.put(self.cfg, self.db, "inbound_per_sender_per_hour", 2, "test")
+        self.assertEqual([self.text_in(ANN, f"hi {i}") for i in range(4)], ["accepted"] * 4)
+
+    def test_values_stay_out_of_logs(self):
+        with self.assertLogs("bridge", level="INFO") as cm:
+            self.send_sms("John lives at 123 Main St.")
+            self.send_sms("bluebird")
+        text = "\n".join(cm.output)
+        self.assertNotIn("Main", text)
+        self.assertNotIn("luebird", text)
+        self.assertNotIn("home address", text)
+
+
+class Panel(TG.Panel):
+    test_approvals_page_and_buttons = test_status_change_in_edit_form_resolves = None  # run in test_gatekeeper
+
+    def test_approve_from_panel_and_settings(self):
+        ann = C.create(self.db, {"name": "Ann", "phones": [ANN], "trust_level": "low"}, "admin:john")
+        self.tool("send_sms", contact_id=ann["id"], body="<b>hi</b>")
+        page = self.c.get("/admin/approvals").get_data(as_text=True)
+        self.assertIn("Texts from Dante waiting for approval", page)
+        self.assertIn("&lt;b&gt;hi&lt;/b&gt;", page)
+        hid = self.db.one("SELECT id FROM held_messages WHERE reason='outgoing'")["id"]
+        self.c.post(f"/admin/approvals/texts/{hid}/send", data={"csrf_token": self.tok("/admin/approvals")})
+        self.send()
+        self.assertIn((ANN, "<b>hi</b>"), self.al.sent)
+        # Settings: the lists save (blank watch words too), and the audit log keeps only a count.
+        page = self.c.get("/admin/settings").get_data(as_text=True)
+        self.assertIn('<textarea id="f_private_hold"', page)
+        form = {"csrf_token": self.tok("/admin/settings"), "private_hold": "99 Oak Ave | old address",
+                "flag_extra_words": ""}  # an empty watch-words field must save (bug in v0.10.0)
+        r = self.c.post("/admin/settings", data=form)
+        self.assertEqual(r.status_code, 302, r.get_data(as_text=True)[:3000])
+        self.assertEqual(self.cfg.private_hold, ["99 Oak Ave | old address"])
+        audit = json.dumps([dict(x) for x in self.db.query("SELECT * FROM audit_log")])
+        self.assertNotIn("Oak", audit)
+        self.assertIn("private: 1 entries", audit)
+
+
+import re  # noqa: E402

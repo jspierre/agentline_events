@@ -1,6 +1,6 @@
 # Dante Gateway build plan
 
-Status: written 2026-12-12 at John's request. G1 to G4 are in production; G7's history tools are built (v0.9.0) and the plugin removal is John's step. G5 built (v0.10.0).
+Status: written 2026-12-12 at John's request. G1 to G4 are in production; G7's history tools are built (v0.9.0) and the plugin removal is John's step. G5 built (v0.10.0). Outgoing content checks and trust levels built (v0.11.0).
 
 ## Goal
 
@@ -247,6 +247,13 @@ a warning and email John (other choices: warning only, or hold for review with R
 per-sender limit 20 texts an hour (OWNER exempt, STOP always honoured). Blocking senders was already covered
 by G4's contact status. Checked against the 10 real messages received so far: no false flags. Exit test:
 a blocked sender doesn't wake Dante (G4 Reject/Drop), and a manipulation flag shows in the event.
+
+**Outgoing checks built 2026-12-12 (v0.11.0)** after John asked what "may share your private details"
+and the trust levels did (they were labels only) and chose to implement both: a Private details list
+(hold / never send) with per-contact exemption, an always-on safety core (cards, SSNs, codes, passwords),
+trust levels with effects (unknown/low: outgoing texts held and flagged incoming always held; high: exempt
+from the per-sender limit, contact details protected), one-text approvals by code or panel. Not built from
+the original outgoing list: quiet hours, per-recipient volume limits, link checks, loop protection.
 
 **Costs.** Texts beyond the plan's 400 a month are $0.02 each (incoming too); system texts count. Requested
 by John; capped by the restricted-reply cooldown and the notification cap.
