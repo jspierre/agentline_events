@@ -96,7 +96,9 @@ phases (rules, scripts, contacts, approvals) follow the same rule.
 **G2 (OAuth) built 2026-12-12 (v0.6.0):** OAuth 2.1 authorization server in the gateway (custom, no
 Authlib: one owner, opaque hashed tokens, DCR with a redirect allowlist, PKCE S256, RFC 8707/9207), the
 `/mcp` endpoint requires a token, the old token URL is a panel switch, Connected apps page. 98 tests on
-SQLite and MySQL. Exit test (ChatGPT connected through OAuth, token URL retired) needs John to reconnect.
+SQLite and MySQL. **Exit test passed 2026-12-12:** John connected ChatGPT through OAuth (after fixes v0.6.1 and v0.6.2), Dante
+subscribed to sms.received and call.completed through it, the old subscriptions were ended, the old connector
+removed, and the old token URL is off (returns 404). G2 done.
 
 The current bridge service keeps running until the gateway takes over at G7, so Dante is never without texts. Because the gateway grows from the same code, cutover is an upgrade with a data migration, not a switch between two systems.
 
