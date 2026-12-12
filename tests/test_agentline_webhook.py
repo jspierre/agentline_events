@@ -141,6 +141,15 @@ class Translation(unittest.TestCase):
         _, d, _ = agentline.translate(nested, self.cfg)
         self.assertEqual((d["messageId"], d["body"]), ("m9", "b"))
 
+    def test_flat_message_string_as_body(self):
+        # Shape of AgentLine's real webhook.test envelope (2026-12-12): flat, text in "message".
+        env = {"event_type": "sms.received", "event": "sms.received", "event_id": "evt_x", "agent_id": "agt_test",
+               "account_id": "acct_1", "message": "hello there", "from": "+15045550123",
+               "created_at": "2026-12-12T07:10:47.122907+00:00"}
+        _, d, ts = agentline.translate(env, self.cfg)
+        self.assertEqual((d["body"], d["from"]), ("hello there", "+15045550123"))
+        self.assertEqual(ts, "2026-12-12T07:10:47.122907Z")
+
     def test_signature_helper(self):
         self.assertTrue(agentline.verify_signature("k", b"x", hmac.new(b"k", b"x", hashlib.sha256).hexdigest().upper()))
         self.assertFalse(agentline.verify_signature("", b"x", "abc"))

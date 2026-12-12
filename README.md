@@ -10,9 +10,9 @@ Incoming SMS ─► AgentLine ─(signed webhook, Phase 2)─► this bridge ─
                                                                      existing AgentLine MCP ◄┘ ─► reply SMS
 ```
 
-Status (v0.2.0, 2026-12-12): **Phase 1 live and validated**: Dante's dot subscribed and was activated
-by a synthetic event without a prompt. The **Phase 2 AgentLine receiver is deployed but switched off**;
-connecting the AgentLine webhook (Phase 6) awaits authorization. See `docs/PLAN.md` and `docs/POC-TESTS.md`.
+Status (v0.2.1, 2026-12-12): **in production.** The AgentLine webhook is connected; a real text to
+Dante's number activated his dot, and he replied by SMS about 40 seconds after it was sent.
+Acceptance results: `docs/POC-TESTS.md`.
 
 ## Architecture
 

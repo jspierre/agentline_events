@@ -1,6 +1,6 @@
 # AgentLine MCP Events Bridge: technical implementation plan
 
-Status (2026-12-12): Phase 1 live and validated (tests 1-6 pass; test 7 deferred to Phase 6). Phase 2 receiver built and deployed **switched off** (v0.2.0); the AgentLine webhook is not connected.
+Status (2026-12-12): **All phases live and accepted.** AgentLine webhook connected 01:10; a real text activated Dante, who replied by SMS about 40 s after it was sent. See docs/POC-TESTS.md.
 
 Sources reviewed 2026-12-11:
 - OpenAI MCP Events: https://developers.openai.com/plugins/build/mcp-events (no version or date shown; references protocol 2026-07-28)
@@ -142,9 +142,9 @@ The translator accepts several field names (`from_number`/`from`, `body`/`text`,
 
 ### Phase 6 risk: a webhook turns on AgentLine "Relay Mode" for calls
 
-AgentLine's docs say Relay Mode "activates automatically when ... a healthy webhook is connected". During a call, the caller's turns are then sent to the webhook as `call.utterance` events and AgentLine expects answers ("answer in the response body or via push"). It documents no notification-only mode and no event filter. The bridge answers those events with `200 {}`, and AgentLine does not say what the caller hears then. Possible effects: Dante's voice waits or says less on inbound calls. Mitigation in the Phase 6 runbook: connect, test a phone call immediately, and roll back with `agentline-webhook delete --confirm` if calls get worse. Other unknowns: whether events still reach the `GET /v1/events` mailbox while a webhook is set (docs suggest not), and whether the existing AgentLine MCP plugin uses that mailbox.
+AgentLine's docs say Relay Mode "activates automatically when ... a healthy webhook is connected". During a call, the caller's turns are then sent to the webhook as `call.utterance` events and AgentLine expects answers ("answer in the response body or via push"). It documents no notification-only mode and no event filter. The bridge answers those events with `200 {}`, and AgentLine does not say what the caller hears then. Possible effects: Dante's voice waits or says less on inbound calls. **Result 2026-12-12:** test call normal; AgentLine sent call.received and call.completed only, no call.utterance. Mitigation in the Phase 6 runbook: connect, test a phone call immediately, and roll back with `agentline-webhook delete --confirm` if calls get worse. Other unknowns: whether events still reach the `GET /v1/events` mailbox while a webhook is set (docs suggest not), and whether the existing AgentLine MCP plugin uses that mailbox.
 
 ## 11. Phase 3-5 status
 
 Done: durable SQLite outbox, retries with backoff, dead letters (`deliveries --dead`, `retry-dead`), dedup, idempotent subscribe, expiry and cleanup, restart recovery (verified live), retention, receipts audit trail, callback allowlist pinned to `openai.com,chatgpt.com` in production, systemd sandboxing, redacted logs, CLI-only admin, install and uninstall (uninstall also removes the AgentLine webhook).
-Open: OAuth 2.1 for the MCP endpoint (optional; the capability URL plus callback pinning limits the risk); alerting on `/ready` (needs an external monitor of John's choice).
+Open: the MCP token appears in Apache's access log for this site (file now 640 root:adm); to stop logging it, either a vhost log filter (JLSAdmin) or OAuth. OAuth 2.1 for the MCP endpoint (optional; the capability URL plus callback pinning limits the risk); alerting on `/ready` (needs an external monitor of John's choice).

@@ -39,7 +39,7 @@ Watch the log during the tests: `journalctl -u agentline-bridge -f`.
 | 4 | Callback information provided | Journal shows `callback verified host=<ChatGPT host>`; record the host for the allowlist | **Pass** verification challenge answered by `connectors.api.openai.com` |
 | 5 | Synthetic event delivered | `emit-test` then `deliveries` shows `delivered` with HTTP 2xx and latency | **Pass** queued 00:53:47, HTTP 200 on attempt 1, 415 ms |
 | 6 | Dante processes it without a prompt | Dot activity shows a run started by the event, with no new message from John | **Pass** (reported by John) Dante handled it at 12:53 AM unprompted; he identified it as simulated (`synthetic: true`) |
-| 7 | Dante replies via the AgentLine plugin | SMS from +1 210-570-1340 arrives on John's phone; AgentLine message log shows it | **Not yet shown.** Dante chose not to reply because the event was marked synthetic (correct, cautious behaviour, not a bridge fault). Needs a rerun after John tells Dante to answer bridge test events, or the first real SMS in Phase 6. |
+| 7 | Dante replies via the AgentLine plugin | SMS from +1 210-570-1340 arrives on John's phone; AgentLine message log shows it | **Pass in Phase 6** (2026-12-12 01:12, real text). Earlier: Dante chose not to reply because the event was marked synthetic (correct, cautious behaviour, not a bridge fault). Needs a rerun after John tells Dante to answer bridge test events, or the first real SMS in Phase 6. |
 
 ### Commands
 
@@ -57,7 +57,7 @@ sudo -u agentline-bridge env BRIDGE_ENV_FILE=/etc/agentline-bridge/bridge.env py
 
 If ChatGPT offers to "check every N minutes" instead of subscribing, decline: that is polling, and Phase 1 must stop and report it.
 
-## E. Phase 6 runbook and results (pending authorization)
+## E. Phase 6 runbook and results (authorized and run 2026-12-12)
 
 Prerequisites: John authorizes connecting the webhook and adds `BRIDGE_AGENTLINE_API_KEY` to `/etc/agentline-bridge/bridge.env`.
 
@@ -74,16 +74,18 @@ B agentline-webhook delete --confirm
 
 | # | Test | Result |
 |---|---|---|
-| 1 | SMS from John's phone to +1 210-570-1340 | Pending |
-| 2 | AgentLine delivers it to the bridge (`receipts`) | Pending |
-| 3 | Signature verified, event persisted | Pending |
-| 4 | Signed MCP event delivered to ChatGPT (`deliveries`) | Pending |
-| 5 | Dante processes it unprompted | Pending |
-| 6 | Dante replies by SMS via the AgentLine plugin (also closes Phase 1 test 7) | Pending |
-| 7 | End-to-end latency (phone send time to reply) | Pending |
-| 8 | Restart: subscription persists | Partial: survived the v0.2.0 restart on 2026-12-12 |
-| 9 | Temporary callback failure: retries | Pending (automated test passes) |
-| 10 | Duplicate webhook: deduplicated | Pending (automated test passes) |
-| 11 | Invalid signature: rejected 401 | Pending (automated test passes) |
-| 12 | Logs free of secrets and message text | Pending |
-| 13 | **Inbound phone call still works normally** (Relay Mode risk, PLAN section 10) | Pending |
+| 1 | SMS from John's phone to +1 210-570-1340 | **Pass** sent 01:12 (John) |
+| 2 | AgentLine delivers it to the bridge (`receipts`) | **Pass** received 01:12:12 from 162.220.234.34 |
+| 3 | Signature verified, event persisted | **Pass** `sig_ok=1`, all fields parsed (from, to, body, messageId, conversationId) |
+| 4 | Signed MCP event delivered to ChatGPT (`deliveries`) | **Pass** HTTP 200 at 01:12:13, attempt 1, 397 ms |
+| 5 | Dante processes it unprompted | **Pass** |
+| 6 | Dante replies by SMS via the AgentLine plugin (also closes Phase 1 test 7) | **Pass** reply received by John at 01:12 |
+| 7 | End-to-end latency (phone send time to reply) | **About 40 s** (John). Bridge share: about 1 s (webhook in to ChatGPT 200) |
+| 8 | Restart: subscription persists | **Pass** subscription active across several restarts; a queued delivery survived a restart |
+| 9 | Temporary callback failure: retries | **Pass** callbacks blocked, attempt 1 failed (`blocked_address`), service restarted, attempt 2 delivered HTTP 200 5 s later |
+| 10 | Duplicate webhook: deduplicated | **Pass** replayed the real signed webhook: 200 `duplicate: true`, no new delivery |
+| 11 | Invalid signature: rejected 401 | **Pass** wrong and missing signature both 401; bodies not stored |
+| 12 | Logs free of secrets and message text | **Pass for the bridge's log** (no token, API key, secrets, message text or full numbers). **Finding:** Apache's access log for this site records the MCP token in request paths, and the file was world-readable (644); fixed to 640 root:adm. |
+| 13 | **Inbound phone call still works normally** (Relay Mode risk, PLAN section 10) | **Pass** John called; Dante answered and talked normally. `call.received` and `call.completed` arrived; no `call.utterance` was sent to the bridge |
+
+Real AgentLine payload shapes (2026-12-12): flat envelopes (no `payload` object). `sms.received`: message_id, provider_message_id, conversation_id, agent_id, number_id, from_number, to_number, body, media_url. `call.received`: call_id, number, from, direction, is_owner_call, timestamp. `call.completed`: call_id, status, direction, from_number, to_number, duration_seconds, transcript (list; not forwarded), is_owner_task. All carry event_id, event_type, event, account_id, created_at. Signature: bare hex HMAC-SHA256 in X-Webhook-Signature.
