@@ -69,7 +69,7 @@ What changes for Dante: the AgentLine plugin is removed from ChatGPT. Dante sees
 
 | Phase | Content | Exit test |
 |---|---|---|
-| G1 Foundation | New framework app, MySQL with migrations, panel login (password + TOTP), port the current events features, migrate SQLite data | Existing events still reach Dante; panel shows subscriptions and deliveries |
+| G1 Foundation | New PHP app on the Flowz pattern, MySQL with migrations, panel login (password + TOTP), port the current events features and the delivery worker, migrate SQLite data | Existing events still reach Dante; panel shows subscriptions and deliveries |
 | G2 OAuth | Authorization server; ChatGPT plugin reconnected with OAuth; Dante re-subscribes | ChatGPT connects through OAuth; the token URL is retired |
 | G3 Contacts | Contacts database, panel pages, Dante tools, AgentLine sync | Dante finds a contact by name or number; AgentLine shows the synced name |
 | G4 Outgoing gateway | `send_sms` and transcript tools through the rules engine; approvals queue; audit log | Allowed text goes out; a text with a card number is blocked; a first-time recipient is held until approved |
@@ -80,9 +80,24 @@ What changes for Dante: the AgentLine plugin is removed from ChatGPT. Dante sees
 
 The current bridge keeps running untouched until G7, so Dante is never without texts.
 
-## Technology (to confirm at the start)
+## Technology (decided 2026-12-12: John's PHP stack)
 
-The current bridge uses only the Python standard library, which was right for a small single-purpose service. An admin panel, OAuth and MySQL justify a framework and a few well-maintained, version-pinned dependencies. Recommendation: Python with Starlette or FastAPI, SQLAlchemy with Alembic migrations, Authlib for OAuth, Jinja2 server-rendered pages with no front-end build step, and PyMySQL. The alternative is to match the stack of John's other apps on JLS2 (to check before deciding), so one style is easier to maintain.
+John chose to move the web-facing build to the stack of his other apps. Python stays fine for today's small bridge. The gateway follows the Flowz apps on JLS2 (IssueFlowz, NoteFlowz, ReleaseFlowz):
+
+- **PHP 8.3 with Composer**, PSR-4 code in `src/`, `public/` as the web root, server-rendered `templates/`, `bin/` command-line scripts, `lang/`, `storage/`, and PHPUnit tests. Same small home-grown framework as the Flowz apps (`Core/Kernel`, `Http/Routes`, controllers, repositories), with no third-party framework.
+- **MySQL 8 through PDO**, with numbered SQL migrations (`migrations/0001_*.sql`) like the Flowz apps, and a separate test database.
+- **Reuse from IssueFlowz:**
+  - its OAuth server (`Services/Ai/OAuthServer`, `ClientRegistry`, token and client repositories), MCP server (`Services/Ai/McpServer`, `Api/McpController`) and `Auth/RateLimiter`;
+  - two-factor login with `robthree/twofactorauth`, and `ezyang/htmlpurifier` where user text is shown.
+  - IssueFlowz's OAuth was built for claude.ai connectors. Check it against ChatGPT's requirements (PKCE S256, DCR or client ID metadata documents, protected-resource metadata, the `resource` parameter) before reusing it.
+- **New parts:**
+  - MCP Events (`events/list`, `events/subscribe`, `events/unsubscribe`, Standard Webhooks signing, SSRF-safe callbacks), ported from this bridge;
+  - the AgentLine client and webhook receiver;
+  - the rules engine, the contacts database and the call-script editor.
+- **Hosting on JLS8:** Apache with PHP-FPM (`proxy_fcgi` is already loaded) under the existing dante.jlssrv.com vhost.
+  - Event delivery and retries need a long-running PHP worker (`bin/worker`) run by systemd. A per-minute cron job would add up to a minute of delay to every text.
+  - Install and uninstall manage that unit, the MySQL databases and user, and the fail2ban jail.
+- **The Python bridge** keeps running until cutover (G7). At cutover its subscriptions are migrated or Dante re-subscribes, and its service is removed with `deploy/uninstall.sh`.
 
 ## Risks and things to watch
 
@@ -100,6 +115,6 @@ The current bridge uses only the Python standard library, which was right for a 
 3. **Default for unknown numbers, outgoing:** block, or hold for approval?
 4. **Default for unknown numbers, incoming:** wake Dante as today, or hold quietly for review?
 5. **Panel address:** `dante.jlssrv.com/admin`, or a separate hostname (allows tighter access rules)?
-6. **Stack:** Python as recommended, or match your other apps?
+6. ~~Stack~~: decided, PHP 8.3 like the Flowz apps (see Technology).
 7. **Retention:** how long to keep message bodies and transcripts (today 30 days)?
 8. **Contacts sync:** one-way to AgentLine (recommended), or also import from AgentLine or another source such as Google Contacts?
