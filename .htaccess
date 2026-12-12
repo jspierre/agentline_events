@@ -1,0 +1,3 @@
+# Interim guard: until Apache proxies this site to the bridge service, serve
+# only the placeholder page. Source code, docs and dotfiles are never served.
+RedirectMatch 404 ^/(?!$|index\.html$).*

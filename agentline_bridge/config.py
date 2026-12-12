@@ -1,0 +1,115 @@
+"""Configuration loaded from an env file and/or the process environment.
+
+Secrets never live in the repository. The installed service reads
+/etc/agentline-bridge/bridge.env (mode 0640, root:agentline-bridge).
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+def _parse_env_file(path: str) -> dict[str, str]:
+    values: dict[str, str] = {}
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, val = line.partition("=")
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+                val = val[1:-1]
+            values[key.strip()] = val
+    return values
+
+
+def _bool(v: str | None, default: bool = False) -> bool:
+    if v is None or v == "":
+        return default
+    return v.strip().lower() in ("1", "true", "yes", "on")
+
+
+@dataclass
+class Config:
+    db_path: str
+    bind_host: str = "127.0.0.1"
+    bind_port: int = 8791
+    public_base_url: str = "https://dante.jlssrv.com"
+    # Capability token in the MCP URL path: /mcp/<token>. ChatGPT custom MCP
+    # servers support OAuth or no-auth only; see docs/PLAN.md section 4.
+    mcp_path_token: str = ""
+    # Single principal this bridge serves (one owner, one dot).
+    principal: str = "owner"
+    agentline_agent_id: str = ""
+    agentline_number: str = ""
+    # Phase 2: AgentLine webhook HMAC secret (not used in Phase 1).
+    agentline_webhook_secret: str = ""
+    subscription_default_ttl_s: int = 72 * 3600
+    subscription_max_ttl_s: int = 30 * 24 * 3600
+    max_subscriptions: int = 20
+    verification_cache_s: int = 7 * 24 * 3600
+    secret_rotation_overlap_s: int = 24 * 3600
+    callback_timeout_s: float = 10.0
+    # Comma-separated host suffixes callbacks must match; empty = any public host.
+    callback_host_allowlist: list[str] = field(default_factory=list)
+    max_attempts: int = 12
+    backoff_base_s: float = 5.0
+    backoff_max_s: float = 3600.0
+    event_retention_days: int = 30
+    max_request_bytes: int = 256 * 1024
+    rate_limit_per_minute: int = 120
+    log_message_bodies: bool = False
+    # DEVELOPMENT ONLY: allow http:// and loopback callbacks for local tests.
+    dev_allow_local_callbacks: bool = False
+
+    @classmethod
+    def load(cls, env_file: str | None = None) -> "Config":
+        values: dict[str, str] = {}
+        path = env_file or os.environ.get("BRIDGE_ENV_FILE")
+        if path and os.path.exists(path):
+            values.update(_parse_env_file(path))
+        # Process environment overrides the file.
+        for k, v in os.environ.items():
+            if k.startswith("BRIDGE_"):
+                values[k] = v
+
+        def g(key: str, default: str = "") -> str:
+            return values.get("BRIDGE_" + key, default)
+
+        db_path = g("DB_PATH", "/var/lib/agentline-bridge/bridge.db")
+        allow = [h.strip().lower().lstrip(".") for h in g("CALLBACK_HOST_ALLOWLIST").split(",") if h.strip()]
+        cfg = cls(
+            db_path=db_path,
+            bind_host=g("BIND_HOST", "127.0.0.1"),
+            bind_port=int(g("BIND_PORT", "8791")),
+            public_base_url=g("PUBLIC_BASE_URL", "https://dante.jlssrv.com").rstrip("/"),
+            mcp_path_token=g("MCP_PATH_TOKEN"),
+            principal=g("PRINCIPAL", "owner"),
+            agentline_agent_id=g("AGENTLINE_AGENT_ID"),
+            agentline_number=g("AGENTLINE_NUMBER"),
+            agentline_webhook_secret=g("AGENTLINE_WEBHOOK_SECRET"),
+            subscription_default_ttl_s=int(g("SUB_DEFAULT_TTL_S", str(72 * 3600))),
+            subscription_max_ttl_s=int(g("SUB_MAX_TTL_S", str(30 * 24 * 3600))),
+            max_subscriptions=int(g("MAX_SUBSCRIPTIONS", "20")),
+            callback_timeout_s=float(g("CALLBACK_TIMEOUT_S", "10")),
+            callback_host_allowlist=allow,
+            max_attempts=int(g("MAX_ATTEMPTS", "12")),
+            backoff_base_s=float(g("BACKOFF_BASE_S", "5")),
+            backoff_max_s=float(g("BACKOFF_MAX_S", "3600")),
+            event_retention_days=int(g("EVENT_RETENTION_DAYS", "30")),
+            max_request_bytes=int(g("MAX_REQUEST_BYTES", str(256 * 1024))),
+            rate_limit_per_minute=int(g("RATE_LIMIT_PER_MINUTE", "120")),
+            log_message_bodies=_bool(g("LOG_MESSAGE_BODIES"), False),
+            dev_allow_local_callbacks=_bool(g("DEV_ALLOW_LOCAL_CALLBACKS"), False),
+        )
+        return cfg
+
+    def validate_for_serving(self) -> list[str]:
+        problems = []
+        if len(self.mcp_path_token) < 32:
+            problems.append("BRIDGE_MCP_PATH_TOKEN must be set (at least 32 random URL-safe characters)")
+        if self.dev_allow_local_callbacks and self.bind_host not in ("127.0.0.1", "::1", "localhost"):
+            problems.append("BRIDGE_DEV_ALLOW_LOCAL_CALLBACKS may only be used with a loopback bind address")
+        return problems

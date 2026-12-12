@@ -1,0 +1,47 @@
+# Installed by deploy/install.sh as /etc/systemd/system/@INSTANCE@.service
+[Unit]
+Description=AgentLine MCP Events bridge (@INSTANCE@)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@INSTANCE@
+Group=@INSTANCE@
+WorkingDirectory=@APP_DIR@
+Environment=BRIDGE_ENV_FILE=/etc/@INSTANCE@/bridge.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=/usr/bin/python3 -m agentline_bridge init-db
+ExecStart=/usr/bin/python3 -m agentline_bridge serve
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+
+# Least privilege
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/@INSTANCE@
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
