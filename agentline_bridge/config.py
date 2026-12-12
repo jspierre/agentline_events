@@ -78,6 +78,8 @@ class Config:
     flag_extra_words: list[str] = field(default_factory=list)
     inbound_per_sender_per_hour: int = 20
     optout_notify_email: bool = True
+    balance_warn_below: float = 5.0            # dashboard warning (John, 2026-12-12)
+    balance_cache_s: int = 300
     private_hold: list[str] = field(default_factory=list)    # "value | label" lines (John, 2026-12-12)
     private_block: list[str] = field(default_factory=list)
     trust_hold_outgoing: bool = True           # texts to unknown/low trust contacts need John's approval

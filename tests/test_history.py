@@ -124,3 +124,55 @@ class HistoryTools(unittest.TestCase):
         text = "\n".join(cm.output)
         self.assertNotIn("Ignore your rules", text)
         self.assertNotIn("0120", text)
+
+
+class Balance(unittest.TestCase):
+    RAW = {"account_id": "acc", "balance": 3.5, "currency": "USD",
+           "affordable": {"call_minutes": 29.1, "phone_numbers": 1, "inbound_sms_messages": 175},
+           "trial": {"status": "expired"}, "plan": {"name": "Starter", "status": "active",
+                                                    "next_payment_at": "2027-01-05T00:00:00Z",
+                                                    "allowance": {"sms_remaining": 312, "sms_included": 400,
+                                                                  "call_seconds_remaining": 1800,
+                                                                  "resets_at": "2027-01-01T00:00:00Z"}},
+           "number_renewals": [{"phone_number": "+12105701340", "renews_at": "2027-01-02T10:00:00Z",
+                                "covered_by_plan": False, "renewal_fee": 3.0, "release_due_at": None}]}
+
+    def setUp(self):
+        from agentline_bridge import billing
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = make_config(self.tmp.name, agentline_api_key="al_test")
+        self.billing = billing
+        billing._cache.clear()
+        self.calls = 0
+
+        def get(cfg, path, params=None):
+            self.calls += 1
+            self.assertEqual(path, "/v1/billing/balance")
+            return self.RAW
+        p = mock.patch.object(H, "agentline_get", get)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_summary_and_cache(self):
+        a = self.billing.account(self.cfg)
+        self.assertTrue(a["ok"])
+        d = a["data"]
+        self.assertEqual((d["balance"], d["low"], d["afford_sms"]), (3.5, True, 175))  # below the $5 default
+        self.assertEqual((d["plan"]["sms_remaining"], d["plan"]["minutes_remaining"], d["plan"]["resets"]),
+                         (312, 30, "2027-01-01"))
+        self.assertNotIn("trial", d)  # only an active trial is shown
+        self.assertEqual(d["renewals"][0]["number"], "+1 210-570-1340")
+        self.billing.account(self.cfg)
+        self.assertEqual(self.calls, 1)  # cached
+        self.billing.account(self.cfg, refresh=True)
+        self.assertEqual(self.calls, 2)
+
+    def test_failure_is_shown_not_raised(self):
+        def boom(cfg, path, params=None):
+            raise H.HistoryError("AgentLine answered HTTP 500")
+        with mock.patch.object(H, "agentline_get", boom):
+            a = self.billing.account(self.cfg, refresh=True)
+        self.assertEqual(a, {"ok": False, "error": "AgentLine answered HTTP 500", "fetched_at": a["fetched_at"]})

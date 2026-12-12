@@ -190,6 +190,10 @@ SETTINGS: list[Setting] = [
     # --- Advanced -------------------------------------------------------
     Setting("public_base_url", "url", "Public address of this site", section="General", advanced=True,
             help="Used to build the MCP and webhook URLs."),
+    Setting("balance_warn_below", "float", "Warn on the dashboard when the balance is below", section="AgentLine",
+            min=0, max=10000, unit="USD"),
+    Setting("balance_cache_s", "int", "Re-check the AgentLine balance at most every", section="AgentLine",
+            advanced=True, min=30, max=3600, unit="seconds", help="The dashboard's Refresh link checks at once."),
     Setting("agentline_agent_id", "str", "AgentLine agent ID", section="AgentLine", advanced=True,
             help="Webhooks for any other agent are ignored."),
     Setting("agentline_number", "str", "Dante's phone number", section="AgentLine", advanced=True),

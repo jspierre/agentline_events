@@ -9,6 +9,22 @@
 <div class="stat"><b>{{ {'dante':'Dante','email':'Email','both':'Dante + email'}[cfg.call_routing] }}</b><span>Incoming calls go to{% if cfg.call_routing != 'dante' and not cfg.smtp_configured %} <span class="bad">(email not set up: Dante)</span>{% endif %}</span></div>
 <div class="stat"><b class="{{ 'ok' if cfg.agentline_webhook_enabled else 'muted' }}">{{ 'On' if cfg.agentline_webhook_enabled else 'Off' }}</b><span>AgentLine receiver</span></div>
 </div>
+<h2>AgentLine account <a class="small" href="{{ url_for('admin.dashboard', refresh_balance=1) }}">Refresh</a></h2>
+{% if acct.ok %}{% set a = acct.data %}
+<div class="grid">
+<div class="stat"><b class="{{ 'bad' if a.low else 'ok' }}">{% if a.balance is not none %}${{ '%.2f'|format(a.balance) }}{% else %}?{% endif %}</b><span>Balance{% if a.currency != 'USD' %} ({{ a.currency }}){% endif %}{% if a.low %} <span class="bad">below ${{ '%.2f'|format(cfg.balance_warn_below) }}: top up</span>{% endif %}</span></div>
+{% if a.afford_minutes is not none %}<div class="stat"><b>{{ '%d'|format(a.afford_minutes) }}</b><span>Call minutes it covers</span></div>{% endif %}
+{% if a.afford_sms is not none %}<div class="stat"><b>{{ a.afford_sms }}</b><span>Texts it covers</span></div>{% endif %}
+{% if a.plan %}<div class="stat"><b>{{ a.plan.name or 'Plan' }}</b><span>{{ a.plan.status or '' }}{% if a.plan.next_payment %} · next payment {{ a.plan.next_payment }}{% endif %}{% if a.plan.cancelling %} · <span class="warn">ends {{ a.plan.ends }}</span>{% endif %}</span></div>
+{% if a.plan.sms_remaining is not none %}<div class="stat"><b>{{ a.plan.sms_remaining }}{% if a.plan.sms_included %}/{{ a.plan.sms_included }}{% endif %}</b><span>Plan texts left{% if a.plan.resets %} (resets {{ a.plan.resets }}){% endif %}</span></div>{% endif %}
+{% if a.plan.minutes_remaining is not none %}<div class="stat"><b>{{ a.plan.minutes_remaining }}{% if a.plan.minutes_included %}/{{ a.plan.minutes_included }}{% endif %}</b><span>Plan call minutes left</span></div>{% endif %}
+{% else %}<div class="stat"><b class="muted">None</b><span>Subscription plan (usage is paid from the balance)</span></div>{% endif %}
+{% if a.trial %}<div class="stat"><b>{{ a.trial.sms_remaining }}/{{ a.trial.sms_included }} texts · {{ a.trial.minutes_remaining }}/{{ a.trial.minutes_included }} min</b><span>Trial left, ends {{ a.trial.ends }}</span></div>{% endif %}
+</div>
+{% if a.renewals %}<table><tr><th>Number</th><th>Renews</th><th>Paid by</th></tr>
+{% for r in a.renewals %}<tr><td>{{ r.number }}</td><td>{{ r.renews or '-' }}{% if r.release_due %} <span class="bad">release due {{ r.release_due }}</span>{% endif %}</td><td>{{ 'plan' if r.covered else ('balance: $%.2f'|format(r.fee) if r.fee is not none else 'balance') }}</td></tr>{% endfor %}</table>{% endif %}
+<p class="muted small">From AgentLine, checked {{ acct.fetched_at|int|ts }}.</p>
+{% else %}<div class="card muted">Balance not available: {{ acct.error }}</div>{% endif %}
 <h2>Active subscriptions</h2>
 {% if subs %}<table><tr><th>Event</th><th>Callback host</th><th>Renew before</th><th>Last delivery</th><th>Last error</th></tr>
 {% for s in subs %}<tr><td><code>{{ s.name }}</code></td><td>{{ s.url|host }}</td><td>{{ s.expires_at|ts }}</td><td>{{ s.last_delivery_at|ts }}</td><td class="{{ 'bad' if s.last_error }}">{{ s.last_error or '-' }}</td></tr>{% endfor %}

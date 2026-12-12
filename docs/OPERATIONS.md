@@ -35,6 +35,13 @@ ChatGPT, then ask Dante to re-subscribe. Losing `BRIDGE_DATA_KEY` makes the encr
 password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re-enter them and run
 `deploy/admin.sh reset-totp <user>`.
 
+## AgentLine balance on the dashboard (v0.11.1+)
+
+The dashboard shows the AgentLine wallet balance (red below the "Warn on the dashboard when the balance is
+below" setting, $5 by default), what it covers at current rates, any plan or trial allowance, and each
+number's renewal date and who pays it. Read from AgentLine's free `GET /v1/billing/balance`, cached for 5
+minutes (Advanced setting); the Refresh link checks at once.
+
 ## Outgoing checks: private details, safety core, trust (v0.11.0+)
 
 Every text Dante sends (except to the OWNER contact) is checked before it goes out:

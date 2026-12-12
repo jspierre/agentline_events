@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from unittest import mock
 
 from agentline_bridge import contacts as C, gatekeeper as G, outgoing as O, settings as S
 import tests.test_gatekeeper as TG
@@ -165,6 +166,21 @@ class Panel(TG.Panel):
         audit = json.dumps([dict(x) for x in self.db.query("SELECT * FROM audit_log")])
         self.assertNotIn("Oak", audit)
         self.assertIn("private: 1 entries", audit)
+
+    def test_dashboard_balance(self):
+        from agentline_bridge import billing, history
+        billing._cache.clear()
+        raw = {"balance": 12.34, "currency": "USD", "affordable": {"call_minutes": 100.0, "inbound_sms_messages": 600},
+               "plan": None, "trial": {"status": "active", "ends_at": "2026-12-19T00:00:00Z", "sms_remaining": 4,
+                                       "sms_included": 10, "call_seconds_remaining": 300, "call_minutes_included": 10},
+               "number_renewals": [{"phone_number": "+12105701340", "renews_at": "2027-01-02", "covered_by_plan": False,
+                                    "renewal_fee": 3.0}]}
+        with mock.patch.object(history, "agentline_get", lambda cfg, path, params=None: raw):
+            page = self.c.get("/admin/").get_data(as_text=True)
+        self.assertIn("$12.34", page)
+        self.assertIn("Trial left, ends 2026-12-19", page)
+        self.assertIn("balance: $3.00", page)
+        self.assertNotIn("top up", page)
 
 
 import re  # noqa: E402

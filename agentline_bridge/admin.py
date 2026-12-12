@@ -11,7 +11,7 @@ from flask import (Blueprint, abort, current_app, flash, redirect, render_templa
 
 from . import auth
 from . import contacts as contacts_mod
-from . import gatekeeper, incoming, outgoing
+from . import billing, gatekeeper, incoming, outgoing
 from .logutil import mask_phone, url_host
 from .subscriptions import iso
 from .web import worker_alive
@@ -157,8 +157,11 @@ def dashboard(user):
         "SELECT status, COUNT(*) c FROM deliveries WHERE created_at>? GROUP BY status", (now - 86400,))}
     receipts = db.query("SELECT * FROM webhook_receipts ORDER BY id DESC LIMIT 10")
     dead = db.one("SELECT COUNT(*) c FROM deliveries WHERE status='dead'")["c"]
+    if request.args.get("refresh_balance"):
+        billing.account(cfg, refresh=True)
+        return redirect(url_for("admin.dashboard"))
     return render_template("admin/dashboard.html", user=user, subs=subs, counts=counts, receipts=receipts,
-                           dead=dead, worker_ok=worker_alive(db), cfg=cfg)
+                           dead=dead, worker_ok=worker_alive(db), cfg=cfg, acct=billing.account(cfg))
 
 
 @admin_bp.get("/subscriptions")
