@@ -18,7 +18,13 @@ What they cover: initialize and capability negotiation; `events/list` shape; sub
 |---|---|---|
 | 2026-12-11 | Passed | `install.sh --instance agentline-bridge-scratch --port 8792`: user, dirs (0700/0750/0640/0600), unit active, `/health` and `/ready` OK, MCP `initialize` OK, localhost callback refused with `-32015 blocked_address`, restart OK, `systemd-analyze security` 1.7 "OK". `uninstall.sh --yes`: final backup written, unit, data, config and user removed; nothing left. |
 
-## C. Live ChatGPT tests (pending authorization)
+## C. Production deployment
+
+| Date | Result | Notes |
+|---|---|---|
+| 2026-12-12 | Passed | Authorized by John. `install.sh --apache`: service `agentline-bridge` active on 127.0.0.1:8791, `proxy_http` enabled, site `.htaccess` proxies to the bridge. Public checks: `/health` 200, `/ready` 200, `/` 200, MCP `events/list` via the token URL OK, wrong or missing token 404, `/.htaccess` 403, source paths 404, client IP passed through from Apache. Other sites unaffected (jls8admin checked). |
+
+## D. Live ChatGPT tests
 
 Prerequisites: service installed, Apache proxy on, `curl https://dante.jlssrv.com/health` returns ok.
 Watch the log during the tests: `journalctl -u agentline-bridge -f`.
