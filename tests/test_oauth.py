@@ -76,10 +76,13 @@ class OAuthFlow(unittest.TestCase):
         self.assertTrue(r.headers["Location"].startswith("/oauth/authorize?"))
         page = self.c.get(r.headers["Location"])
         self.assertIn("Allow", page.get_data(as_text=True))
+        # Browsers apply form-action to the redirect after Allow (the 2026-12-12 "Allow does nothing" bug).
+        self.assertIn("form-action 'self' https://chatgpt.com;", page.headers["Content-Security-Policy"])
         data = dict(self.authorize_params(client_id, challenge), csrf_token=csrf(page.get_data(as_text=True)),
                     decision="allow")
         r = self.c.post("/oauth/authorize", data=data)
         self.assertEqual(r.status_code, 302)
+        self.assertIn("form-action 'self' https://chatgpt.com;", r.headers["Content-Security-Policy"])
         loc = urlsplit(r.headers["Location"])
         self.assertEqual(f"{loc.scheme}://{loc.netloc}{loc.path}", CB)
         q = parse_qs(loc.query)
@@ -241,6 +244,9 @@ class OAuthFlow(unittest.TestCase):
             s["oauth_next"] = "https://evil.example/"
         r = self.sign_in()
         self.assertTrue(r.headers["Location"].endswith("/admin/"))
+
+    def test_other_pages_keep_strict_form_action(self):
+        self.assertIn("form-action 'self';", self.c.get("/admin/login").headers["Content-Security-Policy"])
 
     def test_legacy_url_switch(self):
         url = "/mcp/" + self.cfg.mcp_path_token

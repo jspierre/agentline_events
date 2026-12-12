@@ -128,8 +128,12 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "same-origin"  # CSRF checks the Referer on HTTPS
+        # form-action also governs where a form's response may redirect (Chrome enforces it), so the OAuth
+        # consent page adds exactly one origin: the app's registered, allowlisted return address.
+        extra = getattr(g, "form_action_origin", None)
+        form_action = "'self'" + (f" {extra}" if extra else "")
         resp.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; img-src 'self' data:; "
-                                                   "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+                                                   f"form-action {form_action}; frame-ancestors 'none'; base-uri 'none'")
         if secure:
             resp.headers["Strict-Transport-Security"] = "max-age=31536000"
         return resp

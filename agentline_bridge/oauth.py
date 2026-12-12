@@ -26,7 +26,7 @@ import secrets
 import time
 from urllib.parse import urlencode, urlsplit, urlunsplit, parse_qsl
 
-from flask import Blueprint, current_app, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, g, current_app, jsonify, redirect, render_template, request, session, url_for
 
 from . import auth
 
@@ -210,6 +210,10 @@ def authorize():
     scopes = set((args.get("scope") or SCOPE).split())
     if not scopes <= {SCOPE}:
         return fail("invalid_scope", f"the only scope is {SCOPE}")
+
+    # The consent form's response redirects to the app; let the page's CSP allow that one origin.
+    ru = urlsplit(redirect_uri)
+    g.form_action_origin = f"{ru.scheme}://{ru.netloc}"
 
     user = current_user()
     if not user:
