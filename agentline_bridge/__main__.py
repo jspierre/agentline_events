@@ -138,7 +138,6 @@ def main(argv=None) -> int:
         if res["deliveries"] == 0:
             print("warning: no active subscription matched; nothing will be delivered", file=sys.stderr)
     elif args.cmd == "backup":
-        import os
         import time as _t
         from .backup import backup_dir, dump
         out = args.out

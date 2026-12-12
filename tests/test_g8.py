@@ -185,3 +185,15 @@ class Alerts(G8Base):
                          ["[Dante Gateway] ALERT: The delivery worker has stopped",
                           "[Dante Gateway] Resolved: The delivery worker has stopped"])
         self.assertEqual(self.mails(), [])  # not through the outbox: the worker sends that
+
+
+class Cli(unittest.TestCase):
+    def test_cli_starts(self):
+        """Every service start runs the CLI (init-db): it must at least start (v0.12.0 crashed here)."""
+        import subprocess
+        import sys
+        env = dict(os.environ, BRIDGE_ENV_FILE="/nonexistent")
+        for args in (["--help"], ["gen-token"]):
+            r = subprocess.run([sys.executable, "-m", "agentline_bridge", *args], capture_output=True, text=True,
+                               env=env, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
