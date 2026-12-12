@@ -80,7 +80,7 @@ OPT OUT: no texts either way (calls unaffected). Changing a Pending contact here
 <p class="muted small">Texts to them skip your Private details list (Settings). Card numbers, codes and passwords are still held for your approval.</p>
 <label for="trust_level">Trust level</label><select id="trust_level" name="trust_level">
 {% for t in mod.TRUST %}<option value="{{ t }}" {{ 'selected' if c.trust_level==t }}>{{ t }}</option>{% endfor %}</select>
-<p class="muted small">{{ assistant }} can't change these. Trust: <b>unknown</b> and <b>low</b>: {{ assistant }}'s texts to them wait for your approval, and their flagged texts are always held (Settings &gt; Contacts). <b>normal</b>: the usual rules. <b>high</b>: {{ assistant }} can't change their numbers or emails, and they're exempt from the per-sender text limit. Contacts {{ assistant }} creates start at unknown; approving one raises it to normal.</p></div>
+<p class="muted small">{{ assistant }} can't change these. Trust: <b>unknown</b> and <b>low</b>: {{ assistant }}'s texts to them wait for your approval, and their flagged texts are always held (Settings &gt; People and privacy &gt; Trust). <b>normal</b>: the usual rules. <b>high</b>: {{ assistant }} can't change their numbers or emails, and they're exempt from the per-sender text limit. Contacts {{ assistant }} creates start at unknown; approving one raises it to normal.</p></div>
 <p><button class="primary">{{ 'Save' if existing else 'Create contact' }}</button></p></form>
 
 {% if existing %}<div class="card"><h2>Owner, archive</h2>

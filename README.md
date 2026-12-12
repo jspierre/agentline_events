@@ -50,8 +50,8 @@ subscriptions, data retention, security limits, AgentLine details). Changes appl
 within a few seconds and go into the audit log; secrets (SMTP password, AgentLine API key) are stored
 encrypted and never shown back. Values in the env file are only the defaults.
 
-**Where incoming calls go** (Settings > Calls): to Dante (default), by email to John only, or both.
-Emails go through an SMTP relay (Settings > Email; the install asks for the details). They are queued in
+**Where incoming calls go** (Settings > Calls > Incoming calls): to Dante (default), by email to John only, or both.
+Emails go through an SMTP relay (Settings > Connections > Email (SMTP); the install asks for the details). They are queued in
 the database and sent by the worker with retries; the Email page shows each one, with retry for failures.
 A call email has the caller, time, length and the full transcript; missed calls send a short notice.
 If email is chosen but not set up, calls go to Dante so nothing is lost.

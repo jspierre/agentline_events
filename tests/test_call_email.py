@@ -185,7 +185,7 @@ class SettingsPanel(unittest.TestCase):
         html = self.c.get("/admin/settings").get_data(as_text=True)
         for s in S.SETTINGS:
             self.assertIn(f'name="{s.name}"', html, s.name)
-        self.assertIn("Advanced", html)
+        self.assertIn("More options", html)
 
     def test_email_routing_needs_smtp(self):
         r = self.save(call_routing="email")

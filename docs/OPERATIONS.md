@@ -37,7 +37,7 @@ password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re
 
 ## Backups and restore (v0.12.0+)
 
-The worker writes a backup every day at 3:00 local time (Settings > Alerts and backups) to
+The worker writes a backup every day at 3:00 local time (Settings > General > Backups) to
 `/var/www/<site>/backups/<instance>/backup-YYYYMMDD-HHMMSS.json.gz` (see "Where backups live"): every table, as compressed JSON, mode 0600,
 readable only by the service user. Kept 14 days; the 3 newest are always kept. The format doesn't depend
 on the database type: a MySQL backup restores into a SQLite scratch install.
@@ -75,7 +75,7 @@ minutes (Advanced setting); the Refresh link checks at once.
 ## Outgoing checks: private details, safety core, trust (v0.11.0+)
 
 Every text Dante sends (except to the OWNER contact) is checked before it goes out:
-- **Private details** (Settings > Private details): two lists, one entry per line, "the detail | a label",
+- **Private details** (Settings > People and privacy > Private details): two lists, one entry per line, "the detail | a label",
   e.g. `123 Main St | home address`. "Hold for my approval": the text waits for John. "Never send": the
   text is refused and Dante is told the label so he can leave it out. Case, spacing and punctuation are
   ignored; numbers match with any separators. Contacts with "Dante may share your private details with
@@ -105,7 +105,7 @@ Every incoming text, and the caller's side of every completed call, is checked b
 checks are fixed patterns (no AI) and can't be turned off: attempts to change Dante's instructions, requests
 for passwords, codes, PINs or account details, requests for money, gift cards or crypto, and someone claiming
 to be John (the OWNER contact's first name or nickname) or "John on a new number" from another number. Your
-watch words (Settings > Incoming rules) count too. Lower-level flags: urgency, links, short-code senders.
+watch words (Settings > Texts > Incoming texts) count too. Lower-level flags: urgency, links, short-code senders.
 
 The event Dante gets carries `flags` and `riskLevel` (none, low, high). What happens to a high-risk message
 is the setting "When a text or call looks like manipulation":
@@ -132,17 +132,17 @@ If the gateway is down, Dante can't text at all; re-adding the AgentLine plugin 
 ## Approvals and contact status (v0.8.0+)
 
 Opt-outs: AgentLine blocks every text to a number that texted STOP (until it texts START), so the person
-gets no confirmation. With "Email me on Opt Out" on (the default, Settings > Approvals), John gets an email
+gets no confirmation. With "Email me on Opt Out" on (the default, Settings > Texts > Approvals and opt-outs), John gets an email
 each time someone opts out.
 
 - **First, add yourself as a contact and make it the OWNER.** Until then your own texts to Dante are held
   as an unknown sender, and approval notices can only go by email.
 - Panel > Approvals lists everyone waiting (new senders, JOIN requests, numbers Dante wants to text), with
   Approve / Reject / Drop. A contact page shows the same buttons and the held messages.
-- By text (Settings > Approvals > text or both): the notice comes from Dante's number to the OWNER phone:
+- By text (Settings > Texts > Approvals and opt-outs: text or both): the notice comes from Dante's number to the OWNER phone:
   reply `APPROVED 1234`, `REJECT 1234` or `DROP 1234` with the code in that notice. You get a confirmation.
 - Panel > Texts lists every text the gateway sent or tried (Dante's and the system's), with AgentLine's result.
-- Keywords and every system text are under Settings > Approvals > Advanced.
+- Keywords are under Settings > Texts > Approvals and opt-outs > More options; every system text is under Settings > Texts > Automatic texts.
 
 ## Contacts (v0.7.0+)
 
@@ -151,7 +151,7 @@ each time someone opts out.
 - Open your own contact and choose **Make this the OWNER**: texts and calls from its numbers are marked
   as from you when they reach Dante. Only one contact can be the owner, and it can't be archived.
 - Each contact page lists its history (who changed what, Dante or you, with before and after values).
-- Settings > Contacts: Dante's access (read and write, read only, off), whether events name the sender,
+- Settings > People and privacy > Contacts: Dante's access (read and write, read only, off), whether events name the sender,
   and (Advanced) whether Dante may change permissions, the default country code, the search result limit.
 - After an upgrade that adds tools, ChatGPT may need the connector refreshed (Settings > Connectors >
   Dante Bridge > refresh) before Dante sees them.
@@ -227,7 +227,7 @@ Rollback: check out the previous tag, restore the pre-upgrade dump if a migratio
 |---|---|
 | ChatGPT cannot connect | `curl https://dante.jlssrv.com/health`; `systemctl status dante-gateway-web`; the token in the URL matches the env file (a wrong token returns 404 and logs `bad path token`). |
 | Events not delivered | Dashboard / `gw subs` (active? expired?), Deliveries page (status, last error, Retry). |
-| Call emails not arriving | Email page (status and last error), Settings > Email, "Send a test email". |
+| Call emails not arriving | Email page (status and last error), Settings > Connections > Email (SMTP), "Send a test email". |
 | `/ready` returns 503 | `systemctl status dante-gateway-worker`; journal. |
 | Locked out of the panel | `deploy/admin.sh set-password` or `reset-totp`; `fail2ban-client set dante-gateway-admin unbanip <ip>`. |
 
@@ -257,7 +257,7 @@ into MySQL at the cutover; see `docs/PLAN.md` for the earlier phases.
 
 ## Assistant's name (v0.12.3)
 
-Settings > General > "Assistant's name" (default Dante). It is used on every panel page, in emails, text
+Settings > General > Your assistant > "Assistant's name" (default Dante). It is used on every panel page, in emails, text
 notices, alerts, the authenticator-app label for new sign-ins, and in the tool descriptions and
 instructions the assistant reads through the connector (refresh the connector in ChatGPT after a change).
 The "From name" for email defaults to "{assistant} Gateway", which follows the name. The site address,
@@ -275,7 +275,7 @@ the site folder), backups fail and the backup alert emails John; fix with
 
 ## Outgoing rules (v0.13.0)
 
-Settings > Outgoing rules. They apply to the assistant's texts (send_sms), not to the gateway's own notices.
+Settings > Texts (Sending texts, Quiet hours, Loop protection, Links in texts). They apply to the assistant's texts (send_sms), not to the gateway's own notices.
 - **Daily limit per person** (default 20 in 24 hours, 0 = none): beyond it send_sms returns `daily_limit`.
 - **Quiet hours** (default on, 21:00 to 08:00 in the gateway's time zone): texts are scheduled for the end of
   quiet hours (send_sms returns `scheduled` with `sendAt`) unless the person texted within the last 60
@@ -292,7 +292,7 @@ Settings > Outgoing rules. They apply to the assistant's texts (send_sms), not t
 
 ## Retention
 
-Settings > Data > "Keep message text and call transcripts for" (default 30 days). Older events, texts,
+Settings > Data and security > Data > "Keep message text and call transcripts for" (default 30 days). Older events, texts,
 emails, held messages and webhook records are deleted daily. Contacts and the audit log are kept; backups
 keep copies for `backup_keep_days`; AgentLine keeps its own history.
 
@@ -317,7 +317,7 @@ When a caller asks something the call script doesn't cover ("is John free next w
 sends a `call.utterance` event and keeps the caller waiting ("still looking...") until facts come back. Before
 v0.15.0 nothing answered, so after 45 seconds AgentLine gave up (`call.runtime_failed`, `no_response`).
 
-Settings > Calls:
+Settings > Calls > Questions during calls:
 - **When the phone voice needs an answer during a call**: the standard reply at once (default), or ask the
   assistant first.
 - **Standard reply**: an instruction for the voice (it rephrases it), up to 1000 characters.
@@ -345,3 +345,10 @@ for phone questions as for texts).
 v0.15.1: when the caller keeps talking, AgentLine withdraws the open question and asks a new one (new turn_id,
 not the documented higher revision). An answer to the withdrawn question (HTTP 409) now goes to the newest open
 question on the same call, checked again; never to another call. The Calls page shows the first as "superseded".
+
+## Settings page layout (v0.15.2)
+
+Settings are grouped (General, Texts, Calls, People and privacy, Connections, Data and security) with a
+navigation bar that stays on screen. Each section keeps its less-used settings under "More options". The order
+is defined once in settings.LAYOUT; a setting missing from it stops the gateway from starting (and fails the
+tests), so a new setting can't silently disappear from the page.

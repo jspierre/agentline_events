@@ -159,4 +159,4 @@ class FlaggedPanel(TG.Panel):
         self.assertEqual(r.status_code, 302)
         self.assertEqual(len(self.events()), 1)
         self.assertNotIn("Flagged, held", self.c.get(f"/admin/contacts/{ann['id']}").get_data(as_text=True))
-        self.assertIn("Incoming rules", self.c.get("/admin/settings").get_data(as_text=True))
+        self.assertIn("Incoming texts", self.c.get("/admin/settings").get_data(as_text=True))

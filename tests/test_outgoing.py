@@ -272,3 +272,90 @@ class AssistantName(TG.Panel):
         with self.assertRaises(S.SettingError):
             S.parse(S.BY_NAME["assistant_name"], "<script>")
         self.assertEqual(S.parse(S.BY_NAME["assistant_name"], "  Mary  Ann "), "Mary Ann")
+
+
+class SettingsLayout(TG.Panel):
+    """v0.15.2: grouped settings page with a navigation bar; every setting appears exactly once."""
+    test_approvals_page_and_buttons = test_status_change_in_edit_form_resolves = None
+
+    def page(self):
+        r = self.c.get("/admin/settings")
+        self.assertEqual(r.status_code, 200)
+        return r.get_data(as_text=True)
+
+    def test_every_setting_once_and_in_layout_order(self):
+        import re as _re
+        from agentline_bridge import settings as S
+        page = self.page()
+        ids = _re.findall(r'<label for="f_([a-z0-9_]+)"', page)
+        self.assertEqual(sorted(ids), sorted(S.BY_NAME))
+        self.assertEqual(len(ids), len(set(ids)))
+        layout = [n for _, secs in S.LAYOUT for _, names in secs for n in names]
+        self.assertEqual(ids, layout)
+
+    def test_nav_links_every_group_and_section(self):
+        from agentline_bridge import settings as S
+        page = self.page()
+        nav = page[page.index('class="settings-nav"'):page.index('</nav>', page.index('class="settings-nav"'))]
+        for group, secs in S.LAYOUT:
+            self.assertIn(f'href="#{S.slug(group)}"', nav)
+            self.assertIn(f'id="{S.slug(group)}"', page)
+            for title, _ in secs:
+                self.assertIn(f'href="#{S.slug(title)}"', nav)
+                self.assertIn(f'id="{S.slug(title)}"', page)
+
+    def test_advanced_settings_stay_in_their_section(self):
+        page = self.page()
+        calls = page[page.index('id="questions-during-calls"'):]
+        calls = calls[:calls.index("</section>")]
+        self.assertIn('for="f_call_question_mode"', calls)
+        more = calls[calls.index('<details class="more"'):]
+        self.assertIn('id="f_call_question_private"', more)
+        self.assertNotIn('for="f_call_question_mode"', more)
+
+    def test_moved_settings(self):
+        page = self.page()
+        sending = page[page.index('id="sending-texts"'):]
+        sending = sending[:sending.index("</section>")]
+        self.assertIn('id="f_sms_split_long"', sending)
+        incoming = page[page.index('id="incoming-calls"'):]
+        self.assertIn('for="f_hangup_inbound_calls"', incoming[:incoming.index("</section>")])
+
+    def test_error_opens_its_section_and_marks_the_nav(self):
+        r = self.c.post("/admin/settings", data={"csrf_token": self.tok("/admin/settings"),
+                                                 "call_question_max_per_call": "999"})
+        self.assertEqual(r.status_code, 400)
+        page = r.get_data(as_text=True)
+        nav = page[page.index('class="settings-nav"'):page.index('</nav>', page.index('class="settings-nav"'))]
+        self.assertIn('href="#questions-during-calls" class="bad"', nav)
+        sec = page[page.index('id="questions-during-calls"'):]
+        self.assertIn('<details class="more" open', sec[:sec.index("</section>")])
+
+    def test_enter_saves_rather_than_sending_a_test_email(self):
+        page = self.page()
+        form = page[page.index('class="settings-form"'):]
+        form = form[:form.index("</form>")]
+        import re as _re
+        buttons = _re.findall(r"<button[^>]*>", form)
+        default = [b for b in buttons if 'form="' not in b][0]
+        self.assertIn('class="primary"', default)
+        self.assertIn('form="test-email-form"', page)
+        self.assertIn('id="test-email-form"', page)
+
+    def test_saving_still_works(self):
+        r = self.c.post("/admin/settings", data={"csrf_token": self.tok("/admin/settings"),
+                                                 "call_question_wait_s": "40"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(self.cfg.call_question_wait_s, 40)
+        self.assertIn("(1 changed from the default)", self.page())
+
+    def test_layout_must_list_every_setting(self):
+        from agentline_bridge import settings as S
+        saved = S.LAYOUT[0][1][0]
+        try:
+            S.LAYOUT[0][1][0] = (saved[0], saved[1][1:])
+            with self.assertRaises(RuntimeError):
+                S._apply_layout()
+        finally:
+            S.LAYOUT[0][1][0] = saved
+            S._apply_layout()

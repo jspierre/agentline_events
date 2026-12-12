@@ -423,11 +423,19 @@ def settings_page(user):
                 "error": errs.get(s.name) or stored_errors.get(s.name),
                 "posted": request.form.get(s.name) if request.method == "POST" and s.kind != "secret" else None}
 
-    basic, advanced = {}, {}
-    for s in S.SETTINGS:
-        (advanced if s.advanced else basic).setdefault(s.section, []).append(view(s))
-    order = lambda d: [(sec, d[sec]) for sec in S.SECTION_ORDER if sec in d]  # noqa: E731
-    return render_template("admin/settings.html", user=user, basic=order(basic), advanced=order(advanced),
+    groups = []
+    for group, sections in S.LAYOUT:
+        secs = []
+        for title, names in sections:
+            views = [view(S.BY_NAME[n]) for n in names]
+            secs.append({"title": title, "id": S.slug(title),
+                         "basic": [v for v in views if not v["s"].advanced],
+                         "more": [v for v in views if v["s"].advanced],
+                         "error": any(v["error"] for v in views),
+                         "changed": sum(1 for v in views if v["override"])})
+        groups.append({"title": group, "id": S.slug(group), "sections": secs,
+                       "error": any(x["error"] for x in secs)})
+    return render_template("admin/settings.html", user=user, groups=groups,
                            smtp_ok=cfg.smtp_configured, has_errors=bool(errs)), (400 if errs else 200)
 
 
