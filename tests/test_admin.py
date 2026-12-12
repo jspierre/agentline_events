@@ -163,5 +163,5 @@ class Migrations(unittest.TestCase):
         cfg = make_config(tempfile.mkdtemp())
         db = Database(cfg.db_url)
         upgrade(db.engine)
-        self.assertEqual(current_revision(db.engine), "0001")
+        self.assertEqual(current_revision(db.engine), "0002")
         db.close()

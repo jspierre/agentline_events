@@ -42,11 +42,29 @@ Modules:
 Dependencies are pinned in `requirements.txt` (Flask, SQLAlchemy, Alembic, PyMySQL, cryptography,
 pyotp, argon2-cffi, gunicorn, Flask-WTF, segno); the install script builds a virtualenv for them.
 
+## Settings and call email
+
+Design rule (John, 2026-12-12): **everything that can be an option is an option in the admin panel**.
+`/admin/settings` has the everyday settings up front and an **Advanced** section (delivery and retries,
+subscriptions, data retention, security limits, AgentLine details). Changes apply to both processes
+within a few seconds and go into the audit log; secrets (SMTP password, AgentLine API key) are stored
+encrypted and never shown back. Values in the env file are only the defaults.
+
+**Where incoming calls go** (Settings > Calls): to Dante (default), by email to John only, or both.
+Emails go through an SMTP relay (Settings > Email; the install asks for the details). They are queued in
+the database and sent by the worker with retries; the Email page shows each one, with retry for failures.
+A call email has the caller, time, length and the full transcript; missed calls send a short notice.
+If email is chosen but not set up, calls go to Dante so nothing is lost.
+
+From the server: `python -m agentline_bridge settings list|set|unset` (secrets are read from stdin).
+
 ## Configuration
 
 `/etc/<instance>/bridge.env` (0640 root:<instance>). The install script creates it from
 `deploy/bridge.env.example` and generates the MCP token, `BRIDGE_SECRET_KEY` (session signing),
 `BRIDGE_DATA_KEY` (TOTP encryption) and the MySQL DSN. Every setting is documented in the example.
+Only bootstrap values have to live there (database, keys, bind address, MCP token, AgentLine webhook
+secret); everything else is a default the admin panel can override.
 Secrets live only there and in the database, never in the repository.
 
 ## Install and uninstall

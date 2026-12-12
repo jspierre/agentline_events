@@ -1,0 +1,291 @@
+"""Settings managed in the admin panel (/admin/settings).
+
+Design rule (John, 2026-12-12): everything that can be an option is an option in
+the admin panel. Only bootstrap values stay in the env file: the database DSN,
+the session and data keys, the bind address, the MCP path token, the AgentLine
+webhook signing secret (set together with AgentLine by the CLI) and the
+development-only switches.
+
+Each setting maps to a Config attribute. The env file supplies the default;
+a value saved in the panel overrides it (stored in the `settings` table, secrets
+encrypted with BRIDGE_DATA_KEY). Both processes pick up changes within a few
+seconds (refresh()).
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+
+from .config import Config
+from .db import Database
+
+REFRESH_EVERY_S = 3.0
+_EMAIL_RE = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
+_HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
+
+
+@dataclass(frozen=True)
+class Setting:
+    name: str                # Config attribute and database key
+    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url
+    label: str
+    help: str = ""
+    section: str = "General"
+    advanced: bool = False
+    choices: dict = field(default_factory=dict)
+    min: float | None = None
+    max: float | None = None
+    warn: str = ""           # shown next to the field (consequences of changing it)
+    unit: str = ""
+
+
+CALL_ROUTING_CHOICES = {
+    "dante": "Send to Dante (ChatGPT)",
+    "email": "Email to me only (Dante isn't told about calls)",
+    "both": "Both: email me and send to Dante",
+}
+
+SETTINGS: list[Setting] = [
+    # --- Basic ----------------------------------------------------------
+    Setting("call_routing", "choice", "Where incoming calls go", section="Calls", choices=CALL_ROUTING_CHOICES,
+            help="After AgentLine's voice takes a message, send the transcript to Dante, email it to you, or both. "
+                 "Missed calls follow the same choice. If email is chosen but not set up, calls go to Dante so "
+                 "nothing is lost."),
+    Setting("call_email_to", "email", "Email calls to", section="Calls",
+            help="The address that receives call messages."),
+    Setting("smtp_host", "str", "SMTP server", section="Email (SMTP)",
+            help="Outgoing mail server, e.g. smtp.example.com. Leave empty to turn email off."),
+    Setting("smtp_port", "int", "SMTP port", section="Email (SMTP)", min=1, max=65535,
+            help="Usually 587 (STARTTLS) or 465 (SSL)."),
+    Setting("smtp_security", "choice", "Connection security", section="Email (SMTP)",
+            choices={"starttls": "STARTTLS (port 587)", "ssl": "SSL/TLS (port 465)",
+                     "none": "None (only for a relay on this server)"}),
+    Setting("smtp_user", "str", "SMTP username", section="Email (SMTP)",
+            help="Leave empty if the server needs no login."),
+    Setting("smtp_password", "secret", "SMTP password", section="Email (SMTP)",
+            help="Stored encrypted. Leave blank to keep the current password."),
+    Setting("smtp_from", "email", "From address", section="Email (SMTP)",
+            help="Must be an address the SMTP server is allowed to send as."),
+    Setting("timezone", "timezone", "Time zone", section="General",
+            help="Used for times in emails, e.g. America/Chicago."),
+    Setting("agentline_webhook_enabled", "bool", "Receive AgentLine events", section="General",
+            warn="Turning this off stops texts and calls from reaching Dante or your email."),
+    # --- Advanced -------------------------------------------------------
+    Setting("public_base_url", "url", "Public address of this site", section="General", advanced=True,
+            help="Used to build the MCP and webhook URLs."),
+    Setting("agentline_agent_id", "str", "AgentLine agent ID", section="AgentLine", advanced=True,
+            help="Webhooks for any other agent are ignored."),
+    Setting("agentline_number", "str", "Dante's phone number", section="AgentLine", advanced=True),
+    Setting("agentline_api_key", "secret", "AgentLine API key", section="AgentLine", advanced=True,
+            help="Stored encrypted. Used by webhook management and the hang-up policy. Blank keeps the current key."),
+    Setting("agentline_signature_header", "str", "Webhook signature header", section="AgentLine", advanced=True),
+    Setting("hangup_inbound_calls", "choice", "Hang up incoming calls", section="AgentLine", advanced=True,
+            choices={"off": "Off", "all": "Hang up every incoming call"},
+            warn="Tested 2026-12-12: AgentLine's hang-up endpoint did not disconnect callers."),
+    Setting("hangup_attempts", "int", "Hang-up attempts", section="AgentLine", advanced=True, min=1, max=10),
+    Setting("hangup_timeout_s", "float", "Hang-up request timeout", section="AgentLine", advanced=True,
+            min=1, max=60, unit="seconds"),
+    Setting("max_attempts", "int", "Delivery attempts before giving up", section="Delivery", advanced=True,
+            min=1, max=50, help="Applies to ChatGPT deliveries and emails."),
+    Setting("backoff_base_s", "float", "First retry delay", section="Delivery", advanced=True, min=1, max=3600,
+            unit="seconds", help="Doubles after each failure."),
+    Setting("backoff_max_s", "float", "Longest retry delay", section="Delivery", advanced=True, min=1, max=86400,
+            unit="seconds"),
+    Setting("callback_timeout_s", "float", "ChatGPT callback timeout", section="Delivery", advanced=True,
+            min=1, max=60, unit="seconds"),
+    Setting("callback_host_allowlist", "hosts", "Allowed callback hosts", section="Delivery", advanced=True,
+            help="Comma-separated host suffixes ChatGPT callbacks must match. Empty allows any public HTTPS host."),
+    Setting("subscription_default_ttl_s", "int", "Default subscription lifetime", section="Subscriptions",
+            advanced=True, min=300, max=30 * 86400, unit="seconds"),
+    Setting("subscription_max_ttl_s", "int", "Longest subscription lifetime", section="Subscriptions",
+            advanced=True, min=300, max=90 * 86400, unit="seconds"),
+    Setting("max_subscriptions", "int", "Most active subscriptions", section="Subscriptions", advanced=True,
+            min=1, max=1000),
+    Setting("verification_cache_s", "int", "Remember verified callback URLs for", section="Subscriptions",
+            advanced=True, min=0, max=90 * 86400, unit="seconds"),
+    Setting("secret_rotation_overlap_s", "int", "Old signing secret stays valid for", section="Subscriptions",
+            advanced=True, min=0, max=7 * 86400, unit="seconds"),
+    Setting("event_retention_days", "int", "Keep events, emails and webhook records for", section="Data",
+            advanced=True, min=1, max=3650, unit="days"),
+    Setting("store_raw_webhooks", "bool", "Keep raw AgentLine webhook bodies", section="Data", advanced=True,
+            help="Useful for troubleshooting; they contain message text."),
+    Setting("log_message_bodies", "bool", "Write message text to the system log", section="Data", advanced=True,
+            warn="Leave off: message text would end up in the journal."),
+    Setting("admin_session_idle_s", "int", "Sign out after idle", section="Security", advanced=True,
+            min=60, max=86400, unit="seconds"),
+    Setting("admin_session_max_s", "int", "Sign out after (any activity)", section="Security", advanced=True,
+            min=300, max=7 * 86400, unit="seconds"),
+    Setting("login_max_failures", "int", "Failed logins before blocking an IP", section="Security", advanced=True,
+            min=1, max=100, help="fail2ban also bans after 6 failed or blocked attempts in 15 minutes."),
+    Setting("login_window_s", "int", "Failed-login window", section="Security", advanced=True,
+            min=60, max=86400, unit="seconds"),
+    Setting("rate_limit_per_minute", "int", "Requests per minute per IP (MCP and webhook)", section="Security",
+            advanced=True, min=1, max=100000),
+    Setting("max_request_bytes", "int", "Largest request accepted", section="Security", advanced=True,
+            min=1024, max=16 * 1024 * 1024, unit="bytes"),
+]
+BY_NAME = {s.name: s for s in SETTINGS}
+SECTION_ORDER = ["Calls", "Email (SMTP)", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
+
+
+class SettingError(ValueError):
+    pass
+
+
+def parse(s: Setting, raw: str):
+    """Validate a value typed in the panel (or stored) and return its Python value."""
+    v = (raw or "").strip()
+    if s.kind == "bool":
+        return v.lower() in ("1", "true", "yes", "on")
+    if s.kind in ("int", "float"):
+        try:
+            n = int(v) if s.kind == "int" else float(v)
+        except ValueError:
+            raise SettingError("must be a number")
+        if (s.min is not None and n < s.min) or (s.max is not None and n > s.max):
+            raise SettingError(f"must be between {s.min:g} and {s.max:g}")
+        return n
+    if s.kind == "choice":
+        if v not in s.choices:
+            raise SettingError("not one of the choices")
+        return v
+    if s.kind == "email":
+        if v and not _EMAIL_RE.match(v):
+            raise SettingError("not an email address")
+        return v
+    if s.kind == "hosts":
+        hosts = [h.strip().lower().lstrip(".") for h in v.split(",") if h.strip()]
+        for h in hosts:
+            if not _HOST_RE.match(h):
+                raise SettingError(f"{h!r} is not a host name")
+        return hosts
+    if s.kind == "timezone":
+        from zoneinfo import ZoneInfo
+        try:
+            ZoneInfo(v)
+        except Exception:
+            raise SettingError("unknown time zone (use a name like America/Chicago)")
+        return v
+    if s.kind == "url":
+        if not re.match(r"^https?://[A-Za-z0-9.-]+(:\d+)?(/.*)?$", v):
+            raise SettingError("must be an http(s) URL")
+        return v.rstrip("/")
+    if len(v) > 255:
+        raise SettingError("too long")
+    return v
+
+
+def to_text(s: Setting, value) -> str:
+    if s.kind == "bool":
+        return "true" if value else "false"
+    if s.kind == "hosts":
+        return ",".join(value or [])
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return "" if value is None else str(value)
+
+
+def _decode(cfg: Config, s: Setting, stored: str):
+    if s.kind == "secret":
+        from .auth import decrypt
+        return decrypt(cfg, stored)
+    return parse(s, stored)
+
+
+# --- storage ------------------------------------------------------------------
+
+VERSION_KEY = "__version__"  # bumped on every change so other processes notice within REFRESH_EVERY_S
+
+
+def _bump(c, actor: str) -> None:
+    now = int(time.time())
+    stamp = str(time.time_ns())
+    if not c.execute("UPDATE settings SET value=?, updated_at=?, updated_by=? WHERE name=?",
+                     (stamp, now, actor, VERSION_KEY)).rowcount:
+        c.execute("INSERT INTO settings(name, value, updated_at, updated_by) VALUES (?,?,?,?)",
+                  (VERSION_KEY, stamp, now, actor))
+
+
+def overrides(db: Database) -> dict:
+    return {r["name"]: r for r in db.query("SELECT name, value, updated_at, updated_by FROM settings")}
+
+
+def put(cfg: Config, db: Database, name: str, value, actor: str) -> None:
+    """Save a parsed value (secrets are encrypted here) and apply it to cfg."""
+    s = BY_NAME[name]
+    if s.kind == "secret":
+        from .auth import encrypt
+        stored = encrypt(cfg, value)
+    else:
+        stored = to_text(s, value)
+    now = int(time.time())
+    with db.transaction() as c:
+        n = c.execute("UPDATE settings SET value=?, updated_at=?, updated_by=? WHERE name=?",
+                      (stored, now, actor, name)).rowcount
+        if not n:
+            c.execute("INSERT INTO settings(name, value, updated_at, updated_by) VALUES (?,?,?,?)",
+                      (name, stored, now, actor))
+        _bump(c, actor)
+    refresh(cfg, db, force=True)
+
+
+def reset(cfg: Config, db: Database, name: str, actor: str = "") -> bool:
+    with db.transaction() as c:
+        n = c.execute("DELETE FROM settings WHERE name=?", (name,)).rowcount
+        _bump(c, actor)
+    refresh(cfg, db, force=True)
+    return bool(n)
+
+
+# --- applying to the running Config -------------------------------------------
+
+_lock = threading.Lock()
+_state: dict[int, dict] = {}  # id(cfg) -> {"base": {...}, "sig": ..., "at": float, "errors": {...}}
+
+
+def _st(cfg: Config) -> dict:
+    return _state.setdefault(id(cfg), {"base": {s.name: getattr(cfg, s.name) for s in SETTINGS},
+                                       "sig": None, "at": 0.0, "errors": {}, "applied": False})
+
+
+def defaults(cfg: Config) -> dict:
+    """The env-file values (what a setting returns to when its saved value is removed)."""
+    with _lock:
+        return dict(_st(cfg)["base"])
+
+
+def errors(cfg: Config) -> dict:
+    with _lock:
+        return dict(_st(cfg)["errors"])
+
+
+def refresh(cfg: Config, db: Database, force: bool = False) -> bool:
+    """Apply saved settings to cfg. Cheap when nothing changed; returns True if values were (re)applied."""
+    now = time.monotonic()
+    with _lock:
+        st = _st(cfg)
+        if not force and now - st["at"] < REFRESH_EVERY_S:
+            return False
+        st["at"] = now
+        try:
+            row = db.one("SELECT value FROM settings WHERE name=?", (VERSION_KEY,))
+            sig = row["value"] if row else None
+        except Exception:
+            return False  # table missing (not migrated yet) or database down: keep current values
+        if not force and sig == st["sig"] and st["applied"]:
+            return False
+        rows = overrides(db)
+        errs = {}
+        for s in SETTINGS:
+            value = st["base"][s.name]
+            if s.name in rows:
+                try:
+                    value = _decode(cfg, s, rows[s.name]["value"])
+                except Exception as e:  # bad stored value or wrong data key: fall back to the default
+                    errs[s.name] = str(e)
+            setattr(cfg, s.name, value)
+        st["sig"], st["errors"], st["applied"] = sig, errs, True
+        return True

@@ -85,6 +85,12 @@ SQLite and with a scratch install and uninstall. Still to do for G1: run the sui
 MySQL (needs `/root/.my.cnf` filled in), then John's approval to replace the v0.4.0 service in production
 (import the SQLite data, same MCP URL, so Dante's subscriptions carry over).
 
+**Added to G1 at John's request (2026-12-12):** an admin switch for incoming calls: to Dante, by email to
+John (like Call4Me), or both; SMTP relay details are asked for by the install and editable in the panel.
+**Design rule (John, 2026-12-12):** everything that can be an option is an option in the admin panel, with
+an Advanced section for the more complicated settings. Only bootstrap values stay in the env file. Later
+phases (rules, scripts, contacts, approvals) follow the same rule.
+
 The current bridge service keeps running until the gateway takes over at G7, so Dante is never without texts. Because the gateway grows from the same code, cutover is an upgrade with a data migration, not a switch between two systems.
 
 ## Technology (decided 2026-12-12: pure Python)

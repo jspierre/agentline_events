@@ -46,6 +46,17 @@ class Config:
     login_window_s: int = 15 * 60
     # Set false only for local plain-HTTP development of the admin panel.
     cookie_secure: bool = True
+    # Outgoing email (call notifications), through an SMTP relay
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_security: str = "starttls"  # starttls | ssl | none
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    call_email_to: str = ""
+    timezone: str = "America/Chicago"
+    # Where incoming calls go: dante | email | both (admin panel setting)
+    call_routing: str = "dante"
     bind_host: str = "127.0.0.1"
     bind_port: int = 8791
     public_base_url: str = "https://dante.jlssrv.com"
@@ -112,6 +123,15 @@ class Config:
             login_max_failures=int(g("LOGIN_MAX_FAILURES", "5")),
             login_window_s=int(g("LOGIN_WINDOW_S", str(15 * 60))),
             cookie_secure=_bool(g("COOKIE_SECURE"), True),
+            smtp_host=g("SMTP_HOST"),
+            smtp_port=int(g("SMTP_PORT", "587") or 587),
+            smtp_security=g("SMTP_SECURITY", "starttls").lower(),
+            smtp_user=g("SMTP_USER"),
+            smtp_password=g("SMTP_PASSWORD"),
+            smtp_from=g("SMTP_FROM"),
+            call_email_to=g("CALL_EMAIL_TO"),
+            timezone=g("TIMEZONE", "America/Chicago"),
+            call_routing=g("CALL_ROUTING", "dante"),
             bind_host=g("BIND_HOST", "127.0.0.1"),
             bind_port=int(g("BIND_PORT", "8791")),
             public_base_url=g("PUBLIC_BASE_URL", "https://dante.jlssrv.com").rstrip("/"),
@@ -146,8 +166,19 @@ class Config:
         from .db import sqlite_url
         return self.database_url or sqlite_url(self.db_path)
 
+    @property
+    def smtp_configured(self) -> bool:
+        return bool(self.smtp_host and self.smtp_from and self.call_email_to)
+
     def validate_for_serving(self) -> list[str]:
         problems = []
+        if self.smtp_security not in ("starttls", "ssl", "none"):
+            problems.append("BRIDGE_SMTP_SECURITY must be starttls, ssl or none")
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(self.timezone)
+        except Exception:
+            problems.append(f"BRIDGE_TIMEZONE {self.timezone!r} is not a known time zone")
         if len(self.secret_key) < 32:
             problems.append("BRIDGE_SECRET_KEY must be set (at least 32 random characters)")
         if not self.data_key:

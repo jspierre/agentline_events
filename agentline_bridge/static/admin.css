@@ -23,3 +23,9 @@ input[type=text],input[type=password]{width:100%;padding:8px 10px;border:1px sol
 pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow:auto;font-size:13px}
 .filters a{margin-right:10px}
 .narrow{max-width:420px}
+.setting{padding:10px 0;border-bottom:1px solid var(--line)}.setting:last-child{border-bottom:0}
+.setting input[type=text],.setting input[type=password]{max-width:460px}
+.setting.has-error input{border-color:var(--bad)}.small{font-size:13px;margin-top:3px}
+label.check{display:block;color:var(--fg);font-size:14px;margin:4px 0}label.check.inline{display:inline;margin-left:6px}
+details summary{cursor:pointer}details[open] summary{margin-bottom:6px}
+button[disabled]{opacity:.5;cursor:not-allowed}

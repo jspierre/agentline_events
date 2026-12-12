@@ -145,3 +145,30 @@ worker_heartbeat = Table(
     Column("beat_at", Ts, nullable=False),
     Column("pid", Integer),
 )
+
+# --- Call routing to email (migration 0002) -------------------------------
+settings = Table(
+    "settings", metadata,
+    Column("name", String(64), primary_key=True),
+    Column("value", Text, nullable=False),
+    Column("updated_at", Ts, nullable=False),
+    Column("updated_by", String(64)),
+)
+
+email_outbox = Table(
+    "email_outbox", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("dedup_key", String(191), nullable=False),
+    Column("kind", String(32), nullable=False),
+    Column("to_addr", String(255), nullable=False),
+    Column("subject", String(255), nullable=False),
+    Column("body", BigText, nullable=False),
+    Column("status", String(16), nullable=False),  # pending | sent | dead
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("next_attempt_at", Ts, nullable=False),
+    Column("last_error", String(255)),
+    Column("created_at", Ts, nullable=False),
+    Column("sent_at", Ts),
+    UniqueConstraint("dedup_key", name="email_outbox_dedup"),
+    Index("email_outbox_due", "status", "next_attempt_at"),
+)

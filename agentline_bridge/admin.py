@@ -235,3 +235,118 @@ def account(user):
                 flash("Password changed. Please sign in again.")
                 return redirect(url_for("admin.login"))
     return render_template("admin/account.html", user=user)
+
+
+# --- settings (design rule: every option is editable here) -------------------
+
+@admin_bp.route("/settings", methods=["GET", "POST"])
+@login_required
+def settings_page(user):
+    from . import settings as S
+    cfg, db = _ctx()
+    errs: dict[str, str] = {}
+    if request.method == "POST":
+        changes = []
+        pending = []
+        for s in S.SETTINGS:
+            if request.form.get(f"reset_{s.name}"):
+                pending.append(("reset", s, None))
+                continue
+            if s.kind == "secret":
+                raw = request.form.get(s.name, "")
+                if raw:
+                    pending.append(("put", s, raw))
+                continue
+            if s.kind == "bool":
+                if f"present_{s.name}" not in request.form:
+                    continue
+                raw = "true" if request.form.get(s.name) else "false"
+            else:
+                if s.name not in request.form:
+                    continue
+                raw = request.form.get(s.name, "")
+            try:
+                value = S.parse(s, raw)
+            except S.SettingError as e:
+                errs[s.name] = str(e)
+                continue
+            if value != getattr(cfg, s.name):
+                pending.append(("put", s, value))
+        # Cross-field check: email routing needs a working email setup after this save.
+        if not errs:
+            future = {s.name: getattr(cfg, s.name) for s in S.SETTINGS}
+            base = S.defaults(cfg)
+            for op, s, value in pending:
+                future[s.name] = base[s.name] if op == "reset" else value
+            if future["call_routing"] in ("email", "both") and not (
+                    future["smtp_host"] and future["smtp_from"] and future["call_email_to"]):
+                errs["call_routing"] = "set the SMTP server, From address and 'Email calls to' first"
+        if not errs:
+            for op, s, value in pending:
+                if op == "reset":
+                    if S.reset(cfg, db, s.name, user["username"]):
+                        changes.append(s.name)
+                        auth.audit(db, user["username"], "setting.reset", {"name": s.name}, _ip())
+                else:
+                    S.put(cfg, db, s.name, value, user["username"])
+                    changes.append(s.name)
+                    shown = "(secret)" if s.kind == "secret" else S.to_text(s, value)
+                    auth.audit(db, user["username"], "setting.change", {"name": s.name, "value": shown}, _ip())
+            flash(f"Saved {len(changes)} change(s)." if changes else "Nothing changed.")
+            return redirect(url_for("admin.settings_page"))
+        flash("Not saved: please fix the highlighted settings.")
+    rows = S.overrides(db)
+    base = S.defaults(cfg)
+    stored_errors = S.errors(cfg)
+
+    def view(s):
+        cur = getattr(cfg, s.name)
+        return {"s": s, "value": "" if s.kind == "secret" else S.to_text(s, cur),
+                "is_set": bool(cur) if s.kind == "secret" else None,
+                "default": "(hidden)" if s.kind == "secret" else (S.to_text(s, base[s.name]) or "(empty)"),
+                "override": rows.get(s.name),
+                "error": errs.get(s.name) or stored_errors.get(s.name),
+                "posted": request.form.get(s.name) if request.method == "POST" and s.kind != "secret" else None}
+
+    basic, advanced = {}, {}
+    for s in S.SETTINGS:
+        (advanced if s.advanced else basic).setdefault(s.section, []).append(view(s))
+    order = lambda d: [(sec, d[sec]) for sec in S.SECTION_ORDER if sec in d]  # noqa: E731
+    return render_template("admin/settings.html", user=user, basic=order(basic), advanced=order(advanced),
+                           smtp_ok=cfg.smtp_configured, has_errors=bool(errs)), (400 if errs else 200)
+
+
+@admin_bp.post("/settings/test-email")
+@login_required
+def test_email(user):
+    from .mailer import queue
+    cfg, db = _ctx()
+    if not cfg.smtp_configured:
+        flash("Set the SMTP server, From address and 'Email calls to' first.")
+        return redirect(url_for("admin.settings_page"))
+    queue(db, dedup_key=f"test:{time.time_ns()}", kind="test", to_addr=cfg.call_email_to,
+          subject="Dante gateway: test email",
+          body="This is a test from the Dante gateway admin panel. Email for calls is working.\n")
+    auth.audit(db, user["username"], "email.test", {}, _ip())
+    flash("Test email queued. Check the Email page for the result in a few seconds.")
+    return redirect(url_for("admin.emails"))
+
+
+@admin_bp.get("/emails")
+@login_required
+def emails(user):
+    cfg, db = _ctx()
+    rows = db.query("SELECT id, kind, to_addr, subject, status, attempts, last_error, created_at, sent_at "
+                    "FROM email_outbox ORDER BY id DESC LIMIT 200")
+    return render_template("admin/emails.html", user=user, rows=rows, smtp_ok=cfg.smtp_configured)
+
+
+@admin_bp.post("/emails/<int:eid>/retry")
+@login_required
+def retry_email(user, eid):
+    _, db = _ctx()
+    n = db.execute("UPDATE email_outbox SET status='pending', attempts=0, next_attempt_at=? "
+                   "WHERE id=? AND status='dead'", (int(time.time()), eid)).rowcount
+    auth.audit(db, user["username"], "email.retry", {"email_id": eid, "requeued": n}, _ip())
+    flash("Requeued." if n else "Nothing to requeue.")
+    return redirect(url_for("admin.emails"))

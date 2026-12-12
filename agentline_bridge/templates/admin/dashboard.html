@@ -6,6 +6,7 @@
 <div class="stat"><b>{{ counts.get('delivered', 0) }}</b><span>Delivered (24 h)</span></div>
 <div class="stat"><b class="{{ 'warn' if counts.get('pending') }}">{{ counts.get('pending', 0) }}</b><span>Pending (24 h)</span></div>
 <div class="stat"><b class="{{ 'bad' if dead }}">{{ dead }}</b><span>Dead letters (all)</span></div>
+<div class="stat"><b>{{ {'dante':'Dante','email':'Email','both':'Dante + email'}[cfg.call_routing] }}</b><span>Incoming calls go to{% if cfg.call_routing != 'dante' and not cfg.smtp_configured %} <span class="bad">(email not set up: Dante)</span>{% endif %}</span></div>
 <div class="stat"><b class="{{ 'ok' if cfg.agentline_webhook_enabled else 'muted' }}">{{ 'On' if cfg.agentline_webhook_enabled else 'Off' }}</b><span>AgentLine receiver</span></div>
 </div>
 <h2>Active subscriptions</h2>

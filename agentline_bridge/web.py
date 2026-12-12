@@ -31,10 +31,20 @@ WORKER_STALE_S = 60
 
 
 class RateLimiter:
-    def __init__(self, per_minute: int):
-        self.per_minute = per_minute
+    def __init__(self, per_minute, cfg: Config | None = None):
+        self._per_minute = per_minute
+        self.cfg = cfg  # when given, the limit follows the live admin setting
         self.hits: dict[str, deque] = defaultdict(deque)
         self.lock = threading.Lock()
+
+    @property
+    def per_minute(self) -> int:
+        return self.cfg.rate_limit_per_minute if self.cfg else self._per_minute
+
+    @per_minute.setter
+    def per_minute(self, v):
+        self._per_minute = v
+        self.cfg = None
 
     def allow(self, key: str) -> bool:
         now = time.monotonic()
@@ -75,9 +85,19 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
                                            dev_allow_local=cfg.dev_allow_local_callbacks)
     subs = SubscriptionManager(cfg, db, transport)
     mcp = McpHandler(cfg, db, subs)
-    limiter = RateLimiter(cfg.rate_limit_per_minute)
+    limiter = RateLimiter(cfg.rate_limit_per_minute, cfg)
     app.extensions["bridge"] = {"cfg": cfg, "db": db, "transport": transport, "limiter": limiter}
     csrf = CSRFProtect(app)
+    from . import settings as settings_mod
+    settings_mod.refresh(cfg, db, force=True)
+
+    @app.before_request
+    def apply_settings():
+        if settings_mod.refresh(cfg, db):
+            app.config["MAX_CONTENT_LENGTH"] = cfg.max_request_bytes
+            app.config["PERMANENT_SESSION_LIFETIME"] = cfg.admin_session_max_s
+            transport.timeout = cfg.callback_timeout_s
+            transport.allowlist = cfg.callback_host_allowlist
 
     def client_ip() -> str:
         return request.remote_addr or "?"

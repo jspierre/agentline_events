@@ -1,0 +1,51 @@
+{% extends "admin/base.html" %}
+{% macro field(v) %}{% set s = v.s %}
+<div class="setting{{ ' has-error' if v.error }}">
+  <label for="f_{{ s.name }}">{{ s.label }}{% if s.unit %} <span class="muted">({{ s.unit }})</span>{% endif %}</label>
+  {% if s.kind == 'bool' %}
+    <input type="hidden" name="present_{{ s.name }}" value="1">
+    <label class="check"><input type="checkbox" id="f_{{ s.name }}" name="{{ s.name }}" value="1" {{ 'checked' if v.value == 'true' }}> On</label>
+  {% elif s.kind == 'choice' %}
+    {% for key, text in s.choices.items() %}
+    <label class="check"><input type="radio" name="{{ s.name }}" value="{{ key }}" {{ 'checked' if (v.posted or v.value) == key }}> {{ text }}</label>
+    {% endfor %}
+  {% elif s.kind == 'secret' %}
+    <input type="password" id="f_{{ s.name }}" name="{{ s.name }}" autocomplete="new-password" placeholder="{{ 'set (leave blank to keep)' if v.is_set else 'not set' }}">
+  {% else %}
+    <input type="text" id="f_{{ s.name }}" name="{{ s.name }}" value="{{ v.posted if v.posted is not none else v.value }}" {{ 'inputmode=numeric' if s.kind in ('int','float') }}>
+  {% endif %}
+  {% if v.error %}<div class="bad small">{{ v.error }}</div>{% endif %}
+  {% if s.help %}<div class="muted small">{{ s.help }}</div>{% endif %}
+  {% if s.warn %}<div class="warn small">{{ s.warn }}</div>{% endif %}
+  <div class="muted small">
+    {% if v.override %}Changed by {{ v.override.updated_by or '?' }} {{ v.override.updated_at|ts }}.
+      <label class="check inline"><input type="checkbox" name="reset_{{ s.name }}" value="1"> use the default ({{ v.default }})</label>
+    {% else %}Default from the config file.{% endif %}
+  </div>
+</div>
+{% endmacro %}
+{% block body %}
+<h1>Settings</h1>
+<p class="muted">Changes take effect within a few seconds and are recorded in the audit log.</p>
+<form method="post" autocomplete="off">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% for section, items in basic %}
+<div class="card"><h2>{{ section }}</h2>
+{% for v in items %}{{ field(v) }}{% endfor %}
+{% if section == 'Email (SMTP)' %}<p class="muted small">Email is {{ 'set up' if smtp_ok else 'not set up yet' }}.
+Use "Send a test email" below after saving.</p>{% endif %}
+</div>
+{% endfor %}
+<details class="card" {{ 'open' if has_errors }}><summary><b>Advanced</b> <span class="muted">delivery, subscriptions, data retention, security, AgentLine</span></summary>
+{% for section, items in advanced %}
+<h2>{{ section }}</h2>
+{% for v in items %}{{ field(v) }}{% endfor %}
+{% endfor %}
+</details>
+<p><button class="primary">Save settings</button></p>
+</form>
+<form method="post" action="{{ url_for('admin.test_email') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button {{ 'disabled' if not smtp_ok }}>Send a test email</button></form>
+<p class="muted small">Kept in the config file on the server (not editable here): database connection, encryption and
+session keys, listening address, the MCP URL token and the AgentLine webhook signing secret.</p>
+{% endblock %}

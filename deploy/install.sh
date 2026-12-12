@@ -8,6 +8,8 @@
 #   --sqlite          use a SQLite file instead of MySQL (development without MySQL access)
 #   --test-db         also create a <db>_test MySQL database (development instances)
 #   --dev             development instance: plain-HTTP cookies, local callbacks allowed
+#   --smtp            ask for the SMTP (email) details even if they are already set
+#   --no-smtp         don't ask for SMTP details (set them later in the admin panel)
 #
 # Sets up everything the gateway needs outside its folder and records it in
 # /var/lib/NAME/install-manifest.txt for deploy/uninstall.sh:
@@ -26,6 +28,7 @@ APACHE=0
 USE_SQLITE=0
 TEST_DB=0
 DEV=0
+SMTP_ASK=auto
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 while [[ $# -gt 0 ]]; do
@@ -36,7 +39,9 @@ while [[ $# -gt 0 ]]; do
     --sqlite) USE_SQLITE=1; shift ;;
     --test-db) TEST_DB=1; shift ;;
     --dev) DEV=1; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    --smtp) SMTP_ASK=yes; shift ;;
+    --no-smtp) SMTP_ASK=no; shift ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -173,6 +178,36 @@ fi
 
 # 7. Schema migrations
 sudo -u "$INSTANCE" env BRIDGE_ENV_FILE="$ENVF" bash -c "cd '$APP_DIR' && '$VENV/bin/python' -m agentline_bridge init-db"
+
+# 7b. Email (SMTP) for call notifications. Stored as admin panel settings (password encrypted);
+#     everything here can be changed later at /admin/settings.
+app_cli() { sudo -u "$INSTANCE" env BRIDGE_ENV_FILE="$ENVF" bash -c "cd '$APP_DIR' && '$VENV/bin/python' -m agentline_bridge $*"; }
+if [[ "$SMTP_ASK" != no && -t 0 ]]; then
+  if [[ "$SMTP_ASK" == yes ]] || ! app_cli settings list | grep -qE '^smtp_host +[^ (]'; then
+    echo
+    echo "Email for incoming calls (SMTP). Leave the server blank to skip; you can set it in the admin panel later."
+    read -r -p "  SMTP server (e.g. smtp.example.com): " S_HOST
+    if [[ -n "$S_HOST" ]]; then
+      read -r -p "  Port [587]: " S_PORT; S_PORT="${S_PORT:-587}"
+      read -r -p "  Security: starttls, ssl or none [starttls]: " S_SEC; S_SEC="${S_SEC:-starttls}"
+      read -r -p "  Username (blank if none): " S_USER
+      S_PASS=""
+      if [[ -n "$S_USER" ]]; then read -r -s -p "  Password: " S_PASS; echo; fi
+      read -r -p "  From address: " S_FROM
+      read -r -p "  Send call messages to: " S_TO
+      for kv in "smtp_host=$S_HOST" "smtp_port=$S_PORT" "smtp_security=$S_SEC" "smtp_user=$S_USER" \
+                "smtp_from=$S_FROM" "call_email_to=$S_TO"; do
+        k="${kv%%=*}"; v="${kv#*=}"
+        printf '%s\n' "$v" | app_cli settings set "$k" >/dev/null || echo "WARNING: $k not saved (fix it in the admin panel)" >&2
+      done
+      if [[ -n "$S_PASS" ]]; then
+        printf '%s\n' "$S_PASS" | app_cli settings set smtp_password >/dev/null || echo "WARNING: SMTP password not saved" >&2
+      fi
+      unset S_PASS
+      echo "  Saved. Incoming calls still go to Dante until you choose email at /admin/settings."
+    fi
+  fi
+fi
 
 # 8. systemd units
 HARD="$(sed -e "s|@INSTANCE@|$INSTANCE|g" "$APP_DIR/deploy/hardening.conf")"

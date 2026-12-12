@@ -74,12 +74,13 @@ MAX_TRANSCRIPT_TURNS = 60
 MAX_TRANSCRIPT_CHARS = 8000
 
 
-def _transcript(raw) -> list[dict]:
+def _transcript(raw, max_turns: int = MAX_TRANSCRIPT_TURNS, max_chars: int = MAX_TRANSCRIPT_CHARS) -> list[dict]:
     """Normalize AgentLine's transcript ([{role, text}, ...]) and cap its size."""
+    MAX_TRANSCRIPT_CHARS = max_chars  # noqa: N806 (shadows the module default for this call)
     out, total = [], 0
     if not isinstance(raw, list):
         return out
-    for turn in raw[:MAX_TRANSCRIPT_TURNS]:
+    for turn in raw[:max_turns]:
         if not isinstance(turn, dict):
             continue
         role = str(turn.get("role") or turn.get("speaker") or "unknown")[:20]
@@ -154,6 +155,30 @@ def record_receipt(db: Database, cfg: Config, *, event_type, provider_event_id, 
                (int(time.time()), event_type, provider_event_id, 1 if sig_ok else 0, outcome, remote, raw_text))
 
 
+EMAILED_CALL_TYPES = ("call.completed", "call.failed")
+
+
+def route_call(db: Database, cfg: Config, env: dict, etype: str, eid: str, data: dict):
+    """Apply the call-routing setting. Returns (send_to_dante, emailed) where emailed is
+    True (queued now), False (already queued: duplicate) or None (no email for this event)."""
+    from .mailer import EMAIL_MAX_CHARS, EMAIL_MAX_TURNS, build_call_email, queue
+    routing = cfg.call_routing
+    wants_email = routing in ("email", "both")
+    if wants_email and not cfg.smtp_configured:
+        log.warning("call routing is %r but email is not set up; sending the call to Dante instead", routing)
+        return True, None
+    emailed = None
+    if wants_email and etype in EMAILED_CALL_TYPES:
+        p = env.get("payload") if isinstance(env.get("payload"), dict) else {}
+        transcript = _transcript({**env, **p}.get("transcript"), EMAIL_MAX_TURNS, EMAIL_MAX_CHARS)
+        subject, body = build_call_email(etype, data, transcript, cfg)
+        emailed = queue(db, dedup_key=f"call:{eid}", kind=etype, to_addr=cfg.call_email_to,
+                        subject=subject, body=body)
+        if emailed:
+            log.info("call email queued type=%s from=%s", etype, mask_phone(str(data.get("from") or "")))
+    return routing in ("dante", "both"), emailed
+
+
 def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote: str) -> tuple[int, dict]:
     """Returns (http_status, json_body). 2xx only after durable acceptance."""
     h = {k.lower(): v for k, v in headers.items()}
@@ -206,6 +231,15 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
         # No provider id: derive one from the body so retries still dedupe.
         eid = "sha256:" + hashlib.sha256(raw).hexdigest()
         data["providerEventId"] = None
+    if etype.startswith("call."):
+        to_dante, emailed = route_call(db, cfg, env, etype, eid, data)
+        if not to_dante:
+            dup = emailed is False
+            outcome = "duplicate" if dup else ("emailed" if emailed else "routed_email")
+            record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome=outcome,
+                           raw=raw, remote=remote)
+            log.info("agentline webhook type=%s provider_id=%s -> %s", etype, eid, outcome)
+            return 200, {"ok": True, "duplicate": dup}
     res = enqueue_event(db, cfg, name=name, data=data, source="agentline", provider_event_id=eid,
                         occurred_at=occurred)
     record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True,

@@ -38,6 +38,10 @@ def main(argv=None) -> int:
     ad = sp.add_parser("admin", help="manage admin panel users")
     ad.add_argument("action", choices=["create", "reset-totp", "set-password", "disable", "enable", "list"])
     ad.add_argument("username", nargs="?")
+    st = sp.add_parser("settings", help="show or change admin panel settings (secrets read from stdin)")
+    st.add_argument("action", choices=["list", "set", "unset"])
+    st.add_argument("name", nargs="?")
+    st.add_argument("value", nargs="?", help="omit for secrets: the value is read from stdin")
     mg = sp.add_parser("migrate-from-sqlite", help="copy data from a v0.x SQLite database into this database")
     mg.add_argument("path")
     e = sp.add_parser("emit-test", help="queue a synthetic sms.received event")
@@ -108,10 +112,14 @@ def main(argv=None) -> int:
         return 2
 
     db = Database(cfg.db_url)
+    from . import settings as settings_mod
+    settings_mod.refresh(cfg, db, force=True)  # panel settings apply to CLI commands too
     if args.cmd == "init-db":
         print(f"database {db.engine.url.render_as_string(hide_password=True)} at revision {current_revision(db.engine)}")
     elif args.cmd == "admin":
         return _admin(args, cfg, db)
+    elif args.cmd == "settings":
+        return _settings(args, cfg, db)
     elif args.cmd == "migrate-from-sqlite":
         from .migrate_sqlite import migrate
         print(json.dumps(migrate(args.path, db), indent=2))
@@ -199,6 +207,42 @@ def _admin(args, cfg, db) -> int:
         print("error:", e, file=sys.stderr)
         return 1
     _print_totp(uri)
+    return 0
+
+
+def _settings(args, cfg, db) -> int:
+    from . import settings as S
+    if args.action == "list":
+        rows = S.overrides(db)
+        for s in S.SETTINGS:
+            cur = getattr(cfg, s.name)
+            shown = ("(set)" if cur else "(not set)") if s.kind == "secret" else S.to_text(s, cur)
+            src = "panel" if s.name in rows else "config file"
+            print(f"{s.name:28} {shown:40} [{src}]{'  advanced' if s.advanced else ''}")
+        return 0
+    if args.name not in S.BY_NAME:
+        print(f"unknown setting {args.name!r}; see 'settings list'", file=sys.stderr)
+        return 2
+    s = S.BY_NAME[args.name]
+    if args.action == "unset":
+        S.reset(cfg, db, s.name, "cli")
+        print(f"{s.name} back to the config-file default")
+        return 0
+    raw = args.value
+    if raw is None:
+        raw = sys.stdin.readline().rstrip("\n")
+    elif s.kind == "secret":
+        print("pass secrets on stdin, not the command line", file=sys.stderr)
+        return 2
+    try:
+        value = raw if s.kind == "secret" else S.parse(s, raw)
+    except S.SettingError as e:
+        print(f"{s.name}: {e}", file=sys.stderr)
+        return 2
+    S.put(cfg, db, s.name, value, "cli")
+    from .auth import audit
+    audit(db, "cli", "setting.change", {"name": s.name, "value": "(secret)" if s.kind == "secret" else S.to_text(s, value)})
+    print(f"{s.name} saved")
     return 0
 
 

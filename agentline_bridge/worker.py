@@ -13,7 +13,9 @@ import time
 
 from .config import Config
 from .db import Database
+from . import settings as settings_mod
 from .delivery import DeliveryWorker
+from .mailer import Mailer
 from .netguard import SafeTransport
 
 log = logging.getLogger("bridge")
@@ -30,9 +32,11 @@ def heartbeat(db: Database, name: str = "delivery") -> None:
 
 def run(cfg: Config) -> None:
     db = Database(cfg.db_url)
+    settings_mod.refresh(cfg, db, force=True)
     transport = SafeTransport(timeout=cfg.callback_timeout_s, allowlist=cfg.callback_host_allowlist,
                               dev_allow_local=cfg.dev_allow_local_callbacks)
     w = DeliveryWorker(cfg, db, transport)
+    mailer = Mailer(cfg, db)
 
     def stop(signum, _frame):
         log.info("signal %s: worker stopping", signum)
@@ -51,7 +55,11 @@ def run(cfg: Config) -> None:
             except Exception:
                 log.exception("heartbeat failed")
         try:
+            if settings_mod.refresh(cfg, db):
+                transport.timeout = cfg.callback_timeout_s
+                transport.allowlist = cfg.callback_host_allowlist
             w.run_once()
+            mailer.run_once()
         except Exception:
             log.exception("delivery loop error")
         w.wake.wait(1.0)
