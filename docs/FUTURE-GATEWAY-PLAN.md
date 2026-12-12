@@ -255,7 +255,7 @@ trust levels with effects (unknown/low: outgoing texts held and flagged incoming
 from the per-sender limit, contact details protected), one-text approvals by code or panel. Not built from
 the original outgoing list: quiet hours, per-recipient volume limits, link checks, loop protection.
 
-**Costs.** Texts beyond the plan's 400 a month are $0.02 each (incoming too); system texts count. Requested
+**Costs.** The account has no subscription plan (AgentLine's balance endpoint, checked 2026-12-12), so every text is paid from the balance at AgentLine's rates (incoming too); system texts count. Requested
 by John; capped by the restricted-reply cooldown and the notification cap.
 
 ## Open decisions for John
