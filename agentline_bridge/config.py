@@ -51,6 +51,11 @@ class Config:
     store_raw_webhooks: bool = True
     # Phase 2 is off until John authorizes connecting the AgentLine webhook.
     agentline_webhook_enabled: bool = False
+    # Inbound call policy: "off" or "all" (hang up every incoming call). Needs the API key.
+    hangup_inbound_calls: str = "off"
+    agentline_api_key: str = ""
+    hangup_attempts: int = 3
+    hangup_timeout_s: float = 5.0
     subscription_default_ttl_s: int = 72 * 3600
     subscription_max_ttl_s: int = 30 * 24 * 3600
     max_subscriptions: int = 20
@@ -98,6 +103,8 @@ class Config:
             agentline_signature_header=g("AGENTLINE_SIGNATURE_HEADER", "X-Webhook-Signature"),
             store_raw_webhooks=_bool(g("STORE_RAW_WEBHOOKS"), True),
             agentline_webhook_enabled=_bool(g("AGENTLINE_WEBHOOK_ENABLED"), False),
+            hangup_inbound_calls=g("HANGUP_INBOUND_CALLS", "off").strip().lower(),
+            agentline_api_key=g("AGENTLINE_API_KEY"),
             subscription_default_ttl_s=int(g("SUB_DEFAULT_TTL_S", str(72 * 3600))),
             subscription_max_ttl_s=int(g("SUB_MAX_TTL_S", str(30 * 24 * 3600))),
             max_subscriptions=int(g("MAX_SUBSCRIPTIONS", "20")),
@@ -120,4 +127,8 @@ class Config:
             problems.append("BRIDGE_MCP_PATH_TOKEN must be set (at least 32 random URL-safe characters)")
         if self.dev_allow_local_callbacks and self.bind_host not in ("127.0.0.1", "::1", "localhost"):
             problems.append("BRIDGE_DEV_ALLOW_LOCAL_CALLBACKS may only be used with a loopback bind address")
+        if self.hangup_inbound_calls not in ("off", "all"):
+            problems.append("BRIDGE_HANGUP_INBOUND_CALLS must be 'off' or 'all'")
+        if self.hangup_inbound_calls == "all" and not self.agentline_api_key:
+            problems.append("BRIDGE_HANGUP_INBOUND_CALLS=all needs BRIDGE_AGENTLINE_API_KEY")
         return problems

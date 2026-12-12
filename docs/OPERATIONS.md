@@ -91,6 +91,13 @@ python3 -m agentline_bridge receipts [--raw]                     # what AgentLin
 
 `set` generates a new signing secret, saves it, enables the receiver and restarts the bridge before registering the webhook, so no early events are rejected. AgentLine allows one webhook per agent: `set` replaces any existing one (it prints the current config first). After the payload format is confirmed, set `BRIDGE_STORE_RAW_WEBHOOKS=false`.
 
+## Phone calls
+
+- AgentLine's own voice answers calls and takes messages. Its greeting and instructions are agent settings in AgentLine (`initial_greeting`, `system_prompt`), not in this repo. Every change made from here saved the previous values to `/var/lib/agentline-bridge/agent-settings-before-*.json`.
+- `call.completed` (with transcript) goes to Dante if he is subscribed (`subs`).
+- The hang-up policy (`BRIDGE_HANGUP_INBOUND_CALLS=all`) exists but is off: AgentLine's hang-up endpoint did not disconnect callers. `python3 -m agentline_bridge calls` lists any hang-up attempts.
+- `agentline-webhook call-wake on|off --confirm` toggles AgentLine's `call_wake` capability (currently off).
+
 ## Uninstall
 
 `deploy/uninstall.sh` (prompts before deleting data; writes a final backup to /root first). See README.

@@ -10,8 +10,9 @@ Incoming SMS ─► AgentLine ─(signed webhook, Phase 2)─► this bridge ─
                                                                      existing AgentLine MCP ◄┘ ─► reply SMS
 ```
 
-Status (v0.2.1, 2026-12-12): **in production.** The AgentLine webhook is connected; a real text to
-Dante's number activated his dot, and he replied by SMS about 40 seconds after it was sent.
+Status (v0.4.0, 2026-12-12): **in production.** The AgentLine webhook is connected; a real text to
+Dante's number activated his dot, and he replied by SMS about 40 seconds after it was sent. Calls are
+answered by AgentLine's voice, which takes a message; the transcript is sent to Dante when the call ends.
 Acceptance results: `docs/POC-TESTS.md`.
 
 ## Architecture
@@ -26,6 +27,7 @@ Acceptance results: `docs/POC-TESTS.md`.
   retries with exponential backoff, dead letters, cleanup and retention.
 - `netguard.py`: callback URL rules and the SSRF-safe transport (public IPs only, pinned IP, no redirects).
 - `signing.py`: Standard Webhooks HMAC-SHA256.
+- `call_policy.py`: optional hang-up of inbound calls (off; AgentLine's hang-up did not disconnect callers).
 - `agentline.py`: AgentLine signature check, dedup, translation to MCP events; `agentline_admin.py`: CLI to show/test/set/delete the AgentLine webhook.
 - `__main__.py`: CLI for admin tasks and synthetic events. There are no admin HTTP endpoints.
 

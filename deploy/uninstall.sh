@@ -59,6 +59,7 @@ if [[ $BACKUP -eq 1 && ( -d "$STATE_DIR" || -d "$ETC_DIR" ) ]]; then
       fi
     fi
     [[ -f "$ETC_DIR/bridge.env" ]] && cp -p "$ETC_DIR/bridge.env" "$TMP/"
+    cp -p "$STATE_DIR"/agent-settings-before-*.json "$TMP/" 2>/dev/null || true
     (umask 077; tar -C "$TMP" -czf "$OUT" .)
     rm -rf "$TMP"
     echo "backup written: $OUT (contains secrets; mode 0600)"
@@ -141,4 +142,7 @@ Left for John (JLSAdmin / manual):
   - If the production AgentLine webhook points at this bridge, remove it:
       DELETE https://api.agentline.cloud/v1/webhooks?agent_id=<agent id>
   - In ChatGPT, remove the "AgentLine Events" plugin (ChatGPT > Plugins).
+  - Dante's AgentLine voice prompt and greeting were changed to message-taking (2026-12-12). The
+    previous values are in agent-settings-before-*.json inside the final backup; restore them with
+    PATCH https://api.agentline.cloud/v1/agents/<agent id> if wanted.
 MSG

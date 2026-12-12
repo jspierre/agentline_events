@@ -170,6 +170,7 @@ class DeliveryWorker:
                 c.execute("DELETE FROM deliveries WHERE event_id=?", (eid,))
                 c.execute("DELETE FROM events WHERE event_id=?", (eid,))
             c.execute("DELETE FROM webhook_receipts WHERE received_at<?", (cutoff,))
+            c.execute("DELETE FROM call_hangups WHERE received_at<?", (cutoff,))
             gone = c.execute("DELETE FROM subscriptions WHERE status<>'active' AND refreshed_at<? AND id NOT IN "
                              "(SELECT subscription_id FROM deliveries)", (cutoff,)).rowcount
         result = {"expired": exp, "cancelled": canc, "events_pruned": len(old), "subscriptions_pruned": gone}

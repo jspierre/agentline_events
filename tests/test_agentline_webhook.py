@@ -105,12 +105,21 @@ class Receiver(unittest.TestCase):
         env = {"event_type": "call.completed", "event_id": "evt_c1", "agent_id": "agt_test",
                "created_at": "2026-12-12T07:05:00Z",
                "payload": {"call_id": "call_9", "from_number": "+15045550123", "duration_seconds": 42,
-                           "status": "completed"}}
+                           "status": "completed",
+                           "transcript": [{"role": "agent", "text": "Hi, this is Dante."},
+                                          {"role": "user", "text": "Tell him Sam called."}]}}
         self.assertEqual(self.post(env)[0], 200)
         self.bridge.app.worker.run_once()
         _, msg = self.rx.events[0]
         self.assertEqual(msg["name"], "call.completed")
         self.assertEqual((msg["data"]["callId"], msg["data"]["durationSeconds"]), ("call_9", 42))
+        self.assertEqual(msg["data"]["transcript"][1], {"role": "user", "text": "Tell him Sam called."})
+
+    def test_transcript_cap(self):
+        from agentline_bridge.agentline import _transcript, MAX_TRANSCRIPT_CHARS
+        t = _transcript([{"role": "user", "text": "x" * 5000}, {"role": "user", "text": "y" * 5000}, "junk"])
+        self.assertLessEqual(sum(len(x["text"]) for x in t), MAX_TRANSCRIPT_CHARS + 20)
+        self.assertTrue(t[-1]["text"].endswith("[truncated]"))
 
     def test_not_acknowledged_if_storage_fails(self):
         with mock.patch("agentline_bridge.agentline.enqueue_event", side_effect=RuntimeError("disk full")):

@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from .config import Config
 from .db import Database
 from .delivery import enqueue_event
+from .call_policy import hang_up_async, should_hang_up
 from .logutil import mask_phone
 from .subscriptions import iso
 
@@ -67,6 +68,28 @@ def _norm_time(v) -> str:
         except ValueError:
             pass
     return iso(time.time())
+
+
+MAX_TRANSCRIPT_TURNS = 60
+MAX_TRANSCRIPT_CHARS = 8000
+
+
+def _transcript(raw) -> list[dict]:
+    """Normalize AgentLine's transcript ([{role, text}, ...]) and cap its size."""
+    out, total = [], 0
+    if not isinstance(raw, list):
+        return out
+    for turn in raw[:MAX_TRANSCRIPT_TURNS]:
+        if not isinstance(turn, dict):
+            continue
+        role = str(turn.get("role") or turn.get("speaker") or "unknown")[:20]
+        text = str(turn.get("text") or turn.get("content") or "")
+        if total + len(text) > MAX_TRANSCRIPT_CHARS:
+            out.append({"role": role, "text": text[:max(MAX_TRANSCRIPT_CHARS - total, 0)] + " [truncated]"})
+            break
+        total += len(text)
+        out.append({"role": role, "text": text})
+    return out
 
 
 def translate(envelope: dict, cfg: Config) -> tuple[str, dict, str]:
@@ -114,6 +137,8 @@ def translate(envelope: dict, cfg: Config) -> tuple[str, dict, str]:
         "occurredAt": occurred,
         "synthetic": False,
     }
+    if etype == "call.completed":
+        data["transcript"] = _transcript(src.get("transcript"))
     if isinstance(data["failureReason"], dict):
         data["failureReason"] = json.dumps(data["failureReason"])[:500]
     return FORWARDED[etype], data, occurred
@@ -168,6 +193,15 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
         log.info("agentline webhook type=%s acknowledged (not forwarded)", etype)
         return 200, {"ok": True}
     name, data, occurred = translate(env, cfg)
+    if etype == "call.received" and should_hang_up(cfg, data):
+        # Policy: hang up every inbound call; log only, Dante is not notified.
+        dup = eid and db.one("SELECT 1 FROM webhook_receipts WHERE provider_event_id=? AND outcome='hangup'",
+                             (eid,))
+        record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True,
+                       outcome="duplicate" if dup else "hangup", raw=raw, remote=remote)
+        if not dup:
+            hang_up_async(cfg, db, data["callId"], data.get("from"))
+        return 200, {"ok": True, "duplicate": bool(dup)}
     if not eid:
         # No provider id: derive one from the body so retries still dedupe.
         eid = "sha256:" + hashlib.sha256(raw).hexdigest()

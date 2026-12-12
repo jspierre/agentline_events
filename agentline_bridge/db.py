@@ -78,6 +78,21 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX webhook_receipts_time ON webhook_receipts(received_at);
     """,
+    # 3: inbound calls the bridge hung up (call policy)
+    """
+    CREATE TABLE call_hangups (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        call_id     TEXT NOT NULL,
+        caller      TEXT,
+        received_at INTEGER NOT NULL,
+        finished_at INTEGER NOT NULL,
+        outcome     TEXT NOT NULL,      -- hung_up | failed
+        http_status INTEGER,
+        error       TEXT,
+        attempts    INTEGER NOT NULL
+    );
+    CREATE INDEX call_hangups_time ON call_hangups(received_at);
+    """,
 ]
 
 

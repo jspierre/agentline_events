@@ -113,6 +113,19 @@ def run(args, env_file: str) -> int:
             _restart(service)
             return 1
         return 0
+    if args.action == "call-wake":
+        # Re-register the same URL and secret, changing only the call_wake capability.
+        secret = vals.get("BRIDGE_AGENTLINE_WEBHOOK_SECRET", "")
+        if not secret:
+            raise SystemExit("no webhook secret configured; run 'set' first")
+        url = vals.get("BRIDGE_PUBLIC_BASE_URL", "https://dante.jlssrv.com").rstrip("/") + "/webhooks/agentline"
+        on = args.value == "on"
+        body = {"url": url, "agent_id": agent, "secret": secret,
+                "signature_header": vals.get("BRIDGE_AGENTLINE_SIGNATURE_HEADER", "X-Webhook-Signature"),
+                "capabilities": {"call_wake": on}}
+        status, resp = _api(vals, "POST", "/v1/webhooks", body)
+        print(f"call_wake {'on' if on else 'off'}:", status, json.dumps(_redact(resp), indent=2))
+        return 0 if status < 300 else 1
     if args.action == "delete":
         status, resp = _api(vals, "DELETE", "/v1/webhooks" + q)
         print("delete webhook:", status, json.dumps(_redact(resp)))

@@ -40,8 +40,11 @@ def main(argv=None) -> int:
     r = sp.add_parser("retry-dead", help="requeue dead-lettered deliveries")
     r.add_argument("--id", type=int, help="one delivery id (default: all)")
     sp.add_parser("cleanup", help="expire subscriptions and prune old events now")
+    hc = sp.add_parser("calls", help="list inbound calls the bridge hung up")
+    hc.add_argument("--limit", type=int, default=20)
     w = sp.add_parser("agentline-webhook", help="show/test/set/delete the AgentLine webhook (run as root)")
-    w.add_argument("action", choices=["show", "test", "set", "delete"])
+    w.add_argument("action", choices=["show", "test", "set", "delete", "call-wake"])
+    w.add_argument("value", nargs="?", choices=["on", "off"], help="for call-wake")
     w.add_argument("--confirm", action="store_true", help="required for set and delete")
     w.add_argument("--service", default="agentline-bridge")
     rc = sp.add_parser("receipts", help="list recent AgentLine webhook receipts")
@@ -98,6 +101,12 @@ def main(argv=None) -> int:
             n = db.execute("UPDATE deliveries SET status='pending', attempts=0, next_attempt_at=? "
                            "WHERE status='dead'", (now,)).rowcount
         print(f"requeued {n}")
+    elif args.cmd == "calls":
+        from .logutil import mask_phone
+        for r_ in db.query("SELECT * FROM call_hangups ORDER BY id DESC LIMIT ?", (args.limit,)):
+            print(f"#{r_['id']} {_fmt(r_['received_at'])} {r_['call_id']} from={mask_phone(r_['caller'])} "
+                  f"{r_['outcome']} http={r_['http_status'] or '-'} error={r_['error'] or '-'} "
+                  f"attempts={r_['attempts']} took={r_['finished_at'] - r_['received_at']}s")
     elif args.cmd == "receipts":
         rows = db.query("SELECT * FROM webhook_receipts ORDER BY id DESC LIMIT ?", (args.limit,))
         for r_ in rows:

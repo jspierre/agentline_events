@@ -89,3 +89,11 @@ B agentline-webhook delete --confirm
 | 13 | **Inbound phone call still works normally** (Relay Mode risk, PLAN section 10) | **Pass** John called; Dante answered and talked normally. `call.received` and `call.completed` arrived; no `call.utterance` was sent to the bridge |
 
 Real AgentLine payload shapes (2026-12-12): flat envelopes (no `payload` object). `sms.received`: message_id, provider_message_id, conversation_id, agent_id, number_id, from_number, to_number, body, media_url. `call.received`: call_id, number, from, direction, is_owner_call, timestamp. `call.completed`: call_id, status, direction, from_number, to_number, duration_seconds, transcript (list; not forwarded), is_owner_task. All carry event_id, event_type, event, account_id, created_at. Signature: bare hex HMAC-SHA256 in X-Webhook-Signature.
+
+## F. Inbound call handling (2026-12-12)
+
+| Test | Result |
+|---|---|
+| Hang up every inbound call via `POST /v1/calls/{id}/hangup` (John's request) | **Did not work.** AgentLine answers and greets before `call.received` arrives (call start 07:30:40, webhook 07:30:42). The hang-up returned 200 within 1.6 s and AgentLine marked the call completed, but the caller's line stayed open and silent until John hung up. Same with the `call_wake` capability: AgentLine reported `ring_seconds: 0.0` and answered at once. Policy switched off (`BRIDGE_HANGUP_INBOUND_CALLS=off`, `call_wake` off); code kept. |
+| Message-taking voice (John's choice: every caller) | **Pass.** AgentLine voice prompt and greeting replaced (previous values saved under /var/lib/agentline-bridge). John's test call: the voice refused sensitive information, took a message, said goodbye and ended the call (121 s, 20 turns). |
+| Transcript handed to Dante | **Pass.** Dante subscribed to `call.completed` at 01:51; `call.completed` arrived 01:54:06 and was delivered to ChatGPT 01:54:07 (HTTP 200, 343 ms) with the transcript. |
