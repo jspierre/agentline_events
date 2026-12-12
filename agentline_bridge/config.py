@@ -53,7 +53,7 @@ class Config:
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = ""
-    smtp_from_name: str = "Dante Gateway"
+    smtp_from_name: str = "{assistant} Gateway"  # {assistant} becomes the assistant's name
     call_email_to: str = ""
     timezone: str = "America/Chicago"
     # Where incoming calls go: dante | email | both (admin panel setting)
@@ -77,6 +77,7 @@ class Config:
     flag_high_action: str = "forward_email"    # forward | forward_email | hold (G5)
     flag_extra_words: list[str] = field(default_factory=list)
     inbound_per_sender_per_hour: int = 20
+    assistant_name: str = "Dante"              # shown everywhere instead of a fixed name
     optout_notify_email: bool = True
     balance_warn_below: float = 5.0            # dashboard warning (John, 2026-12-12)
     balance_cache_s: int = 300
@@ -190,7 +191,7 @@ class Config:
             smtp_user=g("SMTP_USER"),
             smtp_password=g("SMTP_PASSWORD"),
             smtp_from=g("SMTP_FROM"),
-            smtp_from_name=g("SMTP_FROM_NAME", "Dante Gateway"),
+            smtp_from_name=g("SMTP_FROM_NAME", "{assistant} Gateway"),
             call_email_to=g("CALL_EMAIL_TO"),
             timezone=g("TIMEZONE", "America/Chicago"),
             call_routing=g("CALL_ROUTING", "dante"),
@@ -228,6 +229,15 @@ class Config:
     def db_url(self) -> str:
         from .db import sqlite_url
         return self.database_url or sqlite_url(self.db_path)
+
+    @property
+    def app_name(self) -> str:
+        return f"{self.assistant_name} Gateway"
+
+    def name(self, text: str) -> str:
+        """Put the assistant's name into a text written with {assistant} (John, 2026-12-12: the assistant
+        isn't always called Dante)."""
+        return text.replace("{assistant}", self.assistant_name)
 
     @property
     def smtp_configured(self) -> bool:

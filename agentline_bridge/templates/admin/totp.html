@@ -1,4 +1,4 @@
-{% extends "admin/base.html" %}{% block title %}Verification code · Dante Gateway{% endblock %}
+{% extends "admin/base.html" %}{% block title %}Verification code · {{ app_name }}{% endblock %}
 {% block body %}<div class="login card"><h1>Verification code</h1>
 <p class="muted">Enter the 6-digit code from your authenticator app.</p>
 {% if error %}<div class="error">{{ error }}</div>{% endif %}

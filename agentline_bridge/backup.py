@@ -77,7 +77,7 @@ def read(path: str) -> dict:
     except (OSError, ValueError) as e:
         raise BackupError(f"can't read {path}: {e}") from None
     if doc.get("format") != FORMAT:
-        raise BackupError("not a Dante Gateway backup")
+        raise BackupError("not a gateway backup")
     return doc
 
 

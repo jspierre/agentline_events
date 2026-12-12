@@ -204,7 +204,7 @@ def _notify(db, cfg, held, contact, body, why):
             with db.transaction() as c:
                 texted = queue_sms(c, cfg=cfg, dedup_key=f"heldtext:{held['id']}:notice", kind="admin_notice",
                                    to=phone, contact_id=own["id"],
-                                   body=f"Dante Gateway: Dante wants to text {contact['name']}, held because it "
+                                   body=f"{cfg.app_name}: {cfg.assistant_name} wants to text {contact['name']}, held because it "
                                         f"{reasons}. Reply APPROVED {code} to send it or REJECT {code} to cancel.")
     if cfg.approval_notify in ("email", "both") or not texted:
         to = cfg.approval_email_to or cfg.call_email_to
@@ -213,8 +213,8 @@ def _notify(db, cfg, held, contact, body, why):
             return
         link = f"{cfg.public_base_url.rstrip('/')}/admin/approvals"
         queue_email(db, dedup_key=f"heldtext:{held['id']}", kind="approval", to_addr=to,
-                    subject="Text from Dante waiting for approval",
-                    body=f"Dante wants to text {contact['name']}. It was held because it {reasons}.\n\n"
+                    subject=f"Text from {cfg.assistant_name} waiting for approval",
+                    body=f"{cfg.assistant_name} wants to text {contact['name']}. It was held because it {reasons}.\n\n"
                          f"The text:\n{body}\n\nSend or cancel it on the Approvals page:\n{link}\n"
                          + (f"\nOr reply to the text notice: APPROVED {code} or REJECT {code}.\n" if texted else ""))
 

@@ -1,22 +1,22 @@
-{% extends "admin/base.html" %}{% block title %}{{ c.name or 'New contact' }} · Dante Gateway{% endblock %}{% block body %}
+{% extends "admin/base.html" %}{% block title %}{{ c.name or 'New contact' }} · {{ app_name }}{% endblock %}{% block body %}
 <p><a href="{{ url_for('admin.contacts_list') }}">← Contacts</a></p>
 <h1>{{ existing.name if existing else 'New contact' }}{% if existing and existing.is_owner %} <span class="pill ok">OWNER</span>{% endif %}
 {% if existing and existing.archived_at %} <span class="pill bad">archived</span>{% endif %}</h1>
-{% if existing %}<p class="muted small">{{ existing.id }} · created {{ existing.created_at|ts }} by {{ 'Dante' if existing.created_by=='dante' else existing.created_by.replace('admin:','') }}
-· updated {{ existing.updated_at|ts }} by {{ 'Dante' if existing.updated_by=='dante' else existing.updated_by.replace('admin:','') }}</p>{% endif %}
+{% if existing %}<p class="muted small">{{ existing.id }} · created {{ existing.created_at|ts }} by {{ assistant if existing.created_by=='dante' else existing.created_by.replace('admin:','') }}
+· updated {{ existing.updated_at|ts }} by {{ assistant if existing.updated_by=='dante' else existing.updated_by.replace('admin:','') }}</p>{% endif %}
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
 {% if approval %}<div class="card pending"><h2>Waiting for your approval</h2>
-<p>{{ {'join':'Asked to join','inbound':'Texted Dante for the first time','outbound':'Dante wants to text them'}.get(approval.reason, approval.reason) }}
+<p>{{ {'join':'Asked to join','inbound':'Texted ' ~ assistant ~ ' for the first time','outbound':assistant ~ ' wants to text them'}.get(approval.reason, approval.reason) }}
 · since {{ approval.created_at|ts }} · text code <span class="mono">{{ approval.code }}</span></p>
 {% for st, label in [('active','Approve'),('reject','Reject'),('drop','Drop')] %}<form class="inline" method="post" action="{{ url_for('admin.contact_status', contact_id=existing.id) }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="{{ st }}"><button{{ ' class=primary' if st=='active' }}>{{ label }}</button></form> {% endfor %}
 {% if held %}<h2>Held messages</h2><table><tr><th>When</th><th>Direction</th><th>Text (from outside: untrusted)</th></tr>
-{% for h in held %}<tr><td>{{ h.created_at|ts }}</td><td>{{ 'from them' if h.direction=='in' else 'from Dante' }}</td><td class="small">{{ h.body }}</td></tr>{% endfor %}</table>{% endif %}
+{% for h in held %}<tr><td>{{ h.created_at|ts }}</td><td>{{ 'from them' if h.direction=='in' else 'from ' ~ assistant }}</td><td class="small">{{ h.body }}</td></tr>{% endfor %}</table>{% endif %}
 </div>{% endif %}
-{% if detail_requests %}<div class="card"><h2>Private details Dante asked for</h2>
+{% if detail_requests %}<div class="card"><h2>Private details {{ assistant }} asked for</h2>
 <table><tr><th>When</th><th>Label</th><th>Result</th></tr>{% for r in detail_requests %}<tr><td>{{ r.at|ts }}</td><td>{{ r.label }}</td><td>{% if r.granted %}<span class="pill ok">given</span>{% else %}<span class="pill bad">refused</span> <span class="small muted">{{ r.refused }}</span>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
 {% if flagged %}<div class="card pending"><h2>Flagged, held for your review</h2>
-<p class="muted small">Not passed to Dante. Release sends it to him with its warning; Discard drops it.</p>
+<p class="muted small">Not passed to {{ assistant }}. Release sends it to him with its warning; Discard drops it.</p>
 <table><tr><th>When</th><th>Why</th><th>What they said (untrusted)</th><th></th></tr>
 {% for f in flagged %}<tr><td>{{ f.created_at|ts }}<br><span class="muted small">{{ f.kind }}</span></td><td class="small">{{ f.flags|join('; ') }}</td>
 <td class="small" style="white-space:pre-wrap">{{ f.body[:1500] }}</td><td>{% for act, label in [('release','Release'),('discard','Discard')] %}<form class="inline" method="post" action="{{ url_for('admin.flagged_action', contact_id=existing.id, held_id=f.id, action=act) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>{{ label }}</button></form> {% endfor %}</td></tr>{% endfor %}</table></div>{% endif %}
@@ -51,39 +51,39 @@
 {% endif %}{% endfor %}</div>
 
 <div class="card"><h2>Notes</h2>
-<label for="user_notes">User notes (yours; Dante reads them but can't change them)</label>
+<label for="user_notes">User notes (yours; {{ assistant }} reads them but can't change them)</label>
 <textarea id="user_notes" name="user_notes" rows="5">{{ c.user_notes or '' }}</textarea>
-<label for="instructions">Instructions for Dante (how to handle this person; Dante follows, never edits)</label>
+<label for="instructions">Instructions for {{ assistant }} (how to handle this person; {{ assistant }} follows, never edits)</label>
 <textarea id="instructions" name="instructions" rows="4">{{ c.instructions or '' }}</textarea>
-<label for="agent_notes">Agent notes (Dante's own; you can edit them)</label>
+<label for="agent_notes">Agent notes ({{ assistant }}'s own; you can edit them)</label>
 <textarea id="agent_notes" name="agent_notes" rows="5">{{ c.agent_notes or '' }}</textarea></div>
 
 <div class="card"><h2>Status and permissions</h2>
 <label for="status">Status</label><select id="status" name="status">
 {% for st in mod.STATUSES %}<option value="{{ st }}" {{ 'selected' if (c.status or 'active')==st }}>{{ mod.STATUS_LABELS[st] }}</option>{% endfor %}</select>
-<p class="muted small">Active: texts flow. Pending: held until you decide. Reject: Dante can't text them; their texts and
-calls get the "restricted" reply. Drop: Dante can't text them; their texts are only logged and calls are hung up.
+<p class="muted small">Active: texts flow. Pending: held until you decide. Reject: {{ assistant }} can't text them; their texts and
+calls get the "restricted" reply. Drop: {{ assistant }} can't text them; their texts are only logged and calls are hung up.
 OPT OUT: no texts either way (calls unaffected). Changing a Pending contact here works like replying to the approval text.</p>
-<label class="check"><input type="checkbox" name="may_text" {{ 'checked' if c.may_text }}> Dante may text them</label>
-<label class="check"><input type="checkbox" name="may_call" {{ 'checked' if c.may_call }}> Dante may call them</label>
-<label class="check"><input type="checkbox" name="may_share_private" {{ 'checked' if c.may_share_private }}> Dante may share your private details with them</label>
+<label class="check"><input type="checkbox" name="may_text" {{ 'checked' if c.may_text }}> {{ assistant }} may text them</label>
+<label class="check"><input type="checkbox" name="may_call" {{ 'checked' if c.may_call }}> {{ assistant }} may call them</label>
+<label class="check"><input type="checkbox" name="may_share_private" {{ 'checked' if c.may_share_private }}> {{ assistant }} may share your private details with them</label>
 <p class="muted small">Texts to them skip your Private details list (Settings). Card numbers, codes and passwords are still held for your approval.</p>
 <label for="trust_level">Trust level</label><select id="trust_level" name="trust_level">
 {% for t in mod.TRUST %}<option value="{{ t }}" {{ 'selected' if c.trust_level==t }}>{{ t }}</option>{% endfor %}</select>
-<p class="muted small">Dante can't change these. Trust: <b>unknown</b> and <b>low</b>: Dante's texts to them wait for your approval, and their flagged texts are always held (Settings &gt; Contacts). <b>normal</b>: the usual rules. <b>high</b>: Dante can't change their numbers or emails, and they're exempt from the per-sender text limit. Contacts Dante creates start at unknown; approving one raises it to normal.</p></div>
+<p class="muted small">{{ assistant }} can't change these. Trust: <b>unknown</b> and <b>low</b>: {{ assistant }}'s texts to them wait for your approval, and their flagged texts are always held (Settings &gt; Contacts). <b>normal</b>: the usual rules. <b>high</b>: {{ assistant }} can't change their numbers or emails, and they're exempt from the per-sender text limit. Contacts {{ assistant }} creates start at unknown; approving one raises it to normal.</p></div>
 <p><button class="primary">{{ 'Save' if existing else 'Create contact' }}</button></p></form>
 
 {% if existing %}<div class="card"><h2>Owner, archive</h2>
-{% if existing.is_owner %}<p>This is the <b>OWNER</b> contact: texts and calls from its numbers reach Dante marked as from you
-(a strong hint, not proof, since numbers can be spoofed). Dante can only add agent notes to it.</p>
+{% if existing.is_owner %}<p>This is the <b>OWNER</b> contact: texts and calls from its numbers reach {{ assistant }} marked as from you
+(a strong hint, not proof, since numbers can be spoofed). {{ assistant }} can only add agent notes to it.</p>
 <form class="inline" method="post" action="{{ url_for('admin.contact_action', contact_id=existing.id, action='unowner') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Stop being the owner</button></form>
 {% elif not existing.archived_at %}<form class="inline" method="post" action="{{ url_for('admin.contact_action', contact_id=existing.id, action='owner') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Make this the OWNER</button></form>{% endif %}
 {% if existing.archived_at %}<form class="inline" method="post" action="{{ url_for('admin.contact_action', contact_id=existing.id, action='restore') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Restore</button></form>
-{% elif not existing.is_owner %}<form class="inline" method="post" action="{{ url_for('admin.contact_action', contact_id=existing.id, action='archive') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Archive (hide from Dante)</button></form>{% endif %}
+{% elif not existing.is_owner %}<form class="inline" method="post" action="{{ url_for('admin.contact_action', contact_id=existing.id, action='archive') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Archive (hide from {{ assistant }})</button></form>{% endif %}
 </div>
 <h2>History</h2>
 <table><tr><th>When</th><th>Who</th><th>What</th><th>Changes</th></tr>
-{% for h in history %}<tr><td>{{ h.at|ts }}</td><td>{{ 'Dante' if h.actor=='dante' else h.actor.replace('admin:','') }}</td><td>{{ h.action }}</td>
+{% for h in history %}<tr><td>{{ h.at|ts }}</td><td>{{ assistant if h.actor=='dante' else h.actor.replace('admin:','') }}</td><td>{{ h.action }}</td>
 <td class="small">{% for f, ba in h.changes.items() %}<div><b>{{ f }}</b>: {% if h.action != 'create' %}<span class="muted">{{ ba[0] if ba[0] is not none else '—' }}</span> → {% endif %}{{ ba[1] if ba[1] is not none else '—' }}</div>{% endfor %}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">No changes recorded.</td></tr>{% endfor %}</table>{% endif %}
 {% endblock %}

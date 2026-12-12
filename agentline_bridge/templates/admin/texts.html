@@ -1,6 +1,6 @@
-{% extends "admin/base.html" %}{% block title %}Texts · Dante Gateway{% endblock %}{% block body %}
+{% extends "admin/base.html" %}{% block title %}Texts · {{ app_name }}{% endblock %}{% block body %}
 <h1>Texts sent</h1>
-<p class="muted">Texts the gateway sent or tried to send: Dante's (through send_sms or released after approval) and
+<p class="muted">Texts the gateway sent or tried to send: {{ assistant }}'s (through send_sms or released after approval) and
 the system's own (opt-out confirmations, restricted replies, approval notices). Texts cost $0.02 each beyond the plan.</p>
 <p class="filters">{% for s in ['', 'pending', 'sending', 'sent', 'failed', 'dead'] %}<a href="{{ url_for('admin.texts', status=s or None) }}" class="{{ 'on' if status==s }}">{{ s or 'all' }}</a>{% endfor %}</p>
 <table><tr><th>When</th><th>To</th><th>Kind</th><th>Status</th><th>Text</th><th>Result</th></tr>

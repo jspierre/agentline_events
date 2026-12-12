@@ -263,7 +263,7 @@ def notify_optout(db: Database, cfg: Config, contact: dict, how: str, dedup: str
     if number and number != who:
         who = f"{who} ({number})"
     link = f"{cfg.public_base_url.rstrip('/')}/admin/contacts/{contact['id']}"
-    body = (f"{who} opted out {how}.\n\nTheir contact is now OPT OUT: Dante can't text them, and their texts are "
+    body = (f"{who} opted out {how}.\n\nTheir contact is now OPT OUT: {cfg.assistant_name} can't text them, and their texts are "
             f"ignored. If they text START or JOIN, you'll be asked to approve them again.\n\nContact page:\n{link}\n")
     queue_email(db, dedup_key=f"optout:{dedup}"[:191], kind="optout", to_addr=to, subject="Contact opted out",
                 body=body)
@@ -351,8 +351,8 @@ def request_approval(db: Database, cfg: Config, contact: dict, reason: str, mess
     return req
 
 
-REASON_TEXT = {"join": "asked to join", "inbound": "texted Dante for the first time",
-               "outbound": "is someone Dante wants to text"}
+REASON_TEXT = {"join": "asked to join", "inbound": "texted {assistant} for the first time",
+               "outbound": "is someone {assistant} wants to text"}
 
 
 def notify_john(db: Database, cfg: Config, req: dict, contact: dict) -> None:
@@ -361,7 +361,7 @@ def notify_john(db: Database, cfg: Config, req: dict, contact: dict) -> None:
     number = C.format_phone(contact["phones"][0]["value"]) if contact["phones"] else ""
     if number and number != who:
         who = f"{who} ({number})"
-    why = REASON_TEXT.get(req["reason"], "is waiting")
+    why = cfg.name(REASON_TEXT.get(req["reason"], "is waiting"))
     code = req["code"]
     link = f"{cfg.public_base_url.rstrip('/')}/admin/contacts/{contact['id']}"
     now = int(time.time())
@@ -375,7 +375,7 @@ def notify_john(db: Database, cfg: Config, req: dict, contact: dict) -> None:
         elif sent_last_hour >= cfg.admin_notice_texts_per_hour:
             log.warning("approval text not sent: hourly limit reached")
         else:
-            body = (f"Dante Gateway: {who} {why}. Reply APPROVED {code}, REJECT {code} or DROP {code}, "
+            body = (f"{cfg.app_name}: {who} {why}. Reply APPROVED {code}, REJECT {code} or DROP {code}, "
                     f"or use the panel.")
             with db.transaction() as c:
                 texted = queue_sms(c, cfg=cfg, dedup_key=f"approval:{req['id']}:notice", kind="admin_notice", to=phone,
@@ -505,10 +505,10 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
         elif held_text:
             if resolution == "approved":
                 outgoing.approve_text(db, cfg, held_text["id"], "owner-text")
-                reply = "Done: Dante's text is on its way."
+                reply = f"Done: {cfg.assistant_name}'s text is on its way."
             else:
                 outgoing.cancel_text(db, held_text["id"], "owner-text")
-                reply = "Done: Dante's text was cancelled."
+                reply = f"Done: {cfg.assistant_name}'s text was cancelled."
             target = True
         else:
             reply = f"Nothing is waiting with code {code}."

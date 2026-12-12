@@ -99,7 +99,7 @@ SEND_TOOLS = [
     {
         "name": "send_sms",
         "title": "Send text message",
-        "description": "Text someone from Dante's number, through John's rules. Give contact_id (preferred) or "
+        "description": "Text someone from {assistant}'s number, through John's rules. Give contact_id (preferred) or "
                        "to (a phone number). status 'sent': delivered to AgentLine. 'held': John must approve it "
                        "first (new or Pending recipient, a contact with unknown or low trust, or the text contains "
                        "a card number, code, password or one of John's private details); detail says why, and it "
@@ -125,7 +125,7 @@ HISTORY_TOOLS = [
     {
         "name": "list_conversations",
         "title": "List text conversations",
-        "description": "Recent text conversations on Dante's number, newest first, with the contact's name and "
+        "description": "Recent text conversations on {assistant}'s number, newest first, with the contact's name and "
                        "status. Only Active contacts are shown (hiddenNotActive counts the rest).",
         "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
             "limit": {"type": "integer", "minimum": 1, "maximum": 50}}},
@@ -146,7 +146,7 @@ HISTORY_TOOLS = [
     {
         "name": "list_calls",
         "title": "List calls",
-        "description": "Recent calls on Dante's number, newest first: who, direction, status, duration. Only "
+        "description": "Recent calls on {assistant}'s number, newest first: who, direction, status, duration. Only "
                        "Active contacts are shown. Use get_call for the transcript.",
         "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
             "limit": {"type": "integer", "minimum": 1, "maximum": 50},
@@ -275,13 +275,16 @@ class McpHandler:
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": False}, "events": {}},
             "serverInfo": {"name": "agentline-events-bridge", "title": "AgentLine Events", "version": __version__},
-            "instructions": INSTRUCTIONS,
+            "instructions": _named(INSTRUCTIONS, self.cfg.assistant_name),
         }
 
     def events_list(self, params: dict) -> dict:
         return {"events": list(ev.CATALOG.values())}
 
     def tools(self) -> list:
+        return _named(self._tools(), self.cfg.assistant_name)
+
+    def _tools(self) -> list:
         access = getattr(self.cfg, "dante_contacts_access", "read_write")
         return TOOLS + SEND_TOOLS + HISTORY_TOOLS + (PRIVATE_TOOLS if self.cfg.dante_private_details else []) + \
             (CONTACT_READ_TOOLS if access in ("read", "read_write") else []) + \
@@ -408,12 +411,23 @@ class McpHandler:
                 c = C.add_agent_note(db, str(args.get("id") or ""), args.get("note"), "dante", cfg.timezone)
                 result = {"updated": C.for_dante(c)}
         except C.ContactError as e:
-            log.info("contact tool %s refused", name)  # the reason may contain contact data: Dante sees it, logs don't
+            log.info("contact tool %s refused", name)  # the reason may contain contact data: the assistant sees it, logs don't
             return _tool_error(str(e))
         cid = (result.get("contact") or result.get("created") or result.get("updated") or {}).get("id")
         log.info("contact tool %s ok%s", name, f" id={cid}" if cid else "")
         return {"content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}],
                 "structuredContent": result, "isError": False}
+
+
+def _named(obj, name: str):
+    """Fill {assistant} with the configured assistant name in tool descriptions and instructions."""
+    if isinstance(obj, str):
+        return obj.replace("{assistant}", name)
+    if isinstance(obj, list):
+        return [_named(x, name) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _named(v, name) for k, v in obj.items()}
+    return obj
 
 
 def _tool_error(message: str) -> dict:

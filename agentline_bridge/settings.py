@@ -51,16 +51,19 @@ CONTACTS_ACCESS_CHOICES = {
 }
 
 CALL_ROUTING_CHOICES = {
-    "dante": "Send to Dante (ChatGPT)",
-    "email": "Email to me only (Dante isn't told about calls)",
-    "both": "Both: email me and send to Dante",
+    "dante": "Send to {assistant} (ChatGPT)",
+    "email": "Email to me only ({assistant} isn't told about calls)",
+    "both": "Both: email me and send to {assistant}",
 }
 
 SETTINGS: list[Setting] = [
+    Setting("assistant_name", "name", "Assistant's name", section="General",
+            help="Used everywhere the gateway names your assistant: these pages, emails, text notices, alerts and "
+                 "the descriptions the assistant's tools give it. The gateway is called \"<name> Gateway\"."),
     # --- Basic ----------------------------------------------------------
     Setting("call_routing", "choice", "Where incoming calls go", section="Calls", choices=CALL_ROUTING_CHOICES,
-            help="After AgentLine's voice takes a message, send the transcript to Dante, email it to you, or both. "
-                 "Missed calls follow the same choice. If email is chosen but not set up, calls go to Dante so "
+            help="After AgentLine's voice takes a message, send the transcript to {assistant}, email it to you, or both. "
+                 "Missed calls follow the same choice. If email is chosen but not set up, calls go to {assistant} so "
                  "nothing is lost."),
     Setting("call_email_to", "email", "Email calls to", section="Calls",
             help="The address that receives call messages."),
@@ -76,7 +79,8 @@ SETTINGS: list[Setting] = [
     Setting("smtp_password", "secret", "SMTP password", section="Email (SMTP)",
             help="Stored encrypted. Leave blank to keep the current password."),
     Setting("smtp_from_name", "str", "From name", section="Email (SMTP)",
-            help="The sender name shown in your inbox, e.g. Dante Gateway. Leave empty to show only the address."),
+            help="The sender name shown in your inbox. The placeholder in the default (assistant in curly "
+                 "braces) becomes the assistant's name. Leave empty to show only the address."),
     Setting("smtp_from", "email", "From address", section="Email (SMTP)",
             help="Must be an address the SMTP server is allowed to send as."),
     Setting("approval_notify", "choice", "How to tell you a contact is waiting for approval", section="Approvals",
@@ -100,42 +104,42 @@ SETTINGS: list[Setting] = [
             advanced=True),
     Setting("private_hold", "lines", "Hold for my approval", section="Private details", optional=True, private=True,
             help="One per line: the detail, then optionally | and a label, e.g. \"123 Main St | home address\" or "
-                 "\"4417 1234 5678 9113 | Visa card\". A text from Dante that contains one waits for your approval "
+                 "\"4417 1234 5678 9113 | Visa card\". A text from {assistant} that contains one waits for your approval "
                  "(by text code or on the Approvals page). Case, spacing and punctuation don't matter; numbers "
-                 "match with any separators. Not checked for contacts marked \"Dante may share your private "
-                 "details with them\", or for your OWNER contact. Dante can see the labels, and can ask for a "
+                 "match with any separators. Not checked for contacts marked \"{assistant} may share your private "
+                 "details with them\", or for your OWNER contact. {assistant} can see the labels, and can ask for a "
                  "labeled entry's value for one of those allowed contacts; each request is in the audit log "
                  "and on the contact's page. Entries without a label can't be asked for."),
     Setting("private_block", "lines", "Never send", section="Private details", optional=True, private=True,
             help="Same format. A text containing one of these is refused outright, to anyone but you (allowed "
-                 "contacts included), and Dante is told which label matched so he can leave it out. Dante can "
+                 "contacts included), and {assistant} is told which label matched so he can leave it out. {assistant} can "
                  "never ask for these. Card numbers, Social Security numbers, verification codes and "
                  "passwords are always held for approval, whatever is listed here."),
-    Setting("dante_private_details", "bool", "Dante may look up private details for allowed contacts",
+    Setting("dante_private_details", "bool", "{assistant} may look up private details for allowed contacts",
             section="Private details",
-            help="Gives Dante the list of labels and lets him ask for a value when texting a contact you marked "
+            help="Gives {assistant} the list of labels and lets him ask for a value when texting a contact you marked "
                  "\"may share private details\" (or you). Every request is logged."),
-    Setting("trust_hold_outgoing", "bool", "Hold Dante's texts to unknown and low trust contacts",
+    Setting("trust_hold_outgoing", "bool", "Hold {assistant}'s texts to unknown and low trust contacts",
             section="Contacts",
-            help="Each text waits for your approval. Contacts Dante creates start at unknown trust."),
+            help="Each text waits for your approval. Contacts {assistant} creates start at unknown trust."),
     Setting("trust_hold_flagged", "bool", "Always hold flagged texts from unknown and low trust contacts",
             section="Contacts", help="Whatever 'When a text or call looks like manipulation' says. High trust "
                                      "contacts are also exempt from the per-sender text limit."),
     Setting("trust_raise_on_approve", "bool", "Approving a contact raises unknown trust to normal",
             section="Contacts", advanced=True),
     Setting("flag_high_action", "choice", "When a text or call looks like manipulation", section="Incoming rules",
-            choices={"forward_email": "Pass it to Dante with a warning, and email me",
-                     "forward": "Pass it to Dante with a warning",
-                     "hold": "Hold it for my review, and email me (Dante isn't woken)"},
-            help="The checks always run: attempts to change Dante's instructions, requests for passwords, codes "
+            choices={"forward_email": "Pass it to {assistant} with a warning, and email me",
+                     "forward": "Pass it to {assistant} with a warning",
+                     "hold": "Hold it for my review, and email me ({assistant} isn't woken)"},
+            help="The checks always run: attempts to change {assistant}'s instructions, requests for passwords, codes "
                  "or account details, requests for money, gift cards or crypto, and someone claiming to be you "
-                 "from another number. Dante always sees the warning. Held messages can be released or "
+                 "from another number. {assistant} always sees the warning. Held messages can be released or "
                  "discarded on the contact page. Unknown senders are held for approval anyway."),
     Setting("flag_extra_words", "words", "Watch words", section="Incoming rules", optional=True,
             help="Extra words or phrases that flag a text as high risk, e.g. your bank's name. Comma-separated."),
-    Setting("inbound_per_sender_per_hour", "int", "Texts per sender per hour passed to Dante",
+    Setting("inbound_per_sender_per_hour", "int", "Texts per sender per hour passed to {assistant}",
             section="Incoming rules", advanced=True, min=0, max=1000,
-            help="Beyond this, texts from that sender are logged but not passed to Dante until the hour is up, "
+            help="Beyond this, texts from that sender are logged but not passed to {assistant} until the hour is up, "
                  "and you get one email. Your OWNER number is never limited. 0 turns the limit off."),
     Setting("optout_keywords", "words", "Opt-out keywords", section="Approvals", advanced=True,
             help="A text that is exactly one of these (any case) opts the sender out. Comma-separated.",
@@ -143,13 +147,13 @@ SETTINGS: list[Setting] = [
                  "the carrier standard."),
     Setting("optin_keywords", "words", "Opt-in (re-subscribe) keywords", section="Approvals", advanced=True,
             help="From someone not Active, puts them in Pending and asks you. From an Active contact it is an "
-                 "ordinary message for Dante."),
+                 "ordinary message for {assistant}."),
     Setting("restricted_reply_cooldown_h", "int", "Restricted reply at most once per number every",
             section="Approvals", advanced=True, min=1, max=720, unit="hours",
             help="Limits the cost of a Reject number texting or calling repeatedly."),
     Setting("admin_notice_texts_per_hour", "int", "Most approval texts to you per hour", section="Approvals",
             advanced=True, min=1, max=100, help="Beyond this, approval notices go by email only."),
-    Setting("sms_sends_per_hour", "int", "Most texts Dante may send per hour", section="Approvals",
+    Setting("sms_sends_per_hour", "int", "Most texts {assistant} may send per hour", section="Approvals",
             advanced=True, min=1, max=1000),
     Setting("sms_plain_punctuation", "bool", "Use plain punctuation in texts", section="Approvals", advanced=True,
             help="Replaces dashes, curly quotes and \"...\" with plain ones. One such character makes a text "
@@ -166,25 +170,25 @@ SETTINGS: list[Setting] = [
             unit="seconds"),
     Setting("sms_max_attempts", "int", "Attempts for a system text before giving up", section="Approvals",
             advanced=True, min=1, max=20),
-    Setting("dante_contacts_access", "choice", "Dante's access to contacts", section="Contacts",
+    Setting("dante_contacts_access", "choice", "{assistant}'s access to contacts", section="Contacts",
             choices=CONTACTS_ACCESS_CHOICES,
-            help="Dante never writes your User notes or Instructions, and never changes the owner contact except "
+            help="{assistant} never writes your User notes or Instructions, and never changes the owner contact except "
                  "his own agent notes."),
-    Setting("annotate_sender_contact", "bool", "Tell Dante who a text or call is from", section="Contacts",
+    Setting("annotate_sender_contact", "bool", "Tell {assistant} who a text or call is from", section="Contacts",
             help="Adds the matching contact (and whether it is the OWNER) to incoming events. Matched by number "
-                 "only, so Dante is told it is a hint, not proof."),
-    Setting("history_visible", "choice", "Whose past texts and calls Dante can read", section="Contacts",
+                 "only, so {assistant} is told it is a hint, not proof."),
+    Setting("history_visible", "choice", "Whose past texts and calls {assistant} can read", section="Contacts",
             choices={"active": "Active contacts only (recommended)",
                      "everyone": "Everyone, including Pending, Reject, Drop, OPT OUT and unknown numbers"},
-            help="Active only keeps history consistent with your rules: Dante doesn't see texts the gateway "
+            help="Active only keeps history consistent with your rules: {assistant} doesn't see texts the gateway "
                  "held back or blocked."),
-    Setting("dante_may_edit_permissions", "bool", "Let Dante change permissions and trust level", section="Contacts",
-            advanced=True, warn="A text that manipulates Dante could then raise someone's access. Leave off unless "
+    Setting("dante_may_edit_permissions", "bool", "Let {assistant} change permissions and trust level", section="Contacts",
+            advanced=True, warn="A text that manipulates {assistant} could then raise someone's access. Leave off unless "
                                 "you need it."),
     Setting("default_country_code", "choice", "Country code for numbers typed without +", section="Contacts",
             advanced=True, choices={"1": "+1 (US and Canada)", "44": "+44 (UK)", "33": "+33 (France)",
                                     "49": "+49 (Germany)", "52": "+52 (Mexico)"}),
-    Setting("contacts_search_limit", "int", "Most contacts returned to Dante per search", section="Contacts",
+    Setting("contacts_search_limit", "int", "Most contacts returned to {assistant} per search", section="Contacts",
             advanced=True, min=1, max=100),
     Setting("legacy_token_url_enabled", "bool", "Allow the old secret-URL connection", section="ChatGPT connection",
             help="The pre-OAuth address /mcp/<token>. Turn this off once ChatGPT is connected with OAuth "
@@ -193,21 +197,21 @@ SETTINGS: list[Setting] = [
     Setting("timezone", "timezone", "Time zone", section="General",
             help="Used for times in emails, e.g. America/Chicago."),
     Setting("agentline_webhook_enabled", "bool", "Receive AgentLine events", section="General",
-            warn="Turning this off stops texts and calls from reaching Dante or your email."),
+            warn="Turning this off stops texts and calls from reaching {assistant} or your email."),
     # --- Advanced -------------------------------------------------------
     Setting("public_base_url", "url", "Public address of this site", section="General", advanced=True,
             help="Used to build the MCP and webhook URLs."),
     Setting("alerts_enabled", "bool", "Email me when something is wrong", section="Alerts and backups",
-            help="The worker or web service stopping, Dante not subscribed to texts, events not reaching him, texts "
+            help="The worker or web service stopping, {assistant} not subscribed to texts, events not reaching him, texts "
                  "failing, bad webhook signatures, a low AgentLine balance, and backups failing. One email when it "
                  "starts, a reminder while it lasts, and one when it's resolved. Also listed on the dashboard."),
     Setting("alert_email_to", "email", "Alert email to", section="Alerts and backups",
             help="Blank: the approval email address, then the call email address."),
     Setting("alert_repeat_h", "int", "Remind me while a problem lasts, every", section="Alerts and backups",
             min=1, max=168, unit="hours"),
-    Setting("alert_no_subscription_min", "int", "Alert when Dante has had no text subscription for",
+    Setting("alert_no_subscription_min", "int", "Alert when {assistant} has had no text subscription for",
             section="Alerts and backups", advanced=True, min=5, max=1440, unit="minutes"),
-    Setting("alert_delivery_stuck_min", "int", "Alert when an event for Dante is still retrying after",
+    Setting("alert_delivery_stuck_min", "int", "Alert when an event for {assistant} is still retrying after",
             section="Alerts and backups", advanced=True, min=5, max=1440, unit="minutes"),
     Setting("alert_bad_signatures_per_hour", "int", "Alert at this many bad webhook signatures in an hour",
             section="Alerts and backups", advanced=True, min=1, max=10000),
@@ -226,7 +230,7 @@ SETTINGS: list[Setting] = [
             advanced=True, help="Opened in a new tab from the balance on the dashboard."),
     Setting("agentline_agent_id", "str", "AgentLine agent ID", section="AgentLine", advanced=True,
             help="Webhooks for any other agent are ignored."),
-    Setting("agentline_number", "str", "Dante's phone number", section="AgentLine", advanced=True),
+    Setting("agentline_number", "str", "{assistant}'s phone number", section="AgentLine", advanced=True),
     Setting("agentline_api_key", "secret", "AgentLine API key", section="AgentLine", advanced=True,
             help="Stored encrypted. Used by webhook management and the hang-up policy. Blank keeps the current key."),
     Setting("agentline_signature_header", "str", "Webhook signature header", section="AgentLine", advanced=True),
@@ -381,6 +385,11 @@ def parse(s: Setting, raw: str):
             ZoneInfo(v)
         except Exception:
             raise SettingError("unknown time zone (use a name like America/Chicago)")
+        return v
+    if s.kind == "name":
+        v = " ".join(v.split())
+        if not re.fullmatch(r"[^\W\d_][\w .'-]{0,39}", v):
+            raise SettingError("use 1 to 40 letters (spaces, dots, apostrophes and hyphens allowed)")
         return v
     if s.kind == "url":
         if not re.match(r"^https?://[A-Za-z0-9.-]+(:\d+)?(/.*)?$", v):

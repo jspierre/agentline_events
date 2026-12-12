@@ -1,6 +1,6 @@
-{% extends "admin/base.html" %}{% block title %}Contacts · Dante Gateway{% endblock %}{% block body %}
+{% extends "admin/base.html" %}{% block title %}Contacts · {{ app_name }}{% endblock %}{% block body %}
 <h1>Contacts</h1>
-<p class="muted">Kept only on this server. Dante searches and reads them through the gateway{% if owner %}; the
+<p class="muted">Kept only on this server. {{ assistant }} searches and reads them through the gateway{% if owner %}; the
 OWNER contact is <a href="{{ url_for('admin.contact_page', contact_id=owner.id) }}">{{ owner.name }}</a>{% else %}.
 <b>No OWNER contact yet:</b> open your own contact and choose "Make this the OWNER"{% endif %}.</p>
 <form method="get" class="toolbar"><input type="text" name="q" value="{{ q }}" placeholder="Name, number, email, tag…">
@@ -16,6 +16,6 @@ OWNER contact is <a href="{{ url_for('admin.contact_page', contact_id=owner.id) 
 <td>{% for p in c.emails %}{{ p.value }}<br>{% endfor %}</td>
 <td>{% for t in c.tags %}<span class="pill">{{ t }}</span> {% endfor %}</td>
 <td><span class="pill {{ 'ok' if c.status=='active' else ('warn' if c.status=='pending' else 'bad') }}">{{ labels[c.status] }}</span></td><td>{{ c.trust_level }}</td>
-<td>{{ c.updated_at|ts }}<br><span class="muted small">{{ 'Dante' if c.updated_by == 'dante' else c.updated_by.replace('admin:', '') }}</span></td></tr>
+<td>{{ c.updated_at|ts }}<br><span class="muted small">{{ assistant if c.updated_by == 'dante' else c.updated_by.replace('admin:', '') }}</span></td></tr>
 {% else %}<tr><td colspan="8" class="muted">{{ 'No matches.' if q else 'No contacts yet.' }}</td></tr>{% endfor %}</table>
 {% endblock %}

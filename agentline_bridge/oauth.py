@@ -74,7 +74,7 @@ def _err(error: str, description: str, status: int = 400):
 def protected_resource_metadata():
     cfg, _, _ = _ctx()
     return jsonify(resource=resource_id(cfg), authorization_servers=[issuer(cfg)], scopes_supported=[SCOPE],
-                   bearer_methods_supported=["header"], resource_name="Dante gateway (AgentLine Events)")
+                   bearer_methods_supported=["header"], resource_name=f"{cfg.app_name} (AgentLine Events)")
 
 
 @oauth_bp.get("/.well-known/oauth-authorization-server")

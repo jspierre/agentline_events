@@ -1,6 +1,6 @@
-{% extends "admin/base.html" %}{% block title %}Connect an app · Dante Gateway{% endblock %}
+{% extends "admin/base.html" %}{% block title %}Connect an app · {{ app_name }}{% endblock %}
 {% block body %}<div class="login card wide"><h1>Allow “{{ client.client_name }}” to connect?</h1>
-<p>It will be able to use Dante's gateway as <b>{{ user.username }}</b>: see which events exist, subscribe to
+<p>It will be able to use {{ assistant }}'s gateway as <b>{{ user.username }}</b>: see which events exist, subscribe to
 incoming texts and calls, and receive them.</p>
 <p class="muted small">It returns to <b>{{ redirect_host }}</b>. Registered {{ client.created_at|ts }}.
 If you didn't just start connecting an app (for example in ChatGPT's connector settings), choose Deny.</p>

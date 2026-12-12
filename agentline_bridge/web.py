@@ -107,6 +107,11 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
     mcp = McpHandler(cfg, db, subs)
     limiter = RateLimiter(cfg.rate_limit_per_minute, cfg)
     app.extensions["bridge"] = {"cfg": cfg, "db": db, "transport": transport, "limiter": limiter}
+
+    @app.context_processor
+    def _names():  # the assistant's name is a setting (John, 2026-12-12)
+        return {"assistant": cfg.assistant_name, "app_name": cfg.app_name}
+    app.jinja_env.filters["named"] = lambda text: cfg.name(text or "")
     csrf = CSRFProtect(app)
     from . import settings as settings_mod
     settings_mod.refresh(cfg, db, force=True)

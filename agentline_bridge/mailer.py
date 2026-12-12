@@ -26,7 +26,7 @@ log = logging.getLogger("bridge")
 EMAIL_MAX_TURNS = 400
 EMAIL_MAX_CHARS = 100_000
 ROLE_NAMES = {"human": "Caller", "user": "Caller", "caller": "Caller",
-              "agent": "Dante", "assistant": "Dante", "bot": "Dante"}
+              "agent": "{assistant}", "assistant": "{assistant}", "bot": "{assistant}"}
 
 
 def pretty_number(n) -> str:
@@ -63,13 +63,13 @@ def build_call_email(event_type: str, data: dict, transcript: list[dict], cfg: C
     when = _local(data.get("occurredAt"), cfg)
     if event_type == "call.failed":
         subject = f"Missed call from {caller}"
-        lines = [f"A call from {caller} to Dante's number ({pretty_number(data.get('to') or cfg.agentline_number)}) "
+        lines = [f"A call from {caller} to {cfg.assistant_name}'s number ({pretty_number(data.get('to') or cfg.agentline_number)}) "
                  f"did not connect.", "", f"When:   {when}"]
         if data.get("failureReason"):
             lines.append(f"Reason: {data['failureReason']}")
     else:
         subject = f"Call from {caller} ({_duration(data.get('durationSeconds'))})"
-        lines = [f"Dante's phone assistant answered a call and took this message.", "",
+        lines = [f"{cfg.assistant_name}'s phone line answered a call and took this message.", "",
                  f"From:     {caller}", f"To:       {pretty_number(data.get('to') or cfg.agentline_number)}",
                  f"When:     {when}", f"Length:   {_duration(data.get('durationSeconds'))}",
                  f"Status:   {data.get('status') or 'completed'}"]
@@ -78,13 +78,13 @@ def build_call_email(event_type: str, data: dict, transcript: list[dict], cfg: C
         lines += ["", "Transcript:", ""]
         if transcript:
             for t in transcript:
-                who = ROLE_NAMES.get(str(t.get("role", "")).lower(), str(t.get("role") or "?").title())
+                who = cfg.name(ROLE_NAMES.get(str(t.get("role", "")).lower(), str(t.get("role") or "?").title()))
                 lines.append(f"{who}: {t.get('text', '')}")
         else:
             lines.append("(no transcript)")
     lines += ["", "--", "The caller's words are their own claims: a phone number alone doesn't prove who called.",
               f"Call ID: {data.get('callId') or '-'}",
-              "Sent by the Dante gateway. Change where calls go at /admin/settings."]
+              f"Sent by the {cfg.app_name}. Change where calls go at /admin/settings."]
     return subject, "\n".join(lines) + "\n"
 
 
@@ -102,7 +102,7 @@ def queue(conn_or_db, *, dedup_key: str, kind: str, to_addr: str, subject: str, 
 
 def send_message(cfg: Config, to_addr: str, subject: str, body: str) -> None:
     msg = EmailMessage()
-    name = (cfg.smtp_from_name or "").strip()
+    name = cfg.name((cfg.smtp_from_name or "").strip())
     msg["From"] = formataddr((name, cfg.smtp_from)) if name else cfg.smtp_from
     msg["To"] = to_addr
     msg["Subject"] = subject

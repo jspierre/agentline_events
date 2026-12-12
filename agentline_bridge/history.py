@@ -146,7 +146,7 @@ class History:
         out = []
         for m in sorted(msgs, key=lambda m: m.get("created_at") or ""):
             inbound = m.get("direction") == "inbound"
-            out.append({"at": m.get("created_at"), "from": (them["name"] or them["number"]) if inbound else "Dante",
+            out.append({"at": m.get("created_at"), "from": (them["name"] or them["number"]) if inbound else self.cfg.assistant_name,
                         "direction": m.get("direction"), "body": m.get("body"), "status": m.get("status"),
                         **({"mediaUrl": m["media_url"]} if m.get("media_url") else {})})
         return {"conversationId": conversation_id, "with": them, "messages": out, "untrusted": UNTRUSTED,
@@ -193,6 +193,6 @@ class History:
             except ValueError:
                 raw = [{"role": "unknown", "text": raw}]
         them = self.person(self._other(c))
-        turns = [{"speaker": "Dante's voice" if t["role"] in ("agent", "assistant") else
+        turns = [{"speaker": f"{self.cfg.assistant_name}'s voice" if t["role"] in ("agent", "assistant") else
                   (them["name"] or "Caller"), "text": t["text"]} for t in _transcript(raw, 400, 100_000)]
         return {**self._call_summary(c), "transcript": turns, "untrusted": UNTRUSTED}

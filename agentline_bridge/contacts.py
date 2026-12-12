@@ -295,14 +295,14 @@ def _check_actor(fields: dict, actor: str, dante_may_edit_permissions: bool, bef
     if actor != "dante":
         return
     if before and before["is_owner"] and set(fields) - {"agent_notes"}:
-        raise ContactError("this is the OWNER contact: Dante may only add or edit agent notes on it")
+        raise ContactError("this is the OWNER contact: you may only add or edit agent notes on it")
     blocked = [f for f in JOHN_ONLY_FIELDS if f in fields]
     if not dante_may_edit_permissions:
         blocked += [f for f in PERMISSION_FIELDS if f in fields]
     if before and before["trust_level"] == "high":
         blocked += [f for f in ("phones", "emails") if f in fields and fields[f] != before[f]]
     if blocked:
-        raise ContactError(f"Dante may not change: {', '.join(blocked)} (only John can, in the admin panel)")
+        raise ContactError(f"you may not change: {', '.join(blocked)} (only John can, in the admin panel)")
 
 
 def _phone_taken(c, phones, exclude_id=None):

@@ -20,8 +20,8 @@ log = logging.getLogger("bridge")
 TITLES = {
     "worker_down": "The delivery worker has stopped",
     "web_down": "The web service isn't answering",
-    "no_subscription": "Dante isn't subscribed to texts",
-    "deliveries_failing": "Events aren't reaching Dante",
+    "no_subscription": "{assistant} isn't subscribed to texts",
+    "deliveries_failing": "Events aren't reaching {assistant}",
     "texts_failing": "Texts are failing to send",
     "bad_signatures": "Webhooks with bad signatures",
     "balance_low": "AgentLine balance is low",
@@ -48,14 +48,14 @@ def raise_alert(db: Database, cfg: Config, key: str, detail: str, direct: bool =
     row = db.one("SELECT * FROM alerts WHERE akey=? AND resolved_at IS NULL", (key,))
     if row is None:
         db.execute("INSERT INTO alerts(akey, title, detail, first_seen, last_sent) VALUES (?,?,?,?,?)",
-                   (key, TITLES.get(key, key), detail[:2000], now, None))
+                   (key, cfg.name(TITLES.get(key, key)), detail[:2000], now, None))
         row = db.one("SELECT * FROM alerts WHERE akey=? AND resolved_at IS NULL", (key,))
         log.warning("alert raised: %s", key)
     else:
         db.execute("UPDATE alerts SET detail=? WHERE id=?", (detail[:2000], row["id"]))
     if not cfg.alerts_enabled or (row["last_sent"] and now - row["last_sent"] < cfg.alert_repeat_h * 3600):
         return False
-    subject = f"[Dante Gateway] ALERT: {TITLES.get(key, key)}"
+    subject = f"[{cfg.app_name}] ALERT: {cfg.name(TITLES.get(key, key))}"
     body = f"{detail}\n\nSince: {time.strftime('%Y-%m-%d %H:%M', time.localtime(row['first_seen']))}\nDashboard: {_link(cfg)}\n"
     if not _send(db, cfg, f"alert:{key}:{row['id']}:{now // 3600}", subject, body, direct):
         return False
@@ -71,7 +71,7 @@ def resolve(db: Database, cfg: Config, key: str, direct: bool = False) -> bool:
     db.execute("UPDATE alerts SET resolved_at=? WHERE id=?", (now, row["id"]))
     log.info("alert resolved: %s", key)
     if cfg.alerts_enabled and row["last_sent"]:
-        _send(db, cfg, f"alert:{key}:{row['id']}:resolved", f"[Dante Gateway] Resolved: {row['title']}",
+        _send(db, cfg, f"alert:{key}:{row['id']}:resolved", f"[{cfg.app_name}] Resolved: {row['title']}",
               f"This is working again.\n\nIt started {time.strftime('%Y-%m-%d %H:%M', time.localtime(row['first_seen']))}"
               f" and was resolved {time.strftime('%Y-%m-%d %H:%M', time.localtime(now))}.\n", direct)
     return True
@@ -144,8 +144,9 @@ class AlertChecker:
             self.no_sub_since = now
         long_gone = self.no_sub_since is not None and now - self.no_sub_since >= self.cfg.alert_no_subscription_min * 60
         _set(self.db, self.cfg, "no_subscription", None if not long_gone else
-             "Dante has no active subscription to incoming texts, so he isn't woken when someone texts. "
-             "Ask Dante in ChatGPT to subscribe to sms.received again (the Dante Bridge connector).")
+             f"{self.cfg.assistant_name} has no active subscription to incoming texts, so it isn't woken when "
+             f"someone texts. Ask {self.cfg.assistant_name} in ChatGPT to subscribe to sms.received again "
+             f"(through this gateway's connector).")
 
     def deliveries(self, now):
         stuck = self.db.one("SELECT COUNT(*) c FROM deliveries WHERE status='pending' AND created_at<? AND attempts>=3",
@@ -153,7 +154,7 @@ class AlertChecker:
         dead = self.db.one("SELECT COUNT(*) c FROM deliveries WHERE status='dead' AND created_at>?",
                            (int(now) - 3600,))["c"]
         _set(self.db, self.cfg, "deliveries_failing", None if not (stuck or dead) else
-             f"Events for Dante are failing: {stuck} still retrying after {self.cfg.alert_delivery_stuck_min} "
+             f"Events for {self.cfg.assistant_name} are failing: {stuck} still retrying after {self.cfg.alert_delivery_stuck_min} "
              f"minutes, {dead} given up in the last hour. See the Deliveries page.")
 
     def texts(self, now):

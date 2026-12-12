@@ -162,8 +162,8 @@ def main(argv=None) -> int:
     elif args.cmd == "alerts":
         from .alerts import _send, active, recipient
         if args.test:
-            ok = _send(db, cfg, f"alert:test:{int(time.time())}", "[Dante Gateway] Test alert",
-                       "This is a test of the Dante Gateway's alert emails. Nothing is wrong.\n", direct=False)
+            ok = _send(db, cfg, f"alert:test:{int(time.time())}", f"[{cfg.app_name}] Test alert",
+                       f"This is a test of the {cfg.app_name}'s alert emails. Nothing is wrong.\n", direct=False)
             print("queued" if ok else "not sent: email isn't set up or no alert address", "->",
                   "set" if recipient(cfg) else "no address")
             return 0 if ok else 1

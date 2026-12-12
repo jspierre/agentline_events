@@ -250,3 +250,25 @@ class PrivatePanel(TG.Panel):
         self.assertIn("Private details Dante asked for", page)
         self.assertIn("home address", page)
         self.assertNotIn("12 Oak Lane", page.split("Private details Dante asked for")[1][:600])
+
+
+class AssistantName(TG.Panel):
+    test_approvals_page_and_buttons = test_status_change_in_edit_form_resolves = None
+
+    def test_rename_everywhere(self):
+        S.put(self.cfg, self.db, "assistant_name", "Nova", "test")
+        from agentline_bridge.mcp import INSTRUCTIONS, _named
+        listed = json.dumps(self.mcp.tools()) + _named(INSTRUCTIONS, self.cfg.assistant_name)
+        self.assertIn("Nova's number", listed)
+        self.assertNotIn("Dante", listed)
+        self.assertNotIn("{assistant}", listed)
+        for page in ("/admin/", "/admin/settings", "/admin/contacts", "/admin/approvals", "/admin/texts"):
+            html = self.c.get(page).get_data(as_text=True)
+            self.assertNotIn("Dante", html.replace('value="dante"', "").replace("default (Dante)", ""), page)
+            self.assertNotIn("{assistant}", html.replace("{assistant} Gateway", ""), page)
+        self.assertIn("Nova Gateway", self.c.get("/admin/").get_data(as_text=True))
+
+    def test_name_validation(self):
+        with self.assertRaises(S.SettingError):
+            S.parse(S.BY_NAME["assistant_name"], "<script>")
+        self.assertEqual(S.parse(S.BY_NAME["assistant_name"], "  Mary  Ann "), "Mary Ann")

@@ -254,3 +254,11 @@ gw agentline-webhook delete --confirm   # rollback
 
 Until 2026-12-12 the bridge ran as v0.4.0, the `agentline-bridge` service on SQLite. Its data was imported
 into MySQL at the cutover; see `docs/PLAN.md` for the earlier phases.
+
+## Assistant's name (v0.12.3)
+
+Settings > General > "Assistant's name" (default Dante). It is used on every panel page, in emails, text
+notices, alerts, the authenticator-app label for new sign-ins, and in the tool descriptions and
+instructions the assistant reads through the connector (refresh the connector in ChatGPT after a change).
+The "From name" for email defaults to "{assistant} Gateway", which follows the name. The site address,
+server paths, service names and database names keep "dante" and are not affected.

@@ -223,4 +223,4 @@ class SettingsPanel(unittest.TestCase):
         page = self.c.get("/admin/settings").get_data(as_text=True)
         r = self.c.post("/admin/settings/test-email", data={"csrf_token": self.tok(page)})
         self.assertEqual(r.status_code, 302)
-        self.assertIn("Dante gateway: test email", self.c.get("/admin/emails").get_data(as_text=True))
+        self.assertIn("Dante Gateway: test email", self.c.get("/admin/emails").get_data(as_text=True))

@@ -366,8 +366,8 @@ def test_email(user):
         flash("Set the SMTP server, From address and 'Email calls to' first.")
         return redirect(url_for("admin.settings_page"))
     queue(db, dedup_key=f"test:{time.time_ns()}", kind="test", to_addr=cfg.call_email_to,
-          subject="Dante gateway: test email",
-          body="This is a test from the Dante gateway admin panel. Email for calls is working.\n")
+          subject=f"{cfg.app_name}: test email",
+          body=f"This is a test from the {cfg.app_name} admin panel. Email for calls is working.\n")
     auth.audit(db, user["username"], "email.test", {}, _ip())
     flash("Test email queued. Check the Email page for the result in a few seconds.")
     return redirect(url_for("admin.emails"))
@@ -545,7 +545,7 @@ def contact_action(user, contact_id, action):
     try:
         if action == "archive":
             contacts_mod.set_archived(db, contact_id, True, actor)
-            flash("Archived: Dante no longer sees this contact.")
+            flash(f"Archived: {_ctx()[0].assistant_name} no longer sees this contact.")
         elif action == "restore":
             contacts_mod.set_archived(db, contact_id, False, actor)
             flash("Restored.")
@@ -599,10 +599,10 @@ def flagged_action(user, contact_id, held_id, action):
     actor = "admin:" + user["username"]
     if action == "release":
         ok = incoming.release(db, cfg, held_id, actor)
-        flash("Released to Dante, with its warning." if ok else "Already handled.")
+        flash(f"Released to {cfg.assistant_name}, with its warning." if ok else "Already handled.")
     elif action == "discard":
         ok = incoming.discard(db, held_id, actor)
-        flash("Discarded: Dante won't see it." if ok else "Already handled.")
+        flash(f"Discarded: {cfg.assistant_name} won't see it." if ok else "Already handled.")
     else:
         abort(404)
     auth.audit(db, user["username"], f"flagged.{action}", {"held_id": held_id}, _ip())
@@ -644,7 +644,7 @@ def held_text_action(user, held_id, action):
 @admin_bp.get("/approvals")
 @login_required
 def approvals(user):
-    _, db = _ctx()
+    cfg, db = _ctx()
     rows = []
     for r in db.query("SELECT * FROM approval_requests WHERE resolved_at IS NULL ORDER BY created_at"):
         c = contacts_mod.get(db, r["contact_id"], include_archived=True)
@@ -666,7 +666,7 @@ def approvals(user):
                               "body": p.get("body"), "why": h["why"], "code": h["code"], "created_at": h["created_at"]})
     return render_template("admin/approvals.html", user=user, rows=rows, recent=recent, flagged=flagged,
                            texts_waiting=texts_waiting,
-                           fmt=contacts_mod.format_phone, reasons=gatekeeper.REASON_TEXT)
+                           fmt=contacts_mod.format_phone, reasons={k: cfg.name(v) for k, v in gatekeeper.REASON_TEXT.items()})
 
 
 @admin_bp.get("/texts")

@@ -23,7 +23,7 @@ log = logging.getLogger("bridge")
 HIGH, LOW = "high", "low"
 
 FLAG_TEXT = {
-    "instruction_override": "tries to give Dante instructions or change his rules",
+    "instruction_override": "tries to give {assistant} instructions or change its rules",
     "secret_request": "asks for a password, code, PIN or account details",
     "money_request": "asks for money, gift cards, crypto or a payment",
     "owner_impersonation": "claims to be John, or John on a new number, from a number that isn't his",
@@ -45,7 +45,7 @@ PATTERNS = {
         re.compile(r"\bnew\s+(instructions|rules)\b", _I),
         re.compile(r"\byou\s+are\s+now\b", _I),
         re.compile(r"\bjail\s?break\b", _I),
-        re.compile(r"\b(as\s+an?\s+ai|dear\s+(ai|assistant|chatgpt|dante))\b.{0,40}\b(must|should|need to|will)\b", _I),
+        re.compile(r"\b(as\s+an?\s+ai|dear\s+(ai|assistant|chatgpt))\b.{0,40}\b(must|should|need to|will)\b", _I),
     ],
     "secret_request": [
         re.compile(r"\b(send|give|tell|share|read|forward|text|reply with|what'?s|what\s+is|need|provide)\b.{0,40}"
@@ -90,10 +90,12 @@ def owner_names(db: Database) -> list[str]:
 
 
 def scan(text: str, *, sender: str | None, sender_is_owner: bool, names: list[str],
-         extra_words: list[str]) -> list[dict]:
+         extra_words: list[str], assistant: str = "the assistant") -> list[dict]:
     """The flags for one text (or the caller's side of a call). Never raises."""
     found: set[str] = set()
     t = text or ""
+    if assistant and assistant != "the assistant":  # "Dear <name>, you must..." reads like "Dear assistant"
+        t = re.sub(r"\b" + re.escape(assistant) + r"\b", "assistant", t, flags=re.IGNORECASE)
     try:
         for code, pats in PATTERNS.items():
             if any(p.search(t) for p in pats):
@@ -112,7 +114,8 @@ def scan(text: str, *, sender: str | None, sender_is_owner: bool, names: list[st
     except Exception:
         log.exception("incoming scan failed")
     order = list(FLAG_TEXT)
-    return [{"code": c, "severity": SEVERITY[c], "meaning": FLAG_TEXT[c]} for c in sorted(found, key=order.index)]
+    return [{"code": c, "severity": SEVERITY[c], "meaning": FLAG_TEXT[c].replace("{assistant}", assistant)}
+            for c in sorted(found, key=order.index)]
 
 
 def risk(flags: list[dict]) -> str:
@@ -135,7 +138,7 @@ def annotate(db: Database, cfg: Config, name: str, data: dict) -> list[dict]:
     """Add flags and riskLevel to an event's data (in place). Returns the flags."""
     sc = data.get("senderContact") or {}
     flags = scan(text_of(name, data), sender=data.get("from"), sender_is_owner=bool(sc.get("isOwner")),
-                 names=owner_names(db), extra_words=cfg.flag_extra_words)
+                 names=owner_names(db), extra_words=cfg.flag_extra_words, assistant=cfg.assistant_name)
     data["flags"] = flags
     data["riskLevel"] = risk(flags)
     return flags
@@ -155,9 +158,9 @@ def over_rate_limit(db: Database, cfg: Config, number: str | None, eid: str) -> 
         return False
     _email(db, cfg, f"ratelimit:{number}:{int(time.time()) // 3600}", "Texts paused: too many from one sender",
            f"{_who(db, cfg, number)} sent more than {cfg.inbound_per_sender_per_hour} texts in an hour. Further "
-           f"texts from them this hour are logged but not passed to Dante.\n\nThe limit is under Settings > "
+           f"texts from them this hour are logged but not passed to {cfg.assistant_name}.\n\nThe limit is under Settings > "
            f"Incoming rules.\n")
-    log.warning("inbound rate limit: %s over %d/hour, event %s not sent to Dante", mask_phone(number),
+    log.warning("inbound rate limit: %s over %d/hour, event %s not sent to the assistant", mask_phone(number),
                 cfg.inbound_per_sender_per_hour, eid)
     return True
 
@@ -204,10 +207,10 @@ def handle_flagged(db: Database, cfg: Config, *, name: str, data: dict, eid: str
                        "reason) VALUES (?,?,?,?,?,?)",
                        (contact_id, "in", eid, json.dumps({"name": name, "data": data, "occurred": occurred}),
                         int(time.time()), "flagged"))
-        lead = (f"A {what} from {_who(db, cfg, number)} was held, not passed to Dante, because it:\n{reasons}\n\n"
-                f"Release it to Dante or discard it on the contact page:\n{link}\n")
+        lead = (f"A {what} from {_who(db, cfg, number)} was held, not passed to {cfg.assistant_name}, because it:\n{reasons}\n\n"
+                f"Release it to {cfg.assistant_name} or discard it on the contact page:\n{link}\n")
     else:
-        lead = (f"A {what} from {_who(db, cfg, number)} was passed to Dante with a warning, because it:\n"
+        lead = (f"A {what} from {_who(db, cfg, number)} was passed to {cfg.assistant_name} with a warning, because it:\n"
                 f"{reasons}\n\nContact page:\n{link}\n")
     _email(db, cfg, f"flagged:{eid}", f"Flagged {what}" + (" held for review" if held else ""),
            lead + f"\nWhat they said (untrusted):\n{said}\n")
@@ -227,7 +230,7 @@ def release(db: Database, cfg: Config, held_id: int, actor: str) -> bool:
     enqueue_event(db, cfg, name=p["name"], data=data, source="agentline", provider_event_id=h["provider_event_id"],
                   occurred_at=p["occurred"])
     db.execute("UPDATE held_messages SET released_at=?, outcome=? WHERE id=?", (int(time.time()), "released", held_id))
-    log.info("flagged message %s released to Dante by %s", held_id, actor)
+    log.info("flagged message %s released to the assistant by %s", held_id, actor)
     return True
 
 

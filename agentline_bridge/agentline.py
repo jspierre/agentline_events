@@ -166,7 +166,7 @@ def route_call(db: Database, cfg: Config, env: dict, etype: str, eid: str, data:
     routing = cfg.call_routing
     wants_email = routing in ("email", "both")
     if wants_email and not cfg.smtp_configured:
-        log.warning("call routing is %r but email is not set up; sending the call to Dante instead", routing)
+        log.warning("call routing is %r but email is not set up; sending the call to the assistant instead", routing)
         return True, None
     emailed = None
     if wants_email and etype in EMAILED_CALL_TYPES:
@@ -265,7 +265,7 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
         if policy != "forwarded":
             record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome=policy,
                            raw=raw, remote=remote, sender=sender)
-            log.info("agentline webhook type=%s provider_id=%s -> %s (not sent to Dante)", etype, eid, policy)
+            log.info("agentline webhook type=%s provider_id=%s -> %s (not sent to the assistant)", etype, eid, policy)
             return 200, {"ok": True}
     if etype.startswith("call."):
         to_dante, emailed = route_call(db, cfg, env, etype, eid, data)
@@ -282,7 +282,7 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
         if not prior and incoming.handle_flagged(db, cfg, name=name, data=data, eid=eid, occurred=occurred):
             record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome="flag_held",
                            raw=raw, remote=remote, sender=sender)
-            log.info("agentline webhook type=%s provider_id=%s -> flag_held (not sent to Dante)", etype, eid)
+            log.info("agentline webhook type=%s provider_id=%s -> flag_held (not sent to the assistant)", etype, eid)
             return 200, {"ok": True}
     res = enqueue_event(db, cfg, name=name, data=data, source="agentline", provider_event_id=eid,
                         occurred_at=occurred)

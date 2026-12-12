@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>{% block title %}Dante Gateway{% endblock %}</title>
+<meta name="robots" content="noindex,nofollow"><title>{% block title %}{{ app_name }}{% endblock %}</title>
 <link rel="stylesheet" href="{{ url_for('admin.static', filename='admin.css') }}"></head>
 <body>
 {% if user %}
-<header><span class="brand">Dante Gateway</span>
+<header><span class="brand">{{ app_name }}</span>
 <nav>
 {% set ep = request.endpoint %}
 <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if ep=='admin.dashboard' }}">Dashboard</a>

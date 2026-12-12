@@ -7,7 +7,7 @@
 <div class="stat"><b>{{ counts.get('delivered', 0) }}</b><span>Delivered (24 h)</span></div>
 <div class="stat"><b class="{{ 'warn' if counts.get('pending') }}">{{ counts.get('pending', 0) }}</b><span>Pending (24 h)</span></div>
 <div class="stat"><b class="{{ 'bad' if dead }}">{{ dead }}</b><span>Dead letters (all)</span></div>
-<div class="stat"><b>{{ {'dante':'Dante','email':'Email','both':'Dante + email'}[cfg.call_routing] }}</b><span>Incoming calls go to{% if cfg.call_routing != 'dante' and not cfg.smtp_configured %} <span class="bad">(email not set up: Dante)</span>{% endif %}</span></div>
+<div class="stat"><b>{{ {'dante':assistant,'email':'Email','both':assistant ~ ' + email'}[cfg.call_routing] }}</b><span>Incoming calls go to{% if cfg.call_routing != 'dante' and not cfg.smtp_configured %} <span class="bad">(email not set up: {{ assistant }})</span>{% endif %}</span></div>
 <div class="stat">{% if backups %}<b class="ok">{{ backups[0].mtime|ts }}</b><span>Last backup ({{ (backups[0].bytes / 1024)|round|int }} KB)</span>{% else %}<b class="{{ 'warn' if cfg.backup_enabled else 'muted' }}">None yet</b><span>Last backup{% if cfg.backup_enabled %} (daily at {{ cfg.backup_hour }}:00){% else %} (off){% endif %}</span>{% endif %}</div>
 <div class="stat"><b class="{{ 'ok' if cfg.agentline_webhook_enabled else 'muted' }}">{{ 'On' if cfg.agentline_webhook_enabled else 'Off' }}</b><span>AgentLine receiver</span></div>
 </div>
@@ -31,7 +31,7 @@
 <h2>Active subscriptions</h2>
 {% if subs %}<table><tr><th>Event</th><th>Callback host</th><th>Renew before</th><th>Last delivery</th><th>Last error</th></tr>
 {% for s in subs %}<tr><td><code>{{ s.name }}</code></td><td>{{ s.url|host }}</td><td>{{ s.expires_at|ts }}</td><td>{{ s.last_delivery_at|ts }}</td><td class="{{ 'bad' if s.last_error }}">{{ s.last_error or '-' }}</td></tr>{% endfor %}
-</table>{% else %}<div class="card muted">No active subscriptions. Ask Dante to subscribe from his dot.</div>{% endif %}
+</table>{% else %}<div class="card muted">No active subscriptions. Ask {{ assistant }} to subscribe from his dot.</div>{% endif %}
 <h2>Recent AgentLine webhooks</h2>
 <table><tr><th>Received</th><th>Type</th><th>Signature</th><th>Outcome</th></tr>
 {% for r in receipts %}<tr><td>{{ r.received_at|ts }}</td><td><code>{{ r.event_type or '-' }}</code></td>

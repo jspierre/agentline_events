@@ -19,7 +19,7 @@ log = logging.getLogger("bridge")
 _ph = PasswordHasher()
 # Fixed dummy hash so unknown usernames cost the same time as real ones.
 _DUMMY_HASH = _ph.hash("not-a-real-password-dummy")
-ISSUER = "Dante Gateway"
+ISSUER = "Gateway"  # fallback; the issuer shown in authenticator apps is the gateway's name
 MIN_PASSWORD_LEN = 12
 
 
@@ -68,7 +68,7 @@ def create_user(cfg: Config, db: Database, username: str, password: str) -> str:
                " created_at, disabled) VALUES (?,?,?,?,?,?,?)",
                (username, hash_password(password), encrypt(cfg, secret), False, 1, int(time.time()), False))
     audit(db, "cli", "admin.create", {"username": username})
-    return pyotp.TOTP(secret).provisioning_uri(name=username, issuer_name=ISSUER)
+    return pyotp.TOTP(secret).provisioning_uri(name=username, issuer_name=cfg.app_name or ISSUER)
 
 
 def reset_totp(cfg: Config, db: Database, username: str) -> str:
@@ -79,7 +79,7 @@ def reset_totp(cfg: Config, db: Database, username: str) -> str:
     if not n:
         raise AuthError("no such user")
     audit(db, "cli", "admin.reset_totp", {"username": username})
-    return pyotp.TOTP(secret).provisioning_uri(name=username, issuer_name=ISSUER)
+    return pyotp.TOTP(secret).provisioning_uri(name=username, issuer_name=cfg.app_name or ISSUER)
 
 
 def set_password(db: Database, username: str, password: str, actor: str = "cli", ip: str | None = None) -> None:

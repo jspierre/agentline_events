@@ -1,13 +1,13 @@
 {% extends "admin/base.html" %}
 {% macro field(v) %}{% set s = v.s %}
 <div class="setting{{ ' has-error' if v.error }}">
-  <label for="f_{{ s.name }}">{{ s.label }}{% if s.unit %} <span class="muted">({{ s.unit }})</span>{% endif %}</label>
+  <label for="f_{{ s.name }}">{{ s.label|named }}{% if s.unit %} <span class="muted">({{ s.unit }})</span>{% endif %}</label>
   {% if s.kind == 'bool' %}
     <input type="hidden" name="present_{{ s.name }}" value="1">
     <label class="check"><input type="checkbox" id="f_{{ s.name }}" name="{{ s.name }}" value="1" {{ 'checked' if v.value == 'true' }}> On</label>
   {% elif s.kind == 'choice' %}
     {% for key, text in s.choices.items() %}
-    <label class="check"><input type="radio" name="{{ s.name }}" value="{{ key }}" {{ 'checked' if (v.posted or v.value) == key }}> {{ text }}</label>
+    <label class="check"><input type="radio" name="{{ s.name }}" value="{{ key }}" {{ 'checked' if (v.posted or v.value) == key }}> {{ text|named }}</label>
     {% endfor %}
   {% elif s.kind == 'lines' %}
     <textarea id="f_{{ s.name }}" name="{{ s.name }}" rows="5" spellcheck="false">{{ v.posted if v.posted is not none else v.value }}</textarea>
@@ -17,8 +17,8 @@
     <input type="text" id="f_{{ s.name }}" name="{{ s.name }}" value="{{ v.posted if v.posted is not none else v.value }}" {{ 'inputmode=numeric' if s.kind in ('int','float') }}>
   {% endif %}
   {% if v.error %}<div class="bad small">{{ v.error }}</div>{% endif %}
-  {% if s.help %}<div class="muted small">{{ s.help }}</div>{% endif %}
-  {% if s.warn %}<div class="warn small">{{ s.warn }}</div>{% endif %}
+  {% if s.help %}<div class="muted small">{{ s.help|named }}</div>{% endif %}
+  {% if s.warn %}<div class="warn small">{{ s.warn|named }}</div>{% endif %}
   <div class="muted small">
     {% if v.override %}Changed by {{ v.override.updated_by or '?' }} {{ v.override.updated_at|ts }}.
       <label class="check inline"><input type="checkbox" name="reset_{{ s.name }}" value="1"> use the default ({{ v.default }})</label>

@@ -1,6 +1,6 @@
-{% extends "admin/base.html" %}{% block title %}Sign in · Dante Gateway{% endblock %}
-{% block body %}<div class="login card"><h1>Dante Gateway</h1>
-{% if next %}<p class="muted">Sign in to connect an app to Dante's gateway.</p>{% endif %}
+{% extends "admin/base.html" %}{% block title %}Sign in · {{ app_name }}{% endblock %}
+{% block body %}<div class="login card"><h1>{{ app_name }}</h1>
+{% if next %}<p class="muted">Sign in to connect an app to {{ assistant }}'s gateway.</p>{% endif %}
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
 <form method="post" autocomplete="off"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
