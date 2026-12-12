@@ -190,6 +190,27 @@ SETTINGS: list[Setting] = [
     # --- Advanced -------------------------------------------------------
     Setting("public_base_url", "url", "Public address of this site", section="General", advanced=True,
             help="Used to build the MCP and webhook URLs."),
+    Setting("alerts_enabled", "bool", "Email me when something is wrong", section="Alerts and backups",
+            help="The worker or web service stopping, Dante not subscribed to texts, events not reaching him, texts "
+                 "failing, bad webhook signatures, a low AgentLine balance, and backups failing. One email when it "
+                 "starts, a reminder while it lasts, and one when it's resolved. Also listed on the dashboard."),
+    Setting("alert_email_to", "email", "Alert email to", section="Alerts and backups",
+            help="Blank: the approval email address, then the call email address."),
+    Setting("alert_repeat_h", "int", "Remind me while a problem lasts, every", section="Alerts and backups",
+            min=1, max=168, unit="hours"),
+    Setting("alert_no_subscription_min", "int", "Alert when Dante has had no text subscription for",
+            section="Alerts and backups", advanced=True, min=5, max=1440, unit="minutes"),
+    Setting("alert_delivery_stuck_min", "int", "Alert when an event for Dante is still retrying after",
+            section="Alerts and backups", advanced=True, min=5, max=1440, unit="minutes"),
+    Setting("alert_bad_signatures_per_hour", "int", "Alert at this many bad webhook signatures in an hour",
+            section="Alerts and backups", advanced=True, min=1, max=10000),
+    Setting("backup_enabled", "bool", "Back up the database every day", section="Alerts and backups",
+            help="A compressed copy of every table in the server's data folder (backups/), readable only by "
+                 "the gateway's service user. It holds messages and contacts: treat it like the database."),
+    Setting("backup_hour", "int", "Back up at", section="Alerts and backups", min=0, max=23,
+            unit="hour, local time"),
+    Setting("backup_keep_days", "int", "Keep backups for", section="Alerts and backups", min=1, max=365,
+            unit="days", help="The 3 newest are always kept."),
     Setting("balance_warn_below", "float", "Warn on the dashboard when the balance is below", section="AgentLine",
             min=0, max=10000, unit="USD"),
     Setting("balance_cache_s", "int", "Re-check the AgentLine balance at most every", section="AgentLine",
@@ -263,7 +284,7 @@ SETTINGS: list[Setting] = [
             min=1024, max=16 * 1024 * 1024, unit="bytes"),
 ]
 BY_NAME = {s.name: s for s in SETTINGS}
-SECTION_ORDER = ["Calls", "Email (SMTP)", "Contacts", "Private details", "Approvals", "Incoming rules", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
+SECTION_ORDER = ["Alerts and backups", "Calls", "Email (SMTP)", "Contacts", "Private details", "Approvals", "Incoming rules", "ChatGPT connection", "General", "AgentLine", "Delivery", "Subscriptions", "Data", "Security"]
 
 
 class SettingError(ValueError):

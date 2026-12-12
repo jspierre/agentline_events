@@ -338,3 +338,16 @@ sms_outbox = Table(
     Index("sms_outbox_to", "to_number", "kind", "created_at"),
     Index("sms_outbox_group", "group_key", "part"),
 )
+
+
+alerts = Table(
+    "alerts", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("akey", String(64), nullable=False),            # see alerts.TITLES
+    Column("title", String(255), nullable=False),
+    Column("detail", Text),
+    Column("first_seen", Ts, nullable=False),
+    Column("last_sent", Ts),
+    Column("resolved_at", Ts),
+    Index("alerts_open", "akey", "resolved_at"),
+)

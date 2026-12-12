@@ -39,6 +39,10 @@ def run(cfg: Config) -> None:
     mailer = Mailer(cfg, db)
     from .gatekeeper import SmsSender
     sms = SmsSender(cfg, db)
+    from .alerts import AlertChecker
+    from .backup import BackupScheduler
+    backups = BackupScheduler(cfg, db)
+    checker = AlertChecker(cfg, db, backups)
 
     def stop(signum, _frame):
         log.info("signal %s: worker stopping", signum)
@@ -65,6 +69,11 @@ def run(cfg: Config) -> None:
             sms.run_once()
         except Exception:
             log.exception("delivery loop error")
+        for job in (backups.run_once, checker.run_once):  # each guards its own errors
+            try:
+                job()
+            except Exception:
+                log.exception("worker job error")
         w.wake.wait(1.0)
         w.wake.clear()
     db.execute("DELETE FROM worker_heartbeat WHERE name=?", ("delivery",))

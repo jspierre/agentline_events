@@ -48,6 +48,12 @@ def main(argv=None) -> int:
     e.add_argument("--from", dest="sender", required=True, help="sender number, E.164")
     e.add_argument("--body", required=True)
     sp.add_parser("subs", help="list subscriptions")
+    bk = sp.add_parser("backup", help="write a backup now (default: the backups folder)")
+    bk.add_argument("--out", help="file to write (.json.gz)")
+    rs = sp.add_parser("restore", help="load a backup into this (fresh) database")
+    rs.add_argument("path")
+    rs.add_argument("--force", action="store_true", help="replace existing data")
+    sp.add_parser("alerts", help="list open alerts")
     d = sp.add_parser("deliveries", help="list recent deliveries")
     d.add_argument("--limit", type=int, default=20)
     d.add_argument("--dead", action="store_true", help="only dead-lettered deliveries")
@@ -131,6 +137,26 @@ def main(argv=None) -> int:
         print(json.dumps(res))
         if res["deliveries"] == 0:
             print("warning: no active subscription matched; nothing will be delivered", file=sys.stderr)
+    elif args.cmd == "backup":
+        import os
+        import time as _t
+        from .backup import backup_dir, dump
+        out = args.out
+        if not out:
+            os.makedirs(backup_dir(cfg), mode=0o700, exist_ok=True)
+            out = os.path.join(backup_dir(cfg), _t.strftime("backup-%Y%m%d-%H%M%S.json.gz"))
+        print(json.dumps({"path": out, **dump(db, out)}))
+    elif args.cmd == "restore":
+        from .backup import BackupError, restore
+        try:
+            print(json.dumps(restore(db, args.path, force=args.force)))
+        except BackupError as e:
+            print(f"restore refused: {e}", file=sys.stderr)
+            return 1
+    elif args.cmd == "alerts":
+        from .alerts import active
+        for a in active(db):
+            print(f"{a['akey']}: {a['title']} (since {a['first_seen']}) {a['detail']}")
     elif args.cmd == "subs":
         for s in db.query("SELECT * FROM subscriptions ORDER BY created_at DESC"):
             print(f"{s['id']}  {s['status']:<12} {s['name']:<14} args={s['arguments_json']} "

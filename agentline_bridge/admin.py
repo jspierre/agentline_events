@@ -11,6 +11,8 @@ from flask import (Blueprint, abort, current_app, flash, redirect, render_templa
 
 from . import auth
 from . import contacts as contacts_mod
+from . import alerts as alerts_mod
+from . import backup as backup_mod
 from . import billing, gatekeeper, incoming, outgoing
 from .logutil import mask_phone, url_host
 from .subscriptions import iso
@@ -161,7 +163,8 @@ def dashboard(user):
         billing.account(cfg, refresh=True)
         return redirect(url_for("admin.dashboard"))
     return render_template("admin/dashboard.html", user=user, subs=subs, counts=counts, receipts=receipts,
-                           dead=dead, worker_ok=worker_alive(db), cfg=cfg, acct=billing.account(cfg))
+                           dead=dead, worker_ok=worker_alive(db), cfg=cfg, acct=billing.account(cfg),
+                           alerts=alerts_mod.active(db), backups=backup_mod.list_backups(cfg)[:1])
 
 
 @admin_bp.get("/subscriptions")

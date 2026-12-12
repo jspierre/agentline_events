@@ -1,5 +1,6 @@
 {% extends "admin/base.html" %}{% block body %}
 <h1>Dashboard</h1>
+{% for a in alerts %}<div class="error"><b>{{ a.title }}</b> (since {{ a.first_seen|ts }})<br><span class="small">{{ a.detail }}</span></div>{% endfor %}
 <div class="grid">
 <div class="stat"><b class="{{ 'ok' if worker_ok else 'bad' }}">{{ 'Running' if worker_ok else 'Stopped' }}</b><span>Delivery worker</span></div>
 <div class="stat"><b>{{ subs|length }}</b><span>Active subscriptions</span></div>
@@ -7,6 +8,7 @@
 <div class="stat"><b class="{{ 'warn' if counts.get('pending') }}">{{ counts.get('pending', 0) }}</b><span>Pending (24 h)</span></div>
 <div class="stat"><b class="{{ 'bad' if dead }}">{{ dead }}</b><span>Dead letters (all)</span></div>
 <div class="stat"><b>{{ {'dante':'Dante','email':'Email','both':'Dante + email'}[cfg.call_routing] }}</b><span>Incoming calls go to{% if cfg.call_routing != 'dante' and not cfg.smtp_configured %} <span class="bad">(email not set up: Dante)</span>{% endif %}</span></div>
+<div class="stat">{% if backups %}<b class="ok">{{ backups[0].mtime|ts }}</b><span>Last backup ({{ (backups[0].bytes / 1024)|round|int }} KB)</span>{% else %}<b class="{{ 'warn' if cfg.backup_enabled else 'muted' }}">None yet</b><span>Last backup{% if cfg.backup_enabled %} (daily at {{ cfg.backup_hour }}:00){% else %} (off){% endif %}</span>{% endif %}</div>
 <div class="stat"><b class="{{ 'ok' if cfg.agentline_webhook_enabled else 'muted' }}">{{ 'On' if cfg.agentline_webhook_enabled else 'Off' }}</b><span>AgentLine receiver</span></div>
 </div>
 <h2>AgentLine account <a class="small" href="{{ url_for('admin.dashboard', refresh_balance=1) }}">Refresh</a></h2>

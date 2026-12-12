@@ -80,6 +80,15 @@ class Config:
     optout_notify_email: bool = True
     balance_warn_below: float = 5.0            # dashboard warning (John, 2026-12-12)
     balance_cache_s: int = 300
+    alerts_enabled: bool = True                # G8
+    alert_email_to: str = ""                   # blank: approval email, then call email
+    alert_repeat_h: int = 24
+    alert_no_subscription_min: int = 30
+    alert_delivery_stuck_min: int = 15
+    alert_bad_signatures_per_hour: int = 5
+    backup_enabled: bool = True
+    backup_hour: int = 3                       # local time
+    backup_keep_days: int = 14
     agentline_dashboard_url: str = "https://agentline.cloud/dashboard"   # dashboard "Top up" link
     private_hold: list[str] = field(default_factory=list)    # "value | label" lines (John, 2026-12-12)
     private_block: list[str] = field(default_factory=list)

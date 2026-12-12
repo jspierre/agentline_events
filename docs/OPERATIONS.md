@@ -35,6 +35,32 @@ ChatGPT, then ask Dante to re-subscribe. Losing `BRIDGE_DATA_KEY` makes the encr
 password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re-enter them and run
 `deploy/admin.sh reset-totp <user>`.
 
+## Backups and restore (v0.12.0+)
+
+The worker writes a backup every day at 3:00 local time (Settings > Alerts and backups) to
+`/var/lib/<instance>/backups/backup-YYYYMMDD-HHMMSS.json.gz`: every table, as compressed JSON, mode 0600,
+readable only by the service user. Kept 14 days; the 3 newest are always kept. The format doesn't depend
+on the database type: a MySQL backup restores into a SQLite scratch install.
+
+- Back up now: `sudo deploy/backup.sh now`; list them: `sudo deploy/backup.sh list`.
+- Restore (same app version as the backup, so the same schema revision):
+  `sudo deploy/backup.sh restore /path/backup-....json.gz`. It stops both services, loads the file and
+  starts them again. It refuses a database that already has data unless `--force` is added, which
+  replaces everything. Add `--instance NAME` before the command for another instance.
+- The backups hold messages, contacts and the encrypted secrets; restoring needs the same
+  `BRIDGE_DATA_KEY` (in bridge.env) to read the secrets. Keep a copy of bridge.env with the backups you
+  keep elsewhere.
+- They live on this server only: a disk failure takes both. Copying them off the server is an open item.
+
+## Alerts (v0.12.0+)
+
+Emailed to the alert address (blank: the approval email, then the call email), shown on the dashboard,
+repeated every 24 hours while they last, and followed by a "Resolved" email:
+worker stopped (from the web process's watchdog, sent directly), web service not answering (3 minutes),
+Dante with no sms.received subscription (30 minutes), events for Dante still retrying after 15 minutes or
+given up, texts failing (opt-outs excluded), 5+ bad webhook signatures in an hour, AgentLine balance below
+the warning level, backup failed or none in 30 hours. `python -m agentline_bridge alerts` lists open ones.
+
 ## AgentLine balance on the dashboard (v0.11.1+)
 
 The dashboard shows the AgentLine wallet balance (red below the "Warn on the dashboard when the balance is

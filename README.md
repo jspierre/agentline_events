@@ -114,6 +114,8 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 
 ## Security notes
 
+- Hardening (G8, v0.12.0): daily database backups with restore command (portable between MySQL and SQLite),
+  email alerts for failures (worker, web, subscriptions, deliveries, texts, signatures, balance, backups).
 - Outgoing checks (v0.11.0): John's private-details lists (hold or never send), an always-on safety core
   (card numbers, SSNs, codes, passwords held for approval) and per-contact trust levels with real effects;
   held texts are approved one by one by text code or on the Approvals page.

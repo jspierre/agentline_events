@@ -1,6 +1,6 @@
 # Dante Gateway build plan
 
-Status: written 2026-12-12 at John's request. G1 to G4 are in production; G7's history tools are built (v0.9.0) and the plugin removal is John's step. G5 built (v0.10.0). Outgoing content checks and trust levels built (v0.11.0).
+Status: written 2026-12-12 at John's request. G1 to G4 are in production; G7's history tools are built (v0.9.0) and the plugin removal is John's step. G5 built (v0.10.0). Outgoing content checks and trust levels built (v0.11.0). G8 backups and alerts built (v0.12.0).
 
 ## Goal
 

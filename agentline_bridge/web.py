@@ -251,4 +251,7 @@ def wsgi_app():  # gunicorn entry point: agentline_bridge.web:wsgi_app()
         for p in problems:
             log.error("config: %s", p)
         raise SystemExit(2)
-    return create_app(cfg)
+    app = create_app(cfg)
+    from .alerts import start_watchdog
+    start_watchdog(cfg, app.extensions["bridge"]["db"])
+    return app

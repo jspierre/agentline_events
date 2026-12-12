@@ -183,7 +183,7 @@ fi
 
 # 7. Data, configuration and virtualenv
 if [[ -d "$STATE_DIR" ]]; then
-  if confirm "Delete $STATE_DIR (SQLite database if any, saved settings, manifest)?"; then
+  if confirm "Delete $STATE_DIR (SQLite database if any, daily backups in backups/, saved settings, manifest)?"; then
     rm -rf "$STATE_DIR"; REMOVED+=("data directory $STATE_DIR")
   else KEPT+=("$STATE_DIR"); fi
 fi
