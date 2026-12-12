@@ -129,6 +129,11 @@ SETTINGS: list[Setting] = [
     Setting("annotate_sender_contact", "bool", "Tell Dante who a text or call is from", section="Contacts",
             help="Adds the matching contact (and whether it is the OWNER) to incoming events. Matched by number "
                  "only, so Dante is told it is a hint, not proof."),
+    Setting("history_visible", "choice", "Whose past texts and calls Dante can read", section="Contacts",
+            choices={"active": "Active contacts only (recommended)",
+                     "everyone": "Everyone, including Pending, Reject, Drop, OPT OUT and unknown numbers"},
+            help="Active only keeps history consistent with your rules: Dante doesn't see texts the gateway "
+                 "held back or blocked."),
     Setting("dante_may_edit_permissions", "bool", "Let Dante change permissions and trust level", section="Contacts",
             advanced=True, warn="A text that manipulates Dante could then raise someone's access. Leave off unless "
                                 "you need it."),

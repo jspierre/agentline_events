@@ -114,6 +114,9 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 
 ## Security notes
 
+- History (v0.9.0): `list_conversations`, `get_conversation`, `list_calls`, `get_call` let Dante read past
+  texts and call transcripts through the gateway (Active contacts only by default), so the AgentLine plugin
+  is no longer needed in ChatGPT.
 - Contact status and approvals (G4, v0.8.0): each contact is Active, Pending, Reject, Drop or OPT OUT.
   Unknown senders and new numbers Dante wants to text are held as Pending until John approves (panel, or
   a text reply "APPROVED 1234" / "REJECT 1234" / "DROP 1234" from the OWNER number with the notice's

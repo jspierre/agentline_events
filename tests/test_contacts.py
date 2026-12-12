@@ -16,6 +16,7 @@ from tests.helpers import make_config, reset_database
 from tests.test_agentline_webhook import SECRET, sign, sms_envelope
 
 PW = "correct horse battery"
+HIST = {"list_conversations", "get_conversation", "list_calls", "get_call"}
 
 
 def csrf(html):
@@ -157,11 +158,11 @@ class DanteTools(Base):
                                                              "method": "tools/list"})["result"]["tools"]}
         self.assertIn("create_contact", names())
         S.put(self.cfg, self.db, "dante_contacts_access", "read", "test")
-        self.assertEqual(names(), {"bridge_status", "send_sms", "search_contacts", "get_contact"})
+        self.assertEqual(names(), {"bridge_status", "send_sms", "search_contacts", "get_contact"} | HIST)
         self.assertIn("error", self.mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "create_contact", "arguments": {"name": "x"}}}))
         S.put(self.cfg, self.db, "dante_contacts_access", "off", "test")
-        self.assertEqual(names(), {"bridge_status", "send_sms"})
+        self.assertEqual(names(), {"bridge_status", "send_sms"} | HIST)
 
     def test_contact_data_stays_out_of_logs(self):
         with self.assertLogs("bridge", level="INFO") as cm:

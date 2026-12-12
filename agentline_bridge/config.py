@@ -93,6 +93,7 @@ class Config:
     sms_split_long: bool = True
     sms_number_parts: bool = False  # John, 2026-12-12: parts go out in order; no (1/2) labels
     sms_part_gap_s: int = 3
+    history_visible: str = "active"            # active | everyone
     # The pre-OAuth capability URL /mcp/<token>; switch off once ChatGPT is reconnected with OAuth.
     legacy_token_url_enabled: bool = True
     bind_host: str = "127.0.0.1"

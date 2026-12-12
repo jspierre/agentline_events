@@ -1,6 +1,6 @@
 # Dante Gateway build plan
 
-Status: written 2026-12-12 at John's request. G1 to G4 are built and in production (v0.8.0).
+Status: written 2026-12-12 at John's request. G1 to G4 are in production; G7's history tools are built (v0.9.0) and the plugin removal is John's step.
 
 ## Goal
 
@@ -231,6 +231,13 @@ records every send. Blocks only take full effect once the AgentLine plugin is di
 sent by the worker with retries), migration 0005, `send_sms` tool, panel Approvals and Texts pages, status on
 contacts, Approvals settings. A webhook retry never runs the rules twice. 135 tests on SQLite and MySQL.
 Still to test live: a real STOP / START with AgentLine, and an approval round trip by text.
+
+**G7 prep built 2026-12-12 (v0.9.0):** read-only history tools so the AgentLine plugin can go:
+`list_conversations`, `get_conversation`, `list_calls`, `get_call` (with transcript), read from AgentLine with
+the server's key. Only Active contacts are shown by default (setting `history_visible`), so history never
+shows Dante texts the gateway held back or blocked. AgentLine's voice prompt is not passed on. Remaining for
+G7: John removes the AgentLine plugin from ChatGPT, updates Dante's instructions to use send_sms and the
+history tools, then a real text and call round trip with no plugin.
 
 **Costs.** Texts beyond the plan's 400 a month are $0.02 each (incoming too); system texts count. Requested
 by John; capped by the restricted-reply cooldown and the notification cap.

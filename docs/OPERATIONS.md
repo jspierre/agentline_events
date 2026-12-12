@@ -35,6 +35,15 @@ ChatGPT, then ask Dante to re-subscribe. Losing `BRIDGE_DATA_KEY` makes the encr
 password, AgentLine API key if set in the panel) and TOTP secrets unreadable: re-enter them and run
 `deploy/admin.sh reset-totp <user>`.
 
+## Removing the AgentLine plugin from ChatGPT (v0.9.0+)
+
+1. ChatGPT > Settings > Connectors: refresh "Dante Bridge" so Dante sees the new tools (send_sms,
+   list_conversations, get_conversation, list_calls, get_call), then remove the AgentLine connector.
+2. In Dante's instructions or memory, replace any mention of the AgentLine plugin: texts go through
+   send_sms, history through the four history tools, contacts through the contact tools.
+3. Test: ask Dante what a contact last texted, and to text you back.
+If the gateway is down, Dante can't text at all; re-adding the AgentLine plugin is the temporary fallback.
+
 ## Approvals and contact status (v0.8.0+)
 
 - **First, add yourself as a contact and make it the OWNER.** Until then your own texts to Dante are held
