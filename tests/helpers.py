@@ -15,10 +15,13 @@ def new_secret() -> str:
     return "whsec_" + base64.b64encode(secrets.token_bytes(32)).decode()
 
 
-def test_config(tmpdir: str, **kw) -> Config:
+def make_config(tmpdir: str, **kw) -> Config:
+    from cryptography.fernet import Fernet
     cfg = Config(db_path=os.path.join(tmpdir, "bridge.db"), bind_host="127.0.0.1", bind_port=0,
                  mcp_path_token="t" * 40, agentline_agent_id="agt_test", agentline_number="+12105550000",
-                 dev_allow_local_callbacks=True, backoff_base_s=0, backoff_max_s=0)
+                 dev_allow_local_callbacks=True, backoff_base_s=0, backoff_max_s=0,
+                 database_url=os.environ.get("BRIDGE_TEST_DATABASE_URL", ""),
+                 secret_key="s" * 48, data_key=Fernet.generate_key().decode(), cookie_secure=False)
     for k, v in kw.items():
         setattr(cfg, k, v)
     return cfg
@@ -77,12 +80,30 @@ class FakeChatGPTReceiver:
         self.httpd.server_close()
 
 
+class _AppView:
+    """Attribute names the original tests use (app.db, app.worker, app.cfg, ...)."""
+
+
 class BridgeUnderTest:
-    def __init__(self, cfg):
-        from agentline_bridge.server import App, make_handler
-        self.app = App(cfg)
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
-        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+    def __init__(self, cfg, reset: bool = True):
+        from werkzeug.serving import make_server
+        from agentline_bridge.db import Database
+        from agentline_bridge.delivery import DeliveryWorker
+        from agentline_bridge.netguard import SafeTransport
+        from agentline_bridge.web import create_app
+        db = Database(cfg.db_url)
+        if cfg.database_url and reset:  # shared MySQL test database: start clean
+            reset_database(db)
+        transport = SafeTransport(timeout=cfg.callback_timeout_s, allowlist=cfg.callback_host_allowlist,
+                                  dev_allow_local=cfg.dev_allow_local_callbacks)
+        self.flask = create_app(cfg, db=db, transport=transport)
+        self.app = _AppView()
+        self.app.cfg, self.app.db, self.app.transport = cfg, db, transport
+        self.app.worker = DeliveryWorker(cfg, db, transport)
+        self.app.limiter = self.flask.extensions["bridge"]["limiter"]
+        self.app.mcp_path = "/mcp/" + cfg.mcp_path_token
+        self.httpd = make_server("127.0.0.1", 0, self.flask, threaded=True)
+        self.base = f"http://127.0.0.1:{self.httpd.server_port}"
         self.mcp_url = self.base + self.app.mcp_path
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self._id = 0
@@ -98,6 +119,16 @@ class BridgeUnderTest:
     def close(self):
         self.httpd.shutdown()
         self.httpd.server_close()
+
+
+_RESET_ORDER = ["deliveries", "events", "subscriptions", "verifications", "webhook_receipts", "call_hangups",
+                "login_attempts", "audit_log", "admin_users", "worker_heartbeat"]
+
+
+def reset_database(db):
+    with db.transaction() as c:
+        for t in _RESET_ORDER:
+            c.execute(f"DELETE FROM {t}")
 
 
 def post_json(url, obj, raw: bytes | None = None):

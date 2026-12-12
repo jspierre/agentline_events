@@ -1,0 +1,22 @@
+# Installed by deploy/install.sh as /etc/systemd/system/@INSTANCE@-worker.service
+[Unit]
+Description=Dante gateway delivery worker (@INSTANCE@)
+After=network-online.target mysql.service @INSTANCE@-web.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@INSTANCE@
+Group=@INSTANCE@
+WorkingDirectory=@APP_DIR@
+Environment=BRIDGE_ENV_FILE=/etc/@INSTANCE@/bridge.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@VENV@/bin/python -m agentline_bridge worker
+Restart=always
+RestartSec=3
+TimeoutStopSec=25
+@HARDENING@
+
+[Install]
+WantedBy=multi-user.target

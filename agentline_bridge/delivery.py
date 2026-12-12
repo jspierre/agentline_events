@@ -11,6 +11,8 @@ import secrets
 import threading
 import time
 
+from sqlalchemy.exc import IntegrityError
+
 from . import events as ev
 from . import signing
 from .config import Config
@@ -39,6 +41,17 @@ def enqueue_event(db: Database, cfg: Config, *, name: str, data: dict, source: s
     if name not in ev.CATALOG:
         raise ValueError(f"unknown event {name}")
     now = int(time.time())
+    try:
+        return _enqueue(db, cfg, name, data, source, provider_event_id, occurred_at, now)
+    except IntegrityError:
+        # A concurrent retry of the same provider event committed first.
+        row = db.one("SELECT event_id FROM events WHERE source=? AND provider_event_id=?", (source, provider_event_id))
+        if row:
+            return {"eventId": row["event_id"], "duplicate": True, "deliveries": 0}
+        raise
+
+
+def _enqueue(db, cfg, name, data, source, provider_event_id, occurred_at, now) -> dict:
     with db.transaction() as c:
         if provider_event_id:
             row = c.execute("SELECT event_id FROM events WHERE source=? AND provider_event_id=?",

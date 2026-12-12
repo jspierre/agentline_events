@@ -1,20 +1,31 @@
 #!/usr/bin/env bash
-# Install the AgentLine MCP Events bridge on this server.
+# Install the Dante gateway (AgentLine MCP Events bridge) on this server.
 #
-# Usage: sudo deploy/install.sh [--instance NAME] [--port PORT] [--apache]
+# Usage: sudo deploy/install.sh [options]
+#   --instance NAME   system user / unit / directory / database name (default dante-gateway)
+#   --port PORT       loopback port for the web process (default 8791)
+#   --apache          proxy this site to the gateway through its .htaccess (live web change)
+#   --sqlite          use a SQLite file instead of MySQL (development without MySQL access)
+#   --test-db         also create a <db>_test MySQL database (development instances)
+#   --dev             development instance: plain-HTTP cookies, local callbacks allowed
 #
-#   --instance NAME  system user, unit and directory name (default agentline-bridge)
-#   --port PORT      loopback port (default 8791)
-#   --apache         also enable mod_proxy_http and switch the site's .htaccess
-#                    to proxy to the bridge (changes the live web server)
+# Sets up everything the gateway needs outside its folder and records it in
+# /var/lib/NAME/install-manifest.txt for deploy/uninstall.sh:
+#   apt packages (only those missing), system user, /etc/NAME, /var/lib/NAME,
+#   /opt/NAME/venv, MySQL database(s) and user, systemd units NAME-web and
+#   NAME-worker, fail2ban filter and jail, and (with --apache) mod_proxy_http
+#   plus the site's .htaccess.
 #
-# Everything created outside the app folder is recorded in
-# /var/lib/NAME/install-manifest.txt, which deploy/uninstall.sh reads.
+# MySQL admin access: uses /root/.my.cnf if it works, otherwise asks for an
+# admin login (not stored).
 set -euo pipefail
 
-INSTANCE=agentline-bridge
+INSTANCE=dante-gateway
 PORT=8791
 APACHE=0
+USE_SQLITE=0
+TEST_DB=0
+DEV=0
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 while [[ $# -gt 0 ]]; do
@@ -22,7 +33,10 @@ while [[ $# -gt 0 ]]; do
     --instance) INSTANCE="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
     --apache) APACHE=1; shift ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    --sqlite) USE_SQLITE=1; shift ;;
+    --test-db) TEST_DB=1; shift ;;
+    --dev) DEV=1; shift ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -32,66 +46,160 @@ done
 
 ETC_DIR="/etc/$INSTANCE"
 STATE_DIR="/var/lib/$INSTANCE"
-UNIT="/etc/systemd/system/$INSTANCE.service"
+OPT_DIR="/opt/$INSTANCE"
+VENV="$OPT_DIR/venv"
+ENVF="$ETC_DIR/bridge.env"
 MANIFEST="$STATE_DIR/install-manifest.txt"
-
-python3 -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"'
-command -v sqlite3 >/dev/null || echo "note: sqlite3 CLI not found (optional, used for backups)"
+DB_NAME="${INSTANCE//-/_}"
+DB_USER="${DB_NAME:0:32}"
+F2B_FILTER="/etc/fail2ban/filter.d/$INSTANCE-admin.conf"
+F2B_JAIL="/etc/fail2ban/jail.d/$INSTANCE-admin.local"
 
 record() { grep -qxF "$1" "$MANIFEST" 2>/dev/null || echo "$1" >> "$MANIFEST"; }
+setenv() {  # setenv KEY VALUE: set or append KEY=VALUE in the env file
+  if grep -qE "^$1=" "$ENVF"; then
+    python3 - "$ENVF" "$1" "$2" <<'PY'
+import sys
+path, key, val = sys.argv[1:]
+lines = open(path).read().splitlines()
+out = [f"{key}={val}" if l.split("=", 1)[0] == key else l for l in lines]
+open(path, "w").write("\n".join(out) + "\n")
+PY
+  else
+    echo "$1=$2" >> "$ENVF"
+  fi
+}
+getenv() { grep -E "^$1=" "$ENVF" 2>/dev/null | head -1 | cut -d= -f2- || true; }
+rand() { python3 -c 'import secrets,sys; print(secrets.token_urlsafe(int(sys.argv[1])))' "$1"; }
 
-# 1. System user (no login, no home)
+# 1. System packages (only missing ones; noted so the uninstall can list them)
+# Each check tests for what the gateway needs, so an equivalent package already
+# present (e.g. mysql-client-8.0 instead of default-mysql-client) is not duplicated.
+MISSING=()
+command -v python3 >/dev/null || MISSING+=(python3)
+python3 -m ensurepip --version >/dev/null 2>&1 || MISSING+=(python3-venv)
+command -v sqlite3 >/dev/null || MISSING+=(sqlite3)
+command -v mysql >/dev/null && command -v mysqldump >/dev/null || MISSING+=(default-mysql-client)
+command -v fail2ban-client >/dev/null || MISSING+=(fail2ban)
+command -v curl >/dev/null || MISSING+=(curl)
+if [[ ${#MISSING[@]} -gt 0 ]]; then
+  echo "installing packages: ${MISSING[*]}"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${MISSING[@]}"
+fi
+python3 -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required"'
+
+# 2. System user
+CREATED_USER=0
 if ! id "$INSTANCE" >/dev/null 2>&1; then
   useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$INSTANCE"
   CREATED_USER=1
-else
-  CREATED_USER=0
 fi
 
-# 2. State directory and manifest
+# 3. Directories and manifest
 install -d -m 0700 -o "$INSTANCE" -g "$INSTANCE" "$STATE_DIR"
 touch "$MANIFEST"; chmod 0600 "$MANIFEST"
-record "app_dir=$APP_DIR"
-record "instance=$INSTANCE"
-record "port=$PORT"
+record "app_dir=$APP_DIR"; record "instance=$INSTANCE"; record "port=$PORT"
+for p in "${MISSING[@]:-}"; do [[ -n "$p" ]] && record "apt=$p"; done
 [[ $CREATED_USER -eq 1 ]] && record "user=$INSTANCE"
 record "dir=$STATE_DIR"
+install -d -m 0750 -o root -g "$INSTANCE" "$ETC_DIR"; record "dir=$ETC_DIR"
+install -d -m 0755 "$OPT_DIR"; record "dir=$OPT_DIR"
 
-# 3. Configuration (kept if it already exists)
-install -d -m 0750 -o root -g "$INSTANCE" "$ETC_DIR"
-record "dir=$ETC_DIR"
-if [[ ! -f "$ETC_DIR/bridge.env" ]]; then
-  TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-  sed -e "s|^BRIDGE_MCP_PATH_TOKEN=.*|BRIDGE_MCP_PATH_TOKEN=$TOKEN|" \
-      -e "s|^BRIDGE_BIND_PORT=.*|BRIDGE_BIND_PORT=$PORT|" \
+# 4. Python virtualenv with pinned dependencies
+if [[ ! -x "$VENV/bin/python" ]]; then
+  python3 -m venv "$VENV"
+fi
+"$VENV/bin/pip" install -q --disable-pip-version-check --upgrade pip
+"$VENV/bin/pip" install -q --disable-pip-version-check -r "$APP_DIR/requirements.txt"
+chmod -R a+rX "$VENV"
+chmod -R a+rX "$APP_DIR/agentline_bridge"
+
+# 5. Configuration (secrets generated once; existing values kept)
+if [[ ! -f "$ENVF" ]]; then
+  sed -e "s|^BRIDGE_BIND_PORT=.*|BRIDGE_BIND_PORT=$PORT|" \
       -e "s|^BRIDGE_DB_PATH=.*|BRIDGE_DB_PATH=$STATE_DIR/bridge.db|" \
-      "$APP_DIR/deploy/bridge.env.example" > "$ETC_DIR/bridge.env"
-  echo "created $ETC_DIR/bridge.env with a new MCP path token"
+      "$APP_DIR/deploy/bridge.env.example" > "$ENVF"
+  echo "created $ENVF"
 fi
-chown root:"$INSTANCE" "$ETC_DIR/bridge.env"; chmod 0640 "$ETC_DIR/bridge.env"
+chown root:"$INSTANCE" "$ENVF"; chmod 0640 "$ENVF"
+[[ -n "$(getenv BRIDGE_MCP_PATH_TOKEN)" ]] || setenv BRIDGE_MCP_PATH_TOKEN "$(rand 32)"
+[[ -n "$(getenv BRIDGE_SECRET_KEY)" ]] || setenv BRIDGE_SECRET_KEY "$(rand 48)"
+[[ -n "$(getenv BRIDGE_DATA_KEY)" ]] || setenv BRIDGE_DATA_KEY "$("$VENV/bin/python" -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+setenv BRIDGE_BIND_PORT "$PORT"
+if [[ $DEV -eq 1 ]]; then
+  setenv BRIDGE_COOKIE_SECURE false
+  setenv BRIDGE_DEV_ALLOW_LOCAL_CALLBACKS true
+fi
 
-# 4. App code must be readable by the service user
-chmod -R o+rX "$APP_DIR/agentline_bridge"
-
-# 5. Database
-sudo -u "$INSTANCE" env BRIDGE_ENV_FILE="$ETC_DIR/bridge.env" \
-  bash -c "cd '$APP_DIR' && python3 -m agentline_bridge init-db"
-
-# 6. systemd unit
-sed -e "s|@INSTANCE@|$INSTANCE|g" -e "s|@APP_DIR@|$APP_DIR|g" \
-  "$APP_DIR/deploy/agentline-bridge.service" > "$UNIT"
-chmod 0644 "$UNIT"
-record "systemd=$UNIT"
-systemctl daemon-reload
-systemctl enable --now "$INSTANCE.service"
-sleep 2
-if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null; then
-  echo "service $INSTANCE is up on 127.0.0.1:$PORT"
+# 6. Database
+if [[ $USE_SQLITE -eq 1 ]]; then
+  setenv BRIDGE_DATABASE_URL ""
+  echo "using SQLite at $(getenv BRIDGE_DB_PATH)"
+elif [[ -n "$(getenv BRIDGE_DATABASE_URL)" ]]; then
+  echo "keeping the existing BRIDGE_DATABASE_URL"
 else
-  echo "WARNING: health check failed; see: journalctl -u $INSTANCE -n 50" >&2
+  ADMIN_CNF=""
+  if mysql -N -e "SELECT 1" >/dev/null 2>&1; then
+    MYSQL=(mysql)
+  else
+    [[ -t 0 ]] || { echo "MySQL admin access needed: fill in /root/.my.cnf or run interactively" >&2; exit 1; }
+    read -r -p "MySQL admin user: " MU
+    read -r -s -p "MySQL admin password: " MP; echo
+    ADMIN_CNF="$(mktemp)"; chmod 600 "$ADMIN_CNF"
+    printf '[client]\nuser=%s\npassword=%s\n' "$MU" "$MP" > "$ADMIN_CNF"
+    unset MP
+    MYSQL=(mysql --defaults-extra-file="$ADMIN_CNF")
+    "${MYSQL[@]}" -N -e "SELECT 1" >/dev/null
+  fi
+  SOCK="$("${MYSQL[@]}" -N -e "SELECT @@socket")"
+  DB_PW="$(rand 24)"
+  DBS=("$DB_NAME"); [[ $TEST_DB -eq 1 ]] && DBS+=("${DB_NAME}_test")
+  SQL="CREATE USER IF NOT EXISTS '$DB_USER'@'localhost' IDENTIFIED BY '$DB_PW'; ALTER USER '$DB_USER'@'localhost' IDENTIFIED BY '$DB_PW';"
+  for d in "${DBS[@]}"; do
+    SQL+=" CREATE DATABASE IF NOT EXISTS \`$d\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+    SQL+=" GRANT ALL PRIVILEGES ON \`$d\`.* TO '$DB_USER'@'localhost';"
+    record "mysql_db=$d"
+  done
+  "${MYSQL[@]}" -e "$SQL"
+  record "mysql_user=$DB_USER"
+  setenv BRIDGE_DATABASE_URL "mysql+pymysql://$DB_USER:$DB_PW@localhost/$DB_NAME?unix_socket=$SOCK&charset=utf8mb4"
+  if [[ $TEST_DB -eq 1 ]]; then
+    setenv BRIDGE_TEST_DATABASE_URL "mysql+pymysql://$DB_USER:$DB_PW@localhost/${DB_NAME}_test?unix_socket=$SOCK&charset=utf8mb4"
+  fi
+  unset DB_PW
+  [[ -n "$ADMIN_CNF" ]] && rm -f "$ADMIN_CNF"
+  echo "MySQL database(s) ${DBS[*]} and user $DB_USER ready"
 fi
 
-# 7. Optional: Apache proxy (live web server change)
+# 7. Schema migrations
+sudo -u "$INSTANCE" env BRIDGE_ENV_FILE="$ENVF" bash -c "cd '$APP_DIR' && '$VENV/bin/python' -m agentline_bridge init-db"
+
+# 8. systemd units
+HARD="$(sed -e "s|@INSTANCE@|$INSTANCE|g" "$APP_DIR/deploy/hardening.conf")"
+for kind in web worker; do
+  UNIT="/etc/systemd/system/$INSTANCE-$kind.service"
+  python3 - "$APP_DIR/deploy/gateway-$kind.service" "$UNIT" "$INSTANCE" "$APP_DIR" "$VENV" "$PORT" "$HARD" <<'PY'
+import sys
+src, dst, inst, app, venv, port, hard = sys.argv[1:]
+s = open(src).read()
+for k, v in {"@INSTANCE@": inst, "@APP_DIR@": app, "@VENV@": venv, "@PORT@": port, "@HARDENING@": hard}.items():
+    s = s.replace(k, v)
+open(dst, "w").write(s)
+PY
+  chmod 0644 "$UNIT"; record "systemd=$UNIT"
+done
+systemctl daemon-reload
+systemctl enable -q "$INSTANCE-web.service" "$INSTANCE-worker.service"
+systemctl restart "$INSTANCE-web.service" "$INSTANCE-worker.service"  # picks up changes on a re-run
+
+# 9. fail2ban jail for the admin login
+sed -e "s|@INSTANCE@|$INSTANCE|g" "$APP_DIR/deploy/fail2ban-filter.conf" > "$F2B_FILTER"
+sed -e "s|@INSTANCE@|$INSTANCE|g" "$APP_DIR/deploy/fail2ban-jail.conf" > "$F2B_JAIL"
+chmod 0644 "$F2B_FILTER" "$F2B_JAIL"
+record "fail2ban=$F2B_FILTER"; record "fail2ban=$F2B_JAIL"
+systemctl is-active --quiet fail2ban && { fail2ban-client reload >/dev/null || echo "WARNING: fail2ban reload failed" >&2; }
+
+# 10. Optional: Apache proxy (live web server change)
 if [[ $APACHE -eq 1 ]]; then
   if ! apache2ctl -M 2>/dev/null | grep -q proxy_http_module; then
     a2enmod -q proxy proxy_http
@@ -105,7 +213,23 @@ if [[ $APACHE -eq 1 ]]; then
   echo "Apache now proxies this site to 127.0.0.1:$PORT"
 fi
 
-echo
-echo "Installed. Manifest: $MANIFEST"
-echo "MCP URL: <BRIDGE_PUBLIC_BASE_URL>/mcp/<BRIDGE_MCP_PATH_TOKEN>, both in $ETC_DIR/bridge.env"
-echo "Print it with: sudo deploy/show-mcp-url.sh${INSTANCE:+ --instance $INSTANCE}"
+# 11. Check
+ok=0
+for _ in $(seq 1 20); do
+  sleep 1
+  if curl -fsS "http://127.0.0.1:$PORT/ready" >/dev/null 2>&1; then ok=1; break; fi
+done
+if [[ $ok -eq 1 ]]; then
+  echo "gateway $INSTANCE is up on 127.0.0.1:$PORT (web + worker)"
+else
+  echo "WARNING: not ready yet; see journalctl -u $INSTANCE-web -u $INSTANCE-worker" >&2
+fi
+
+cat <<MSG
+
+Installed. Manifest: $MANIFEST
+Next steps:
+  - create the admin user (prints a QR code for your authenticator app):
+      sudo deploy/admin.sh --instance $INSTANCE create <username>
+  - MCP URL for ChatGPT: sudo deploy/show-mcp-url.sh --instance $INSTANCE
+MSG

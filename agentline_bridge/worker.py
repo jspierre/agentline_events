@@ -1,0 +1,61 @@
+"""Worker process: delivers queued events to ChatGPT, retries, and cleans up.
+
+Runs separately from the web process (its own systemd unit) so web restarts
+never interrupt deliveries. Exactly one worker should run per database.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import time
+
+from .config import Config
+from .db import Database
+from .delivery import DeliveryWorker
+from .netguard import SafeTransport
+
+log = logging.getLogger("bridge")
+HEARTBEAT_EVERY_S = 10
+
+
+def heartbeat(db: Database, name: str = "delivery") -> None:
+    now = int(time.time())
+    with db.transaction() as c:
+        n = c.execute("UPDATE worker_heartbeat SET beat_at=?, pid=? WHERE name=?", (now, os.getpid(), name)).rowcount
+        if not n:
+            c.execute("INSERT INTO worker_heartbeat(name, beat_at, pid) VALUES (?,?,?)", (name, now, os.getpid()))
+
+
+def run(cfg: Config) -> None:
+    db = Database(cfg.db_url)
+    transport = SafeTransport(timeout=cfg.callback_timeout_s, allowlist=cfg.callback_host_allowlist,
+                              dev_allow_local=cfg.dev_allow_local_callbacks)
+    w = DeliveryWorker(cfg, db, transport)
+
+    def stop(signum, _frame):
+        log.info("signal %s: worker stopping", signum)
+        w.stop.set()
+        w.wake.set()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    log.info("delivery worker started (pid %s)", os.getpid())
+    last_beat = 0.0
+    while not w.stop.is_set():
+        if time.time() - last_beat >= HEARTBEAT_EVERY_S:
+            try:
+                heartbeat(db)
+                last_beat = time.time()
+            except Exception:
+                log.exception("heartbeat failed")
+        try:
+            w.run_once()
+        except Exception:
+            log.exception("delivery loop error")
+        w.wake.wait(1.0)
+        w.wake.clear()
+    db.execute("DELETE FROM worker_heartbeat WHERE name=?", ("delivery",))
+    db.close()
+    log.info("delivery worker stopped")

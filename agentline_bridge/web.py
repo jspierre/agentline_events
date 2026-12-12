@@ -1,0 +1,187 @@
+"""Web process (gunicorn): MCP endpoint, AgentLine webhook, health, admin panel.
+
+Event delivery runs in the separate worker process (worker.py); this process
+only stores work in the database.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
+
+from flask import Flask, Response, abort, g, jsonify, request
+from flask_wtf.csrf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from . import __version__
+from .agentline import handle_webhook
+from .config import Config
+from .db import Database
+from .mcp import McpHandler
+from .netguard import SafeTransport
+from .subscriptions import SubscriptionManager
+
+log = logging.getLogger("bridge")
+WORKER_STALE_S = 60
+
+
+class RateLimiter:
+    def __init__(self, per_minute: int):
+        self.per_minute = per_minute
+        self.hits: dict[str, deque] = defaultdict(deque)
+        self.lock = threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        with self.lock:
+            q = self.hits[key]
+            while q and now - q[0] > 60:
+                q.popleft()
+            if len(q) >= self.per_minute:
+                return False
+            q.append(now)
+            if len(self.hits) > 10000:
+                self.hits.clear()
+            return True
+
+
+def worker_alive(db: Database) -> bool:
+    row = db.one("SELECT beat_at FROM worker_heartbeat WHERE name=?", ("delivery",))
+    return bool(row and time.time() - row["beat_at"] < WORKER_STALE_S)
+
+
+def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport | None = None) -> Flask:
+    app = Flask(__name__)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0)  # Apache is the only client
+    secure = cfg.cookie_secure
+    app.config.update(
+        SECRET_KEY=cfg.secret_key or secrets.token_urlsafe(32),
+        SESSION_COOKIE_NAME="__Host-dgw" if secure else "dgw",
+        SESSION_COOKIE_SECURE=secure,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Strict",
+        PERMANENT_SESSION_LIFETIME=cfg.admin_session_max_s,
+        MAX_CONTENT_LENGTH=cfg.max_request_bytes,
+        WTF_CSRF_TIME_LIMIT=None,  # bound to the session instead
+        TEMPLATES_AUTO_RELOAD=False,
+    )
+    db = db or Database(cfg.db_url)
+    transport = transport or SafeTransport(timeout=cfg.callback_timeout_s, allowlist=cfg.callback_host_allowlist,
+                                           dev_allow_local=cfg.dev_allow_local_callbacks)
+    subs = SubscriptionManager(cfg, db, transport)
+    mcp = McpHandler(cfg, db, subs)
+    limiter = RateLimiter(cfg.rate_limit_per_minute)
+    app.extensions["bridge"] = {"cfg": cfg, "db": db, "transport": transport, "limiter": limiter}
+    csrf = CSRFProtect(app)
+
+    def client_ip() -> str:
+        return request.remote_addr or "?"
+
+    @app.after_request
+    def headers(resp: Response):
+        resp.headers.setdefault("Cache-Control", "no-store")
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; img-src 'self' data:; "
+                                                   "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        if secure:
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return resp
+
+    @app.errorhandler(413)
+    def too_large(_):
+        return jsonify(error="too large"), 413
+
+    @app.errorhandler(404)
+    def not_found(_):
+        return jsonify(error="not found"), 404
+
+    # -- public ------------------------------------------------------------
+    @app.get("/")
+    def root():
+        return Response("AgentLine Events Bridge: a private service that relays telephone events to an "
+                        "assistant. There is nothing to see here.\n", mimetype="text/plain")
+
+    app.add_url_rule("/index.html", view_func=root)
+
+    @app.get("/health")
+    def health():
+        return jsonify(status="ok", version=__version__)
+
+    @app.get("/ready")
+    def ready():
+        try:
+            db.one("SELECT 1")
+            db_ok = True
+        except Exception:
+            db_ok = False
+        w = db_ok and worker_alive(db)
+        ok = db_ok and w
+        return jsonify(ready=ok, db=db_ok, worker=w), (200 if ok else 503)
+
+    # -- MCP -------------------------------------------------------------------
+    @app.route("/mcp/<token>", methods=["GET", "POST", "DELETE"])
+    @csrf.exempt
+    def mcp_endpoint(token):
+        if not cfg.mcp_path_token or not hmac.compare_digest(token.encode(), cfg.mcp_path_token.encode()):
+            if request.method == "POST":
+                log.warning("mcp request with bad path token from %s", client_ip())
+            abort(404)
+        if request.method != "POST":
+            return jsonify(error="use POST"), 405, {"Allow": "POST"}
+        if not limiter.allow(client_ip()):
+            return jsonify(error="rate limited"), 429, {"Retry-After": "60"}
+        raw = request.get_data(cache=False)
+        try:
+            msg = json.loads(raw)
+        except ValueError:
+            return jsonify(jsonrpc="2.0", id=None, error={"code": -32700, "message": "Parse error"}), 400
+        if isinstance(msg, list):
+            results = [x for x in (mcp.handle(m) for m in msg) if x is not None]
+            return (jsonify(results), 200) if results else ("", 202)
+        result = mcp.handle(msg)
+        extra = {}
+        if isinstance(msg, dict) and msg.get("method") == "initialize":
+            extra["Mcp-Session-Id"] = secrets.token_urlsafe(24)
+        if result is None:
+            return "", 202, extra
+        return jsonify(result), 200, extra
+
+    # -- AgentLine webhook ---------------------------------------------------
+    @app.post("/webhooks/agentline")
+    @csrf.exempt
+    def agentline_webhook():
+        if not cfg.agentline_webhook_enabled:
+            abort(404)
+        if not limiter.allow(client_ip()):
+            return jsonify(error="rate limited"), 429, {"Retry-After": "60"}
+        raw = request.get_data(cache=False)
+        try:
+            status, body = handle_webhook(db, cfg, dict(request.headers.items()), raw, client_ip())
+        except Exception:
+            log.exception("agentline webhook processing failed")
+            return jsonify(error="internal"), 500  # AgentLine should retry
+        return jsonify(body), status
+
+    from .admin import admin_bp
+    app.register_blueprint(admin_bp)
+    return app
+
+
+def wsgi_app():  # gunicorn entry point: agentline_bridge.web:wsgi_app()
+    from .logutil import setup
+    import os
+    setup(os.environ.get("BRIDGE_LOG_LEVEL", "INFO"))
+    cfg = Config.load()
+    problems = cfg.validate_for_serving()
+    if problems:
+        for p in problems:
+            log.error("config: %s", p)
+        raise SystemExit(2)
+    return create_app(cfg)

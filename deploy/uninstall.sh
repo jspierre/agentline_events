@@ -6,9 +6,15 @@
 #   --yes          do not prompt (still makes a backup unless --no-backup)
 #   --backup-dir   where to write the final backup (default /root)
 #   --no-backup    skip the final database/config backup
+#
+# Removes: systemd units NAME-web and NAME-worker, fail2ban filter and jail
+# (then reloads fail2ban), the Apache proxy rules (and mod_proxy_http if the
+# install enabled it and nothing else uses it), MySQL database(s) and user,
+# /var/lib/NAME, /etc/NAME, /opt/NAME (the venv) and the system user.
+# Leaves shared apt packages installed and lists the ones the install added.
 set -euo pipefail
 
-INSTANCE=agentline-bridge
+INSTANCE=dante-gateway
 ASSUME_YES=0
 BACKUP=1
 BACKUP_DIR=/root
@@ -19,7 +25,7 @@ while [[ $# -gt 0 ]]; do
     --yes) ASSUME_YES=1; shift ;;
     --backup-dir) BACKUP_DIR="$2"; shift 2 ;;
     --no-backup) BACKUP=0; shift ;;
-    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -28,9 +34,11 @@ done
 
 ETC_DIR="/etc/$INSTANCE"
 STATE_DIR="/var/lib/$INSTANCE"
-UNIT="/etc/systemd/system/$INSTANCE.service"
+OPT_DIR="/opt/$INSTANCE"
+ENVF="$ETC_DIR/bridge.env"
 MANIFEST="$STATE_DIR/install-manifest.txt"
 REMOVED=()
+KEPT=()
 
 confirm() {
   [[ $ASSUME_YES -eq 1 ]] && return 0
@@ -39,40 +47,71 @@ confirm() {
 mget() { grep -E "^$1=" "$MANIFEST" 2>/dev/null | cut -d= -f2- || true; }
 
 echo "Uninstalling $INSTANCE"
-[[ -f "$MANIFEST" ]] || echo "note: no manifest at $MANIFEST; removing default locations"
+[[ -f "$MANIFEST" ]] || echo "note: no manifest at $MANIFEST; removing default locations only"
 APP_DIR="$(mget app_dir | head -1)"
 HT="$(mget htaccess | head -1)"
 MOD_ENABLED="$(mget apache_mod_enabled)"
 CREATED_USER="$(mget user)"
+mapfile -t DBS < <(mget mysql_db)
+DB_USER="$(mget mysql_user | head -1)"
+mapfile -t UNITS < <(mget systemd)
+mapfile -t F2B < <(mget fail2ban)
+mapfile -t APT_ADDED < <(mget apt)
+[[ ${#UNITS[@]} -gt 0 ]] || UNITS=("/etc/systemd/system/$INSTANCE-web.service" "/etc/systemd/system/$INSTANCE-worker.service")
+[[ ${#F2B[@]} -gt 0 ]] || F2B=("/etc/fail2ban/filter.d/$INSTANCE-admin.conf" "/etc/fail2ban/jail.d/$INSTANCE-admin.local")
 
-# 1. Final backup (database and config) before anything is removed
+# MySQL admin access (only needed if the install created databases)
+MYSQL=()
+DUMP=()
+ADMIN_CNF=""
+cleanup() { if [[ -n "$ADMIN_CNF" ]]; then rm -f "$ADMIN_CNF"; fi; }
+trap cleanup EXIT
+if [[ ${#DBS[@]} -gt 0 || -n "$DB_USER" ]]; then
+  if mysql -N -e "SELECT 1" >/dev/null 2>&1; then
+    MYSQL=(mysql); DUMP=(mysqldump)
+  elif [[ -t 0 && $ASSUME_YES -eq 0 ]]; then
+    read -r -p "MySQL admin user (blank to skip the database steps): " MU
+    if [[ -n "$MU" ]]; then
+      read -r -s -p "MySQL admin password: " MP; echo
+      ADMIN_CNF="$(mktemp)"; chmod 600 "$ADMIN_CNF"
+      printf '[client]\nuser=%s\npassword=%s\n' "$MU" "$MP" > "$ADMIN_CNF"; unset MP
+      MYSQL=(mysql --defaults-extra-file="$ADMIN_CNF"); DUMP=(mysqldump --defaults-extra-file="$ADMIN_CNF")
+    fi
+  fi
+  [[ ${#MYSQL[@]} -gt 0 ]] || echo "WARNING: no MySQL admin access; databases and user will be left in place" >&2
+fi
+
+# 1. Final backup (database, config, saved AgentLine settings) before anything is removed
 if [[ $BACKUP -eq 1 && ( -d "$STATE_DIR" || -d "$ETC_DIR" ) ]]; then
   if [[ $ASSUME_YES -eq 1 ]] || confirm "Write a final backup to $BACKUP_DIR first?"; then
     TS="$(date +%Y%m%d-%H%M%S)"
     OUT="$BACKUP_DIR/$INSTANCE-final-$TS.tar.gz"
-    TMP="$(mktemp -d)"
+    TMP="$(mktemp -d)"; chmod 700 "$TMP"
     if [[ -f "$STATE_DIR/bridge.db" ]]; then
-      if command -v sqlite3 >/dev/null; then
-        sqlite3 "$STATE_DIR/bridge.db" ".backup '$TMP/bridge.db'"
-      else
-        cp -p "$STATE_DIR/bridge.db" "$TMP/"
-      fi
+      if command -v sqlite3 >/dev/null; then sqlite3 "$STATE_DIR/bridge.db" ".backup '$TMP/bridge.db'"
+      else cp -p "$STATE_DIR/bridge.db" "$TMP/"; fi
     fi
-    [[ -f "$ETC_DIR/bridge.env" ]] && cp -p "$ETC_DIR/bridge.env" "$TMP/"
+    if [[ ${#MYSQL[@]} -gt 0 ]]; then
+      for d in "${DBS[@]}"; do
+        [[ "$d" == *_test ]] && continue
+        "${DUMP[@]}" --single-transaction --no-tablespaces --routines "$d" > "$TMP/$d.sql" \
+          || echo "WARNING: mysqldump of $d failed" >&2
+      done
+    fi
+    [[ -f "$ENVF" ]] && cp -p "$ENVF" "$TMP/"
     cp -p "$STATE_DIR"/agent-settings-before-*.json "$TMP/" 2>/dev/null || true
     (umask 077; tar -C "$TMP" -czf "$OUT" .)
     rm -rf "$TMP"
-    echo "backup written: $OUT (contains secrets; mode 0600)"
+    echo "backup written: $OUT (contains secrets and message text; mode 0600)"
   fi
 fi
 
 # 2. AgentLine webhook (remote): remove it while the API key is still available
-ENVF="$ETC_DIR/bridge.env"
 if [[ -f "$ENVF" ]] && grep -qE '^BRIDGE_AGENTLINE_WEBHOOK_ENABLED=(true|1|yes)' "$ENVF" \
-     && grep -qE '^BRIDGE_AGENTLINE_API_KEY=.+' "$ENVF" && [[ -n "$APP_DIR" ]]; then
-  if confirm "Delete Dante's AgentLine webhook (it points at this bridge)?"; then
-    if (cd "$APP_DIR" && python3 -m agentline_bridge --env-file "$ENVF" agentline-webhook delete --confirm \
-          --service "$INSTANCE"); then
+     && grep -qE '^BRIDGE_AGENTLINE_API_KEY=.+' "$ENVF" && [[ -n "$APP_DIR" && -x "$OPT_DIR/venv/bin/python" ]]; then
+  if confirm "Delete Dante's AgentLine webhook (it points at this gateway)?"; then
+    if (cd "$APP_DIR" && "$OPT_DIR/venv/bin/python" -m agentline_bridge --env-file "$ENVF" \
+          agentline-webhook delete --confirm --service "$INSTANCE"); then
       REMOVED+=("AgentLine webhook for this agent")
     else
       echo "WARNING: could not delete the AgentLine webhook; remove it in AgentLine" >&2
@@ -80,16 +119,27 @@ if [[ -f "$ENVF" ]] && grep -qE '^BRIDGE_AGENTLINE_WEBHOOK_ENABLED=(true|1|yes)'
   fi
 fi
 
-# 3. systemd unit
-if systemctl list-unit-files "$INSTANCE.service" --no-legend 2>/dev/null | grep -q "$INSTANCE"; then
-  systemctl disable --now "$INSTANCE.service" || true
-fi
-if [[ -f "$UNIT" ]]; then
-  rm -f "$UNIT"; systemctl daemon-reload; systemctl reset-failed "$INSTANCE.service" 2>/dev/null || true
-  REMOVED+=("systemd unit $UNIT")
+# 3. systemd units
+for u in "${UNITS[@]}"; do
+  name="$(basename "$u")"
+  systemctl disable --now "$name" >/dev/null 2>&1 || true
+  if [[ -f "$u" ]]; then
+    rm -f "$u"; REMOVED+=("systemd unit $u")
+  fi
+  systemctl reset-failed "$name" 2>/dev/null || true
+done
+systemctl daemon-reload
+
+# 4. fail2ban
+F2B_CHANGED=0
+for f in "${F2B[@]}"; do
+  if [[ -f "$f" ]]; then rm -f "$f"; REMOVED+=("fail2ban file $f"); F2B_CHANGED=1; fi
+done
+if [[ $F2B_CHANGED -eq 1 ]] && systemctl is-active --quiet fail2ban; then
+  fail2ban-client reload >/dev/null || echo "WARNING: fail2ban reload failed" >&2
 fi
 
-# 4. Apache proxy (.htaccess back to the guard; module only if we enabled it)
+# 5. Apache proxy (.htaccess back to the guard; module only if we enabled it)
 if [[ -n "$HT" && -f "$HT" ]]; then
   if [[ -n "$APP_DIR" && -f "$APP_DIR/deploy/htaccess.guard" ]]; then
     cp "$APP_DIR/deploy/htaccess.guard" "$HT"; chown www-data:www-data "$HT"
@@ -106,26 +156,47 @@ if [[ "$MOD_ENABLED" == "proxy_http" ]]; then
   fi
 fi
 if [[ -n "$HT" ]]; then
-  apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2 || echo "WARNING: apache configtest failed" >&2
+  if apache2ctl configtest >/dev/null 2>&1; then systemctl reload apache2
+  else echo "WARNING: apache configtest failed" >&2; fi
 fi
 
-# 5. Data and configuration
-if [[ -d "$STATE_DIR" ]]; then
-  if confirm "Delete $STATE_DIR (database: subscriptions, events, delivery history)?"; then
-    rm -rf "$STATE_DIR"; REMOVED+=("data directory $STATE_DIR")
-  else
-    echo "kept $STATE_DIR"
+# 6. MySQL databases and user
+if [[ ${#MYSQL[@]} -gt 0 ]]; then
+  for d in "${DBS[@]}"; do
+    if confirm "Drop MySQL database $d?"; then
+      "${MYSQL[@]}" -e "DROP DATABASE IF EXISTS \`$d\`" && REMOVED+=("MySQL database $d")
+    else
+      KEPT+=("MySQL database $d")
+    fi
+  done
+  if [[ -n "$DB_USER" ]]; then
+    if confirm "Drop MySQL user $DB_USER?"; then
+      "${MYSQL[@]}" -e "DROP USER IF EXISTS '$DB_USER'@'localhost'" && REMOVED+=("MySQL user $DB_USER")
+    else
+      KEPT+=("MySQL user $DB_USER")
+    fi
   fi
+elif [[ ${#DBS[@]} -gt 0 || -n "$DB_USER" ]]; then
+  for d in "${DBS[@]}"; do KEPT+=("MySQL database $d (no admin access)"); done
+  [[ -n "$DB_USER" ]] && KEPT+=("MySQL user $DB_USER (no admin access)")
+fi
+
+# 7. Data, configuration and virtualenv
+if [[ -d "$STATE_DIR" ]]; then
+  if confirm "Delete $STATE_DIR (SQLite database if any, saved settings, manifest)?"; then
+    rm -rf "$STATE_DIR"; REMOVED+=("data directory $STATE_DIR")
+  else KEPT+=("$STATE_DIR"); fi
 fi
 if [[ -d "$ETC_DIR" ]]; then
   if confirm "Delete $ETC_DIR (configuration and secrets)?"; then
     rm -rf "$ETC_DIR"; REMOVED+=("config directory $ETC_DIR")
-  else
-    echo "kept $ETC_DIR"
-  fi
+  else KEPT+=("$ETC_DIR"); fi
+fi
+if [[ -d "$OPT_DIR" ]]; then
+  rm -rf "$OPT_DIR"; REMOVED+=("virtualenv $OPT_DIR")
 fi
 
-# 6. System user
+# 8. System user
 if id "$INSTANCE" >/dev/null 2>&1; then
   if [[ -n "$CREATED_USER" || -z "$APP_DIR" ]]; then
     userdel "$INSTANCE" 2>/dev/null && REMOVED+=("system user $INSTANCE")
@@ -135,13 +206,20 @@ fi
 echo
 echo "Removed:"
 for r in "${REMOVED[@]:-}"; do [[ -n "$r" ]] && echo "  - $r"; done
+if [[ ${#KEPT[@]} -gt 0 ]]; then
+  echo "Kept (you chose to, or no access):"
+  for r in "${KEPT[@]}"; do echo "  - $r"; done
+fi
+if [[ ${#APT_ADDED[@]} -gt 0 ]]; then
+  echo "Packages the install added (left installed; other apps may use them): ${APT_ADDED[*]}"
+fi
 cat <<MSG
 
 Left for John (JLSAdmin / manual):
-  - The dante.jlssrv.com vhost, its Let's Encrypt certificate and the site folder ($APP_DIR) belong to JLSAdmin.
-  - If the production AgentLine webhook points at this bridge, remove it:
+  - The site's vhost, its Let's Encrypt certificate and the site folder (${APP_DIR:-the app folder}) belong to JLSAdmin.
+  - If the production AgentLine webhook still points here, remove it:
       DELETE https://api.agentline.cloud/v1/webhooks?agent_id=<agent id>
-  - In ChatGPT, remove the "AgentLine Events" plugin (ChatGPT > Plugins).
+  - In ChatGPT, remove the "AgentLine Events" connector.
   - Dante's AgentLine voice prompt and greeting were changed to message-taking (2026-12-12). The
     previous values are in agent-settings-before-*.json inside the final backup; restore them with
     PATCH https://api.agentline.cloud/v1/agents/<agent id> if wanted.

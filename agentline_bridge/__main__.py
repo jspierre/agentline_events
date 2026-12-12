@@ -14,7 +14,7 @@ import sys
 import time
 
 from .config import Config
-from .db import Database, schema_version
+from .db import Database, current_revision
 from .logutil import setup, url_host
 from .subscriptions import iso
 
@@ -27,9 +27,19 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="agentline_bridge")
     p.add_argument("--env-file", default=os.environ.get("BRIDGE_ENV_FILE", "/etc/agentline-bridge/bridge.env"))
     sp = p.add_subparsers(dest="cmd", required=True)
-    sp.add_parser("serve", help="run the HTTP service and delivery worker")
-    sp.add_parser("init-db", help="create or migrate the database")
+    sp.add_parser("worker", help="run the delivery worker (systemd: <instance>-worker)")
+    wd = sp.add_parser("web-dev", help="run the web app with Flask's dev server (development only)")
+    wd.add_argument("--port", type=int, default=0)
+    sp.add_parser("init-db", help="create or migrate the database (Alembic upgrade head)")
+    sp.add_parser("db-sql", help="print the full schema SQL for this database type (no changes; for DBA review)")
     sp.add_parser("gen-token", help="print a new random MCP path token")
+    sp.add_parser("gen-secret", help="print a new random secret (BRIDGE_SECRET_KEY)")
+    sp.add_parser("gen-data-key", help="print a new data encryption key (BRIDGE_DATA_KEY)")
+    ad = sp.add_parser("admin", help="manage admin panel users")
+    ad.add_argument("action", choices=["create", "reset-totp", "set-password", "disable", "enable", "list"])
+    ad.add_argument("username", nargs="?")
+    mg = sp.add_parser("migrate-from-sqlite", help="copy data from a v0.x SQLite database into this database")
+    mg.add_argument("path")
     e = sp.add_parser("emit-test", help="queue a synthetic sms.received event")
     e.add_argument("--from", dest="sender", required=True, help="sender number, E.164")
     e.add_argument("--body", required=True)
@@ -46,7 +56,7 @@ def main(argv=None) -> int:
     w.add_argument("action", choices=["show", "test", "set", "delete", "call-wake"])
     w.add_argument("value", nargs="?", choices=["on", "off"], help="for call-wake")
     w.add_argument("--confirm", action="store_true", help="required for set and delete")
-    w.add_argument("--service", default="agentline-bridge")
+    w.add_argument("--service", default="dante-gateway", help="instance name (restarts <name>-web)")
     rc = sp.add_parser("receipts", help="list recent AgentLine webhook receipts")
     rc.add_argument("--limit", type=int, default=20)
     rc.add_argument("--raw", action="store_true", help="also print the most recent raw body (contains message text)")
@@ -57,20 +67,54 @@ def main(argv=None) -> int:
     if args.cmd == "gen-token":
         print(secrets.token_urlsafe(32))
         return 0
+    if args.cmd == "gen-secret":
+        print(secrets.token_urlsafe(48))
+        return 0
+    if args.cmd == "gen-data-key":
+        from cryptography.fernet import Fernet
+        print(Fernet.generate_key().decode())
+        return 0
     cfg = Config.load(args.env_file)
+    if args.cmd == "db-sql":
+        from alembic import command
+        from alembic.config import Config as AConfig
+        from .db import MIGRATIONS_DIR
+        ac = AConfig()
+        ac.set_main_option("script_location", MIGRATIONS_DIR)
+        ac.set_main_option("sqlalchemy.url", cfg.db_url.replace("%", "%%"))
+        command.upgrade(ac, "head", sql=True)
+        return 0
+    if args.cmd == "worker":
+        problems = [p for p in cfg.validate_for_serving() if "MCP_PATH_TOKEN" not in p and "SECRET_KEY" not in p]
+        if problems:
+            for p_ in problems:
+                print("config:", p_, file=sys.stderr)
+            return 2
+        from .worker import run
+        run(cfg)
+        return 0
+    if args.cmd == "web-dev":
+        from .web import create_app
+        app = create_app(cfg)
+        app.run(host="127.0.0.1", port=args.port or cfg.bind_port, debug=False, threaded=True)
+        return 0
 
     if args.cmd == "agentline-webhook":
         from .agentline_admin import run
         return run(args, args.env_file)
 
     if args.cmd == "serve":
-        from .server import serve
-        serve(cfg)
-        return 0
+        print("'serve' was replaced by the web process (gunicorn) and 'worker'; see README", file=sys.stderr)
+        return 2
 
-    db = Database(cfg.db_path)
+    db = Database(cfg.db_url)
     if args.cmd == "init-db":
-        print(f"database {cfg.db_path} at schema version {schema_version(db.conn)}")
+        print(f"database {db.engine.url.render_as_string(hide_password=True)} at revision {current_revision(db.engine)}")
+    elif args.cmd == "admin":
+        return _admin(args, cfg, db)
+    elif args.cmd == "migrate-from-sqlite":
+        from .migrate_sqlite import migrate
+        print(json.dumps(migrate(args.path, db), indent=2))
     elif args.cmd == "emit-test":
         from .delivery import enqueue_event, synthetic_sms
         data = synthetic_sms(cfg, sender=args.sender, body=args.body)
@@ -121,6 +165,51 @@ def main(argv=None) -> int:
         from .netguard import SafeTransport
         print(json.dumps(DeliveryWorker(cfg, db, SafeTransport()).cleanup()))
     return 0
+
+
+def _admin(args, cfg, db) -> int:
+    import getpass
+    from . import auth
+    if args.action == "list":
+        for u in db.query("SELECT username, created_at, last_login_at, totp_confirmed, disabled FROM admin_users"):
+            print(f"{u['username']}  created={_fmt(u['created_at'])} last_login={_fmt(u['last_login_at'])} "
+                  f"totp_confirmed={bool(u['totp_confirmed'])} disabled={bool(u['disabled'])}")
+        return 0
+    if not args.username:
+        print("username required", file=sys.stderr)
+        return 2
+    try:
+        if args.action in ("create", "set-password"):
+            pw = getpass.getpass("New password (12+ characters): ")
+            if pw != getpass.getpass("Repeat: "):
+                print("passwords don't match", file=sys.stderr)
+                return 2
+            if args.action == "set-password":
+                auth.set_password(db, args.username, pw)
+                print("password changed; existing sessions signed out")
+                return 0
+            uri = auth.create_user(cfg, db, args.username, pw)
+        elif args.action == "reset-totp":
+            uri = auth.reset_totp(cfg, db, args.username)
+        else:
+            auth.set_disabled(db, args.username, args.action == "disable")
+            print(f"{args.username} {args.action}d")
+            return 0
+    except auth.AuthError as e:
+        print("error:", e, file=sys.stderr)
+        return 1
+    _print_totp(uri)
+    return 0
+
+
+def _print_totp(uri: str) -> None:
+    import segno
+    from urllib.parse import parse_qs, urlsplit
+    secret = parse_qs(urlsplit(uri).query)["secret"][0]
+    print("\nScan this with your authenticator app (Google Authenticator, 1Password, Authy, ...):\n")
+    segno.make(uri, error="m").terminal(compact=True)
+    print("\nOr enter this key manually:", " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)))
+    print("The first successful sign-in confirms it. Treat this key like a password.\n")
 
 
 if __name__ == "__main__":

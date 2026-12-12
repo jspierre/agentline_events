@@ -88,8 +88,9 @@ class SubscriptionManager:
 
     def _verify_callback(self, sub_id: str, url: str, secret: str) -> None:
         now = int(time.time())
-        row = self.db.one("SELECT verified_at FROM verifications WHERE principal=? AND url=?",
-                          (self.cfg.principal, url))
+        url_hash = hashlib.sha256(url.encode()).hexdigest()
+        row = self.db.one("SELECT verified_at FROM verifications WHERE principal=? AND url_hash=?",
+                          (self.cfg.principal, url_hash))
         if row and now - row["verified_at"] < self.cfg.verification_cache_s:
             return
         challenge = secrets.token_urlsafe(32)
@@ -120,8 +121,10 @@ class SubscriptionManager:
                 "http_4xx" if resp.status < 500 else "http_5xx")
             log.warning("verification failed host=%s status=%s reason=%s", url_host(url), resp.status, reason)
             raise RpcError(CALLBACK_ENDPOINT_ERROR, "CallbackEndpointError", {"reason": reason})
-        self.db.execute("INSERT OR REPLACE INTO verifications(principal,url,verified_at) VALUES (?,?,?)",
-                        (self.cfg.principal, url, now))
+        with self.db.transaction() as c:
+            c.execute("DELETE FROM verifications WHERE principal=? AND url_hash=?", (self.cfg.principal, url_hash))
+            c.execute("INSERT INTO verifications(principal,url_hash,url,verified_at) VALUES (?,?,?,?)",
+                      (self.cfg.principal, url_hash, url, now))
         log.info("callback verified host=%s sub=%s", url_host(url), sub_id)
 
     def _grant(self, params: dict, now: int) -> int | None:

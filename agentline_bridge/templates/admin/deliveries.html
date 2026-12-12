@@ -1,0 +1,9 @@
+{% extends "admin/base.html" %}{% block body %}<h1>Deliveries</h1>
+<p class="filters">Show: <a href="{{ url_for('admin.deliveries') }}">all</a>
+{% for s in ['pending','delivered','dead','cancelled'] %}<a href="{{ url_for('admin.deliveries', status=s) }}">{{ s }}</a>{% endfor %}</p>
+<table><tr><th>#</th><th>Event</th><th>Status</th><th>Attempts</th><th>Last result</th><th>Created</th><th>Delivered</th><th></th></tr>
+{% for d in rows %}<tr><td>{{ d.id }}</td><td><code>{{ d.name }}</code><br><span class="mono muted">{{ d.event_id }}</span></td>
+<td><span class="pill {{ {'delivered':'ok','dead':'bad','pending':'warn'}.get(d.status,'') }}">{{ d.status }}</span></td>
+<td>{{ d.attempts }}</td><td>{{ d.last_status or d.last_error or '-' }}</td><td>{{ d.created_at|ts }}</td><td>{{ d.delivered_at|ts }}</td>
+<td>{% if d.status=='dead' %}<form class="inline" method="post" action="{{ url_for('admin.retry_delivery', did=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Retry</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">None.</td></tr>{% endfor %}</table>{% endblock %}

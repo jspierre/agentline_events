@@ -76,7 +76,10 @@ def _redact(obj):
 
 
 def _restart(service: str):
-    subprocess.run(["systemctl", "restart", service], check=True)
+    """Restart the process that serves the webhook: the gateway's <instance>-web unit, or a v0.x unit."""
+    web = f"{service}-web.service"
+    probe = subprocess.run(["systemctl", "cat", web], capture_output=True)
+    subprocess.run(["systemctl", "restart", web if probe.returncode == 0 else service], check=True)
 
 
 def run(args, env_file: str) -> int:

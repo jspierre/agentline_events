@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from agentline_bridge import agentline
-from tests.helpers import BridgeUnderTest, FakeChatGPTReceiver, new_secret, test_config
+from tests.helpers import BridgeUnderTest, FakeChatGPTReceiver, new_secret, make_config
 
 import urllib.request
 import urllib.error
@@ -29,7 +29,7 @@ def sms_envelope(eid="evt_al_1", agent="agt_test", **payload):
 class Receiver(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.cfg = test_config(self.tmp.name, agentline_webhook_secret=SECRET, agentline_webhook_enabled=True)
+        self.cfg = make_config(self.tmp.name, agentline_webhook_secret=SECRET, agentline_webhook_enabled=True)
         self.bridge = BridgeUnderTest(self.cfg)
         self.rx = FakeChatGPTReceiver(new_secret())
         self.bridge.rpc("events/subscribe", {"name": "sms.received", "arguments": {},
@@ -137,7 +137,7 @@ class Receiver(unittest.TestCase):
 
 class Translation(unittest.TestCase):
     def setUp(self):
-        self.cfg = test_config(tempfile.mkdtemp())
+        self.cfg = make_config(tempfile.mkdtemp())
 
     def test_tolerant_field_names(self):
         flat = {"event_type": "sms.received", "event_id": "e1", "agent_id": "agt_test",

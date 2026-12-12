@@ -34,6 +34,18 @@ def _bool(v: str | None, default: bool = False) -> bool:
 @dataclass
 class Config:
     db_path: str
+    # SQLAlchemy URL; MySQL in production (mysql+pymysql://user:pw@localhost/db?charset=utf8mb4).
+    # Empty = SQLite file at db_path.
+    database_url: str = ""
+    # Flask session signing key and the key that encrypts TOTP secrets (Fernet, urlsafe base64).
+    secret_key: str = ""
+    data_key: str = ""
+    admin_session_idle_s: int = 30 * 60
+    admin_session_max_s: int = 12 * 3600
+    login_max_failures: int = 5
+    login_window_s: int = 15 * 60
+    # Set false only for local plain-HTTP development of the admin panel.
+    cookie_secure: bool = True
     bind_host: str = "127.0.0.1"
     bind_port: int = 8791
     public_base_url: str = "https://dante.jlssrv.com"
@@ -92,6 +104,14 @@ class Config:
         allow = [h.strip().lower().lstrip(".") for h in g("CALLBACK_HOST_ALLOWLIST").split(",") if h.strip()]
         cfg = cls(
             db_path=db_path,
+            database_url=g("DATABASE_URL"),
+            secret_key=g("SECRET_KEY"),
+            data_key=g("DATA_KEY"),
+            admin_session_idle_s=int(g("ADMIN_SESSION_IDLE_S", str(30 * 60))),
+            admin_session_max_s=int(g("ADMIN_SESSION_MAX_S", str(12 * 3600))),
+            login_max_failures=int(g("LOGIN_MAX_FAILURES", "5")),
+            login_window_s=int(g("LOGIN_WINDOW_S", str(15 * 60))),
+            cookie_secure=_bool(g("COOKIE_SECURE"), True),
             bind_host=g("BIND_HOST", "127.0.0.1"),
             bind_port=int(g("BIND_PORT", "8791")),
             public_base_url=g("PUBLIC_BASE_URL", "https://dante.jlssrv.com").rstrip("/"),
@@ -121,8 +141,17 @@ class Config:
         )
         return cfg
 
+    @property
+    def db_url(self) -> str:
+        from .db import sqlite_url
+        return self.database_url or sqlite_url(self.db_path)
+
     def validate_for_serving(self) -> list[str]:
         problems = []
+        if len(self.secret_key) < 32:
+            problems.append("BRIDGE_SECRET_KEY must be set (at least 32 random characters)")
+        if not self.data_key:
+            problems.append("BRIDGE_DATA_KEY must be set (python3 -m agentline_bridge gen-data-key)")
         if len(self.mcp_path_token) < 32:
             problems.append("BRIDGE_MCP_PATH_TOKEN must be set (at least 32 random URL-safe characters)")
         if self.dev_allow_local_callbacks and self.bind_host not in ("127.0.0.1", "::1", "localhost"):

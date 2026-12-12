@@ -78,6 +78,13 @@ What changes for Dante: the AgentLine plugin is removed from ChatGPT. Dante sees
 | G7 Cutover | Remove the AgentLine plugin from ChatGPT; Dante uses only the gateway; end-to-end acceptance like Phase 6 | Real text and call round trips pass with no AgentLine plugin installed |
 | G8 Hardening | Alerting on failures, backup and restore drills, load and abuse tests, documentation | Restore from backup on a scratch install; alerts reach John |
 
+**Progress.** G1 built on the `gateway` branch (2026-12-12): Flask web process and separate worker,
+SQLAlchemy/Alembic with MySQL or SQLite, admin panel with password + TOTP, SQLite import, new install and
+uninstall scripts (apt packages, MySQL database and user, venv, two systemd units, fail2ban). Tested on
+SQLite and with a scratch install and uninstall. Still to do for G1: run the suite and a scratch install on
+MySQL (needs `/root/.my.cnf` filled in), then John's approval to replace the v0.4.0 service in production
+(import the SQLite data, same MCP URL, so Dante's subscriptions carry over).
+
 The current bridge service keeps running until the gateway takes over at G7, so Dante is never without texts. Because the gateway grows from the same code, cutover is an upgrade with a data migration, not a switch between two systems.
 
 ## Technology (decided 2026-12-12: pure Python)

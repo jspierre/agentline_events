@@ -1,0 +1,7 @@
+{% extends "admin/base.html" %}{% block body %}<h1>AgentLine webhooks</h1>
+<p class="muted">Raw bodies contain message text; opening one is recorded in the audit log.</p>
+<table><tr><th>#</th><th>Received</th><th>Type</th><th>Provider ID</th><th>Signature</th><th>Outcome</th><th>From IP</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.id }}</td><td>{{ r.received_at|ts }}</td><td><code>{{ r.event_type or '-' }}</code></td><td class="mono">{{ r.provider_event_id or '-' }}</td>
+<td>{% if r.signature_ok %}<span class="pill ok">valid</span>{% else %}<span class="pill bad">invalid</span>{% endif %}</td><td>{{ r.outcome }}</td><td class="mono">{{ r.remote }}</td>
+<td>{% if r.has_raw %}<form class="inline" method="post" action="{{ url_for('admin.receipt_raw', rid=r.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>View raw</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">None.</td></tr>{% endfor %}</table>{% endblock %}

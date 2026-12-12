@@ -1,0 +1,147 @@
+"""Database schema (SQLAlchemy Core). Alembic migrations are generated from this.
+
+Works on MySQL 8 (production) and SQLite (development and tests).
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import (BigInteger, Boolean, Column, Index, Integer, LargeBinary, MetaData, String, Table, Text,
+                        UniqueConstraint)
+from sqlalchemy.dialects import mysql
+
+metadata = MetaData()
+
+# MySQL TEXT/BLOB stop at 64 KiB; event bodies may reach 256 KiB.
+BigText = Text().with_variant(mysql.MEDIUMTEXT(), "mysql")
+BigBlob = LargeBinary().with_variant(mysql.MEDIUMBLOB(), "mysql")
+Ts = BigInteger  # unix seconds
+
+subscriptions = Table(
+    "subscriptions", metadata,
+    Column("id", String(64), primary_key=True),
+    Column("principal", String(128), nullable=False),
+    Column("name", String(64), nullable=False),
+    Column("arguments_json", Text, nullable=False),
+    Column("url", String(2048), nullable=False),
+    Column("secret", String(255), nullable=False),
+    Column("prev_secret", String(255)),
+    Column("prev_secret_until", Ts),
+    Column("created_at", Ts, nullable=False),
+    Column("refreshed_at", Ts, nullable=False),
+    Column("expires_at", Ts),
+    Column("status", String(16), nullable=False, server_default="active"),
+    Column("last_delivery_at", Ts),
+    Column("last_error", String(255)),
+    Column("failed_since", Ts),
+    Index("subscriptions_name", "name", "status"),
+)
+
+verifications = Table(
+    "verifications", metadata,
+    Column("principal", String(128), primary_key=True),
+    Column("url_hash", String(64), primary_key=True),   # sha256 of url (URLs exceed index limits)
+    Column("url", String(2048), nullable=False),
+    Column("verified_at", Ts, nullable=False),
+)
+
+events = Table(
+    "events", metadata,
+    Column("event_id", String(64), primary_key=True),
+    Column("source", String(32), nullable=False),
+    Column("provider_event_id", String(191)),
+    Column("name", String(64), nullable=False),
+    Column("occurred_at", String(40), nullable=False),
+    Column("data_json", BigText, nullable=False),
+    Column("received_at", Ts, nullable=False),
+    UniqueConstraint("source", "provider_event_id", name="events_provider"),
+)
+
+deliveries = Table(
+    "deliveries", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("event_id", String(64), nullable=False),
+    Column("subscription_id", String(64), nullable=False),
+    Column("body", BigBlob, nullable=False),
+    Column("status", String(16), nullable=False, server_default="pending"),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("next_attempt_at", Ts, nullable=False),
+    Column("last_status", Integer),
+    Column("last_error", String(255)),
+    Column("created_at", Ts, nullable=False),
+    Column("delivered_at", Ts),
+    UniqueConstraint("event_id", "subscription_id", name="deliveries_event_sub"),
+    Index("deliveries_due", "status", "next_attempt_at"),
+)
+
+webhook_receipts = Table(
+    "webhook_receipts", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("received_at", Ts, nullable=False),
+    Column("event_type", String(64)),
+    Column("provider_event_id", String(191)),
+    Column("signature_ok", Boolean, nullable=False),
+    Column("outcome", String(32), nullable=False),
+    Column("remote", String(64)),
+    Column("raw_body", BigText),
+    Index("webhook_receipts_time", "received_at"),
+    Index("webhook_receipts_provider", "provider_event_id"),
+)
+
+call_hangups = Table(
+    "call_hangups", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("call_id", String(64), nullable=False),
+    Column("caller", String(32)),
+    Column("received_at", Ts, nullable=False),
+    Column("finished_at", Ts, nullable=False),
+    Column("outcome", String(16), nullable=False),
+    Column("http_status", Integer),
+    Column("error", String(64)),
+    Column("attempts", Integer, nullable=False),
+    Index("call_hangups_time", "received_at"),
+)
+
+# --- Gateway (G1) ---------------------------------------------------------
+
+admin_users = Table(
+    "admin_users", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("username", String(64), nullable=False, unique=True),
+    Column("password_hash", String(255), nullable=False),
+    Column("totp_secret_enc", Text),            # Fernet-encrypted with BRIDGE_DATA_KEY
+    Column("totp_confirmed", Boolean, nullable=False, server_default="0"),
+    Column("totp_last_step", BigInteger),        # replay protection for TOTP codes
+    Column("session_version", Integer, nullable=False, server_default="1"),
+    Column("created_at", Ts, nullable=False),
+    Column("last_login_at", Ts),
+    Column("disabled", Boolean, nullable=False, server_default="0"),
+)
+
+login_attempts = Table(
+    "login_attempts", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("at", Ts, nullable=False),
+    Column("ip", String(64), nullable=False),
+    Column("username", String(64)),
+    Column("stage", String(16), nullable=False),   # password | totp
+    Column("success", Boolean, nullable=False),
+    Index("login_attempts_ip", "ip", "at"),
+)
+
+audit_log = Table(
+    "audit_log", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("at", Ts, nullable=False),
+    Column("actor", String(64), nullable=False),
+    Column("action", String(64), nullable=False),
+    Column("detail", Text),
+    Column("ip", String(64)),
+    Index("audit_log_time", "at"),
+)
+
+worker_heartbeat = Table(
+    "worker_heartbeat", metadata,
+    Column("name", String(32), primary_key=True),
+    Column("beat_at", Ts, nullable=False),
+    Column("pid", Integer),
+)

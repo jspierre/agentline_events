@@ -1,0 +1,5 @@
+{% extends "admin/base.html" %}{% block body %}<h1>Call hang-up attempts</h1>
+<p class="muted">The hang-up policy is off (AgentLine's hang-up endpoint did not disconnect callers). Calls are answered by AgentLine's message-taking voice.</p>
+<table><tr><th>#</th><th>Received</th><th>Call</th><th>From</th><th>Outcome</th><th>HTTP</th><th>Attempts</th></tr>
+{% for c in rows %}<tr><td>{{ c.id }}</td><td>{{ c.received_at|ts }}</td><td class="mono">{{ c.call_id }}</td><td>{{ c.caller|phone }}</td><td>{{ c.outcome }}</td><td>{{ c.http_status or c.error or '-' }}</td><td>{{ c.attempts }}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">None.</td></tr>{% endfor %}</table>{% endblock %}

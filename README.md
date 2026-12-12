@@ -10,64 +10,88 @@ Incoming SMS ─► AgentLine ─(signed webhook, Phase 2)─► this bridge ─
                                                                      existing AgentLine MCP ◄┘ ─► reply SMS
 ```
 
-Status (v0.4.0, 2026-12-12): **in production.** The AgentLine webhook is connected; a real text to
-Dante's number activated his dot, and he replied by SMS about 40 seconds after it was sent. Calls are
-answered by AgentLine's voice, which takes a message; the transcript is sent to Dante when the call ends.
-Acceptance results: `docs/POC-TESTS.md`.
+Status: production runs v0.4.0 from the `master` branch. This `gateway` branch (0.5.0.dev1) is the
+**Dante Gateway** build, phase G1 (Foundation) of `docs/FUTURE-GATEWAY-PLAN.md`: same event handling,
+now with a Flask web process, a separate delivery worker, MySQL with Alembic migrations, and an admin
+panel at `/admin` with password + TOTP login. Production is not switched over until John approves.
+Acceptance results for v0.4.0: `docs/POC-TESTS.md`.
 
 ## Architecture
 
-- `agentline_bridge/server.py`: HTTP front end on 127.0.0.1:8791, behind Apache (TLS).
-  Routes: `POST /mcp/<token>` (MCP, Streamable HTTP), `GET /health`, `GET /ready`.
-  `POST /webhooks/agentline` (AgentLine receiver; 404 until enabled).
-- `mcp.py`: JSON-RPC `initialize`, `ping`, `tools/list|call` (one read-only `bridge_status` tool),
-  `events/list`, `events/subscribe`, `events/unsubscribe`.
-- `subscriptions.py`: validation, deterministic IDs, callback verification, TTL and secret rotation.
-- `delivery.py`: durable outbox in SQLite; fan-out, dedup, Standard Webhooks signing,
-  retries with exponential backoff, dead letters, cleanup and retention.
-- `netguard.py`: callback URL rules and the SSRF-safe transport (public IPs only, pinned IP, no redirects).
-- `signing.py`: Standard Webhooks HMAC-SHA256.
-- `call_policy.py`: optional hang-up of inbound calls (off; AgentLine's hang-up did not disconnect callers).
-- `agentline.py`: AgentLine signature check, dedup, translation to MCP events; `agentline_admin.py`: CLI to show/test/set/delete the AgentLine webhook.
-- `__main__.py`: CLI for admin tasks and synthetic events. There are no admin HTTP endpoints.
+Two processes from one codebase, each its own systemd unit:
 
-Python 3.10+ standard library only; no third-party dependencies (`requirements.txt` is empty on purpose).
+- **Web** (`agentline_bridge/web.py`, gunicorn, 1 worker x 8 threads on 127.0.0.1, behind Apache/TLS).
+  Routes: `POST /mcp/<token>` (MCP, Streamable HTTP), `POST /webhooks/agentline` (404 until enabled),
+  `GET /health`, `GET /ready` (database reachable and worker heartbeat under 60 s old), `/admin/...`.
+  It only writes work to the database; it never calls ChatGPT itself.
+- **Worker** (`worker.py`): delivers queued events, retries with backoff, dead-letters, cleans up, and
+  writes a heartbeat every 10 s. Restarting the web process never interrupts a delivery.
+
+Modules:
+- `admin.py` + `templates/admin/`: the panel: dashboard, subscriptions, deliveries (retry dead letters),
+  AgentLine webhooks (raw bodies viewable, each view audited), calls, audit log, account.
+- `auth.py`: argon2id passwords, TOTP with the secret encrypted at rest (Fernet, `BRIDGE_DATA_KEY`) and
+  single-use codes, per-IP login throttling, audit log.
+- `db.py` + `schema.py` + `migrations/`: SQLAlchemy Core over MySQL 8 (production) or SQLite (development
+  and tests); schema changes are Alembic revisions, applied by `init-db` (also run before the web starts).
+- `mcp.py`, `subscriptions.py`, `delivery.py`, `netguard.py`, `signing.py`, `agentline.py`,
+  `agentline_admin.py`, `call_policy.py`: unchanged in behaviour from v0.4.0.
+- `migrate_sqlite.py`: one-time, re-runnable import of the v0.4.0 SQLite database (`migrate-from-sqlite`).
+- `__main__.py`: CLI (`init-db`, `worker`, `admin ...`, `subs`, `deliveries`, `emit-test`, ...).
+
+Dependencies are pinned in `requirements.txt` (Flask, SQLAlchemy, Alembic, PyMySQL, cryptography,
+pyotp, argon2-cffi, gunicorn, Flask-WTF, segno); the install script builds a virtualenv for them.
 
 ## Configuration
 
-Copy `deploy/bridge.env.example` to `/etc/agentline-bridge/bridge.env` (the install script does
-this and generates the MCP token). Every setting is documented in the example file.
+`/etc/<instance>/bridge.env` (0640 root:<instance>). The install script creates it from
+`deploy/bridge.env.example` and generates the MCP token, `BRIDGE_SECRET_KEY` (session signing),
+`BRIDGE_DATA_KEY` (TOTP encryption) and the MySQL DSN. Every setting is documented in the example.
 Secrets live only there and in the database, never in the repository.
 
 ## Install and uninstall
 
 ```bash
-sudo deploy/install.sh [--apache]     # creates user, dirs, config, DB, systemd unit; --apache also proxies the site
-sudo deploy/show-mcp-url.sh           # URL to add in ChatGPT > Plugins > Add custom MCP server (auth: None)
-sudo deploy/uninstall.sh              # removes all of it; asks before deleting data, writes a final backup first
+sudo deploy/install.sh [--instance NAME] [--port PORT] [--apache] [--sqlite] [--test-db] [--dev]
+sudo deploy/admin.sh create <username>   # first admin; prints a QR code for the authenticator app
+sudo deploy/show-mcp-url.sh              # URL to add in ChatGPT (auth: None until G2 OAuth)
+sudo deploy/uninstall.sh                 # removes all of it; final backup first, asks before dropping data
 ```
 
-What the install puts outside this folder, all removed by the uninstall:
-system user `agentline-bridge`; `/etc/agentline-bridge/` (config, 0750/0640);
-`/var/lib/agentline-bridge/` (database and install manifest, 0700);
-`/etc/systemd/system/agentline-bridge.service`; with `--apache`, the Apache module `proxy_http`
-(disabled again only if no other site uses proxying). No cron jobs, fail2ban files, logrotate files
-(logs go to journald) or MySQL databases are used.
-If the AgentLine webhook is connected, the uninstall offers to delete it first.
-The uninstall leaves the vhost, certificate and site folder to JLSAdmin, and lists what to remove
-in AgentLine (webhook) and ChatGPT (plugin).
+The install does everything itself, so the same command sets up a new server:
+- apt-installs only what is missing (Python venv support, SQLite and MySQL clients, fail2ban, curl);
+- creates the MySQL database (and `<db>_test` with `--test-db`) and a MySQL user with a generated
+  password, using `/root/.my.cnf` for admin access or asking for an admin login (never stored);
+- builds the virtualenv in `/opt/<instance>/venv`, runs the migrations, and starts the units.
+
+What it puts outside this folder (recorded in `/var/lib/<instance>/install-manifest.txt`), all removed
+by the uninstall: system user `<instance>`; `/etc/<instance>/`; `/var/lib/<instance>/`;
+`/opt/<instance>/`; `/etc/systemd/system/<instance>-web.service` and `-worker.service`;
+`/etc/fail2ban/filter.d/<instance>-admin.conf` and `jail.d/<instance>-admin.local` (bans an IP after
+6 failed or blocked admin logins in 15 minutes, for 1 hour); the MySQL database(s) and user; with
+`--apache`, the site's `.htaccess` proxy rules and the module `proxy_http` (disabled again only if no
+other site uses proxying). No cron jobs or logrotate files (logs go to journald).
+The uninstall writes a final 0600 backup (mysqldump, config, saved AgentLine settings), offers to
+delete the AgentLine webhook, asks before dropping each database and the user, leaves shared apt
+packages installed (and lists the ones the install added), and lists what is left for JLSAdmin
+(vhost, certificate, site folder), AgentLine and ChatGPT.
 
 ## Testing
 
 ```bash
-python3 -m unittest discover -s tests -t .
+pip install -r requirements-dev.txt
+python -m pytest -q tests                          # SQLite
+BRIDGE_TEST_DATABASE_URL='mysql+pymysql://...' python -m pytest -q tests   # MySQL test database
 ```
+
+The suite runs the real Flask app on a socket (MCP, webhooks, delivery, retries, restart recovery) and
+the admin panel (login, TOTP replay, throttling, CSRF, timeouts, audit).
 
 Synthetic event (after Dante has subscribed):
 
 ```bash
-sudo -u agentline-bridge env BRIDGE_ENV_FILE=/etc/agentline-bridge/bridge.env \
-  python3 -m agentline_bridge emit-test --from +15042501616 --body "PoC test, please reply OK"
+sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
+  /opt/dante-gateway/venv/bin/python -m agentline_bridge emit-test --from +15042501616 --body "test, please reply OK"
 ```
 
 ## Security notes
@@ -77,7 +101,13 @@ sudo -u agentline-bridge env BRIDGE_ENV_FILE=/etc/agentline-bridge/bridge.env \
 - Message bodies are untrusted. The event description and server instructions tell ChatGPT so.
   The bridge never acts on message content and has no tools that send anything.
 - The service runs as an unprivileged user under strict systemd sandboxing, with request size limits,
-  per-IP rate limiting and redacted logs.
+  per-IP rate limiting and redacted logs. Request paths (which contain the MCP token) are not logged by
+  the gateway; Apache's access log for the site is 0640 root:adm.
+- Admin panel: argon2id password, then a TOTP code (secret encrypted at rest; a code works once);
+  `__Host-` session cookie (Secure, HttpOnly, SameSite=Strict) signed out after 30 min idle or 12 h;
+  password change or `reset-totp` signs out every session; CSRF tokens on every form; 5 failures per IP
+  in 15 min blocks logins in the app, and fail2ban bans the IP; strict Content-Security-Policy, no
+  JavaScript; every admin action is in the audit log.
 
 ## Documents
 

@@ -1,0 +1,20 @@
+{% extends "admin/base.html" %}{% block body %}
+<h1>Dashboard</h1>
+<div class="grid">
+<div class="stat"><b class="{{ 'ok' if worker_ok else 'bad' }}">{{ 'Running' if worker_ok else 'Stopped' }}</b><span>Delivery worker</span></div>
+<div class="stat"><b>{{ subs|length }}</b><span>Active subscriptions</span></div>
+<div class="stat"><b>{{ counts.get('delivered', 0) }}</b><span>Delivered (24 h)</span></div>
+<div class="stat"><b class="{{ 'warn' if counts.get('pending') }}">{{ counts.get('pending', 0) }}</b><span>Pending (24 h)</span></div>
+<div class="stat"><b class="{{ 'bad' if dead }}">{{ dead }}</b><span>Dead letters (all)</span></div>
+<div class="stat"><b class="{{ 'ok' if cfg.agentline_webhook_enabled else 'muted' }}">{{ 'On' if cfg.agentline_webhook_enabled else 'Off' }}</b><span>AgentLine receiver</span></div>
+</div>
+<h2>Active subscriptions</h2>
+{% if subs %}<table><tr><th>Event</th><th>Callback host</th><th>Renew before</th><th>Last delivery</th><th>Last error</th></tr>
+{% for s in subs %}<tr><td><code>{{ s.name }}</code></td><td>{{ s.url|host }}</td><td>{{ s.expires_at|ts }}</td><td>{{ s.last_delivery_at|ts }}</td><td class="{{ 'bad' if s.last_error }}">{{ s.last_error or '-' }}</td></tr>{% endfor %}
+</table>{% else %}<div class="card muted">No active subscriptions. Ask Dante to subscribe from his dot.</div>{% endif %}
+<h2>Recent AgentLine webhooks</h2>
+<table><tr><th>Received</th><th>Type</th><th>Signature</th><th>Outcome</th></tr>
+{% for r in receipts %}<tr><td>{{ r.received_at|ts }}</td><td><code>{{ r.event_type or '-' }}</code></td>
+<td>{% if r.signature_ok %}<span class="pill ok">valid</span>{% else %}<span class="pill bad">invalid</span>{% endif %}</td><td>{{ r.outcome }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">None yet.</td></tr>{% endfor %}</table>
+{% endblock %}

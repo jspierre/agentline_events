@@ -1,0 +1,4 @@
+{% extends "admin/base.html" %}{% block body %}<h1>Audit log</h1>
+<table><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th><th>IP</th></tr>
+{% for a in rows %}<tr><td>{{ a.at|ts }}</td><td>{{ a.actor }}</td><td><code>{{ a.action }}</code></td><td class="mono">{{ a.detail }}</td><td class="mono">{{ a.ip or '-' }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">None.</td></tr>{% endfor %}</table>{% endblock %}

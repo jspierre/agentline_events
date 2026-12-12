@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>{% block title %}Dante Gateway{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('admin.static', filename='admin.css') }}"></head>
+<body>
+{% if user %}
+<header><span class="brand">Dante Gateway</span>
+<nav>
+{% set ep = request.endpoint %}
+<a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if ep=='admin.dashboard' }}">Dashboard</a>
+<a href="{{ url_for('admin.subscriptions') }}" class="{{ 'on' if ep=='admin.subscriptions' }}">Subscriptions</a>
+<a href="{{ url_for('admin.deliveries') }}" class="{{ 'on' if ep=='admin.deliveries' }}">Deliveries</a>
+<a href="{{ url_for('admin.receipts') }}" class="{{ 'on' if ep in ('admin.receipts','admin.receipt_raw') }}">AgentLine</a>
+<a href="{{ url_for('admin.calls') }}" class="{{ 'on' if ep=='admin.calls' }}">Calls</a>
+<a href="{{ url_for('admin.audit_log') }}" class="{{ 'on' if ep=='admin.audit_log' }}">Audit log</a>
+<a href="{{ url_for('admin.account') }}" class="{{ 'on' if ep=='admin.account' }}">Account</a>
+</nav>
+<form method="post" action="{{ url_for('admin.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<span class="muted">{{ user.username }}</span> <button class="link">Sign out</button></form>
+</header>
+{% endif %}
+<main>
+{% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="flash">{{ m }}</div>{% endfor %}{% endwith %}
+{% block body %}{% endblock %}
+</main></body></html>

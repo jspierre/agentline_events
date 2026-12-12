@@ -7,13 +7,13 @@ import time
 import unittest
 
 from agentline_bridge.delivery import enqueue_event, synthetic_sms
-from tests.helpers import BridgeUnderTest, FakeChatGPTReceiver, new_secret, post_json, test_config
+from tests.helpers import BridgeUnderTest, FakeChatGPTReceiver, new_secret, post_json, make_config
 
 
 class EndToEnd(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.cfg = test_config(self.tmp.name)
+        self.cfg = make_config(self.tmp.name)
         self.bridge = BridgeUnderTest(self.cfg)
         self.secret = new_secret()
         self.rx = FakeChatGPTReceiver(self.secret)
@@ -173,8 +173,8 @@ class EndToEnd(unittest.TestCase):
         _, r = self.subscribe()
         self.emit()  # queued but not yet delivered
         self.bridge.close()
-        self.bridge.app.db.conn.close()
-        self.bridge = BridgeUnderTest(self.cfg)  # "restart"
+        self.bridge.app.db.close()
+        self.bridge = BridgeUnderTest(self.cfg, reset=False)  # "restart" on the same database
         self.bridge.app.worker.run_once()
         self.assertEqual(len(self.rx.events), 1)
         rows = self.bridge.app.db.query("SELECT id, status FROM subscriptions")
@@ -207,14 +207,19 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(codes[-1], 429)
 
     def test_health_ready(self):
+        import urllib.error
         import urllib.request
         with urllib.request.urlopen(self.bridge.base + "/health") as r:
             self.assertEqual(json.loads(r.read())["status"], "ok")
-        self.bridge.app.worker.start()
-        time.sleep(0.2)
+        try:
+            urllib.request.urlopen(self.bridge.base + "/ready")
+            self.fail("ready without a worker heartbeat")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 503)
+        from agentline_bridge.worker import heartbeat
+        heartbeat(self.bridge.app.db)
         with urllib.request.urlopen(self.bridge.base + "/ready") as r:
             self.assertTrue(json.loads(r.read())["ready"])
-        self.bridge.app.worker.stop.set()
 
 
 class LogRedaction(unittest.TestCase):

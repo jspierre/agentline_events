@@ -6,7 +6,7 @@ from unittest import mock
 
 from agentline_bridge import call_policy
 from tests.test_agentline_webhook import Receiver, SECRET
-from tests.helpers import test_config
+from tests.helpers import make_config
 
 
 def call_env(eid="evt_call_1", call_id="call_abcdef123456", direction="inbound"):
@@ -75,13 +75,13 @@ class HangupPolicy(Receiver):
 
 class Validation(unittest.TestCase):
     def test_needs_api_key(self):
-        cfg = test_config(tempfile.mkdtemp(), hangup_inbound_calls="all", agentline_api_key="")
+        cfg = make_config(tempfile.mkdtemp(), hangup_inbound_calls="all", agentline_api_key="")
         self.assertTrue(any("API_KEY" in p for p in cfg.validate_for_serving()))
         cfg.hangup_inbound_calls = "maybe"
         self.assertTrue(any("'off' or 'all'" in p for p in cfg.validate_for_serving()))
 
     def test_bad_call_id_ignored(self):
-        cfg = test_config(tempfile.mkdtemp(), hangup_inbound_calls="all")
+        cfg = make_config(tempfile.mkdtemp(), hangup_inbound_calls="all")
         self.assertFalse(call_policy.should_hang_up(cfg, {"callId": "../../v1/agents", "direction": "inbound"}))
 
 
