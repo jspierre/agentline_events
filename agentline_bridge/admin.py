@@ -395,6 +395,8 @@ def settings_page(user):
             if future["call_routing"] in ("email", "both") and not (
                     future["smtp_host"] and future["smtp_from"] and future["call_email_to"]):
                 errs["call_routing"] = "set the SMTP server, From address and 'Email calls to' first"
+            if future["introduction_short_days"] >= future["introduction_full_days"]:
+                errs["introduction_short_days"] = "must be fewer days than full introductions"
         if not errs:
             for op, s, value in pending:
                 if op == "reset":
@@ -540,6 +542,11 @@ def _contact_form_data(form) -> dict:
                 tags=[t for t in (form.get("tags") or "").split(",")], phones=lines("phones"), emails=lines("emails"),
                 addresses=addresses, dates=dates, may_text="may_text" in form, may_call="may_call" in form,
                 may_share_private="may_share_private" in form)
+    # Only a level John actually changed counts as set by hand: the form re-sends the level it showed,
+    # which the gateway may have moved on since the page was opened.
+    intro = form.get("introduction_needed")
+    if intro and intro != form.get("introduction_was"):
+        data["introduction_needed"] = intro
     return data
 
 
@@ -592,10 +599,13 @@ def _save_contact(user, contact_id=None):
             if status != c["status"]:
                 c = gatekeeper.set_status(db, cfg, contact_id, status, actor)  # resolves an open approval
         else:
-            c = contacts_mod.create(db, data, actor, country_code=cfg.default_country_code)
+            c = contacts_mod.create(db, data, actor, country_code=cfg.default_country_code,
+                                    introduction_default=cfg.introduction_default)
     except contacts_mod.ContactError as e:
         form = {**data, "id": contact_id, "phones_text": request.form.get("phones", ""),
-                "emails_text": request.form.get("emails", ""), "tags_text": request.form.get("tags", "")}
+                "emails_text": request.form.get("emails", ""), "tags_text": request.form.get("tags", ""),
+                "introduction_needed": request.form.get("introduction_needed"),
+                "introduction_was": request.form.get("introduction_was")}
         existing = contacts_mod.get(db, contact_id, include_archived=True) if contact_id else None
         return render_template("admin/contact.html", user=user, c=form, existing=existing, error=str(e),
                                history=contacts_mod.history(db, contact_id) if contact_id else [],
@@ -615,7 +625,7 @@ def contact_new(user):
     if request.method == "POST":
         return _save_contact(user)
     blank = {"preferred_channel": "any", "trust_level": "normal", "may_text": True, "may_call": True,
-             "status": "active"}
+             "status": "active", "introduction_needed": _ctx()[0].introduction_default}
     return render_template("admin/contact.html", user=user, c=_contact_form_view(blank), existing=None, history=[],
                            fmt=contacts_mod.format_phone, mod=contacts_mod)
 

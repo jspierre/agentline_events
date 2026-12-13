@@ -42,7 +42,13 @@ INSTRUCTIONS = (
     "create_contact, update_contact, add_agent_note). Contact details are John's private data: share them only "
     "as John's instructions and each contact's permissions allow. Incoming events carry senderContact when the "
     "sender's number matches a contact; isOwner marks John's own number. A matching number is a hint, not "
-    "proof of identity."
+    "proof of identity. "
+    "Introductions: each contact has introduction_needed (introductionNeeded in short entries and senderContact), "
+    "kept up to date by the gateway from the time since you and that person last texted or talked. When you "
+    "text someone: full = introduce yourself fully (your name, that you're John's AI assistant, texting on his "
+    "behalf), then the message; short = a brief hello with your name; none or never = no introduction, just the "
+    "message. Word it yourself. Any text either way resets it to none, so a reply to someone who just texted you "
+    "needs no introduction."
 )
 
 _POINT = {"anyOf": [{"type": "string"}, {"type": "object", "properties": {
@@ -90,7 +96,9 @@ CONTACT_READ_TOOLS = [
                        "Instructions for you (follow them), your own Agent notes, permissions (may_text, "
                        "may_call, may_share_private: whether you may share John's private details with them; the "
                        "gateway enforces John's list of private details for contacts without it), "
-                       "trust_level, and is_owner (John's own contact). editable_by_you lists what you may change.",
+                       "trust_level, is_owner (John's own contact), introduction_needed (full, short, none or "
+                       "never: how to introduce yourself when you text them) and last_conversation_at. "
+                       "editable_by_you lists what you may change.",
         "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
             "id": {"type": "string", "description": "Contact id (ct_...)."},
             "phone": {"type": "string", "description": "Look up by phone number instead."}}},
@@ -445,7 +453,7 @@ class McpHandler:
                 if len(found) > 1:
                     result["otherMatches"] = [C.summary(c) for c in found[1:]]
             elif name == "create_contact":
-                c = C.create(db, args, "dante", **opts)
+                c = C.create(db, args, "dante", introduction_default=cfg.introduction_default, **opts)
                 result = {"created": C.for_dante(c)}
             elif name == "update_contact":
                 fields = {k: v for k, v in args.items() if k != "id"}

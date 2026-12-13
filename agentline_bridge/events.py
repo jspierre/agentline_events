@@ -19,6 +19,9 @@ SENDER_CONTACT = {"type": ["object", "null"], "description": (
                    "relationship": {"type": ["string", "null"]}, "isOwner": {"type": "boolean"},
                    "trustLevel": {"type": "string"},
                    "status": {"type": "string", "enum": ["active", "pending", "reject", "drop", "opt_out"]},
+                   "introductionNeeded": {"type": "string", "enum": ["full", "short", "none", "never"],
+                                          "description": "How to introduce yourself when texting them. This "
+                                          "message restarted the count, so it is none (or never) here."},
                    "verified": {"type": "boolean"}, "note": {"type": "string"},
                    "otherMatches": {"type": "integer"}}}
 

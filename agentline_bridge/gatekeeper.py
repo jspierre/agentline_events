@@ -181,6 +181,11 @@ def _record_result(db: Database, cfg: Config, row, status, detail, error) -> str
                    (attempts, now, str(mid)[:64] if mid else None, status, seg if isinstance(seg, int) else None,
                     str(cost)[:12] if cost is not None else None, row["id"]))
         log.info("sms %s sent kind=%s to=%s", row["id"], row["kind"], mask_phone(row["to_number"]))
+        if row["kind"] == "dante":  # Dante's own texts restart the introduction count; system notices don't
+            if row["contact_id"]:
+                C.record_conversation(db, [row["contact_id"]], now)
+            else:
+                C.record_conversation_with(db, row["to_number"], cfg.default_country_code, now)
         return "sent"
     if status == 409:
         # AgentLine blocks every text to a number that texted STOP until it texts START, our own
@@ -320,7 +325,8 @@ def ensure_contact(db: Database, cfg: Config, number: str, status: str, actor: s
     e164 = C.normalize_phone(number, cfg.default_country_code)
     try:
         return C.create(db, {"name": (name or C.format_phone(e164))[:120], "phones": [e164], "status": status,
-                             "trust_level": "unknown"}, actor if actor != "dante" else SYSTEM)
+                             "trust_level": "unknown"}, actor if actor != "dante" else SYSTEM,
+                        country_code=cfg.default_country_code, introduction_default=cfg.introduction_default)
     except C.ContactError:
         found = contact_for_number(db, cfg, number)  # created meanwhile by a parallel request
         if found:

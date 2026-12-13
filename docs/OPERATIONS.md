@@ -362,3 +362,26 @@ John, 2026-12-12: remove settings that no longer apply.
   not disconnect callers (tested 2026-12-12) and the phone voice now answers every call. Calls from Drop
   contacts are still sent one hang-up request (3 attempts, 5 s timeout), listed on the Calls page.
 Saved values of these settings are deleted by migration 0013.
+
+## Introductions (v0.16.0)
+
+John, 2026-12-13: Dante should know whether to introduce himself fully ("Hi, this is Dante, an AI assistant
+for John St. Pierre..."), briefly ("Hey Ann, Dante here") or not at all. Dante words it himself; the gateway
+only gives him the level, as `introduction_needed` in `get_contact`, and `introductionNeeded` in
+`search_contacts` entries and in `senderContact` on incoming events.
+- Levels: Full, Short, None, and Never (John only: no introduction, never recalculated; the owner contact was
+  set to Never by migration 0014).
+- Any conversation sets the level to None and restarts the count: a text from the person (recorded before the
+  event reaches Dante, so a reply never needs an introduction), a call from them, or one of Dante's own texts
+  once it is actually sent. The gateway's own texts (approval notices, opt-out confirmations, restricted
+  replies) don't count. The time is kept on the contact (`last_conversation_at`), so it survives the
+  retention clean-up.
+- The worker recalculates every minute: no conversation for "Days between full introductions" (default 30)
+  means Full; for "Days between short introductions" (default 7) means Short; otherwise None. Settings >
+  People and privacy > Introductions. Short must be fewer days than full.
+- New contacts start at "Introduction for new contacts" (default Full) and keep it until their first
+  conversation. A level John sets on a contact holds until the next conversation; then the calculation takes
+  over again.
+- Migration 0014 filled in `last_conversation_at` from the history still kept (30 days).
+- Dante can read the level but not change it. ChatGPT needs a connector refresh to see the new field
+  descriptions.

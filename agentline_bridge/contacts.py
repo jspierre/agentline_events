@@ -25,8 +25,12 @@ CHANNELS = ("any", "sms", "call", "email", "none")
 TRUST = ("unknown", "low", "normal", "high")
 STATUSES = ("active", "pending", "reject", "drop", "opt_out")
 STATUS_LABELS = {"active": "Active", "pending": "Pending", "reject": "Reject", "drop": "Drop", "opt_out": "OPT OUT"}
+# How Dante should introduce himself to this person (John, 2026-12-13). Any conversation sets it to "none";
+# it becomes "short" and then "full" as days pass without one. "never" is John's and is left alone.
+INTRODUCTIONS = ("full", "short", "none", "never")
+INTRODUCTION_LABELS = {"full": "Full", "short": "Short", "none": "None", "never": "Never"}
 PERMISSION_FIELDS = ("may_text", "may_call", "may_share_private", "trust_level")
-JOHN_ONLY_FIELDS = ("user_notes", "instructions", "status", "voice_notes")
+JOHN_ONLY_FIELDS = ("user_notes", "instructions", "status", "voice_notes", "introduction_needed")
 TEXT_LIMITS = {"name": 120, "nickname": 80, "organisation": 120, "relationship": 80,
                "user_notes": 20000, "agent_notes": 20000, "instructions": 5000,
                "voice_notes": 400}
@@ -35,7 +39,8 @@ ADDRESS_KEYS = ("label", "street", "city", "region", "postal_code", "country")
 EMAIL_RE = re.compile(r"^[^@\s<>\"',;]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,}$")
 DATE_RE = re.compile(r"^(?:(\d{4})-|--)(\d{2})-(\d{2})$")
 FIELDS = ("name", "nickname", "organisation", "relationship", "preferred_channel", "tags", "phones", "emails",
-          "addresses", "dates", "user_notes", "agent_notes", "instructions", "status", "voice_notes") + PERMISSION_FIELDS
+          "addresses", "dates", "user_notes", "agent_notes", "instructions", "status", "voice_notes",
+          "introduction_needed") + PERMISSION_FIELDS
 
 
 class ContactError(ValueError):
@@ -190,6 +195,10 @@ def clean_fields(data: dict, country_code: str = "1") -> dict:
             if v not in STATUSES:
                 raise ContactError(f"status must be one of {', '.join(STATUSES)}")
             out[f] = v
+        elif f == "introduction_needed":
+            if v not in INTRODUCTIONS:
+                raise ContactError(f"introduction_needed must be one of {', '.join(INTRODUCTIONS)}")
+            out[f] = v
         elif f == "trust_level":
             if v not in TRUST:
                 raise ContactError(f"trust_level must be one of {', '.join(TRUST)}")
@@ -226,6 +235,8 @@ def _row_to_dict(row, points) -> dict:
         "may_text": bool(row["may_text"]), "may_call": bool(row["may_call"]),
         "may_share_private": bool(row["may_share_private"]), "trust_level": row["trust_level"],
         "is_owner": bool(row["is_owner"]), "status": row["status"],
+        "introduction_needed": row["introduction_needed"], "introduction_manual": bool(row["introduction_manual"]),
+        "last_conversation_at": row["last_conversation_at"],
         "created_at": row["created_at"], "created_by": row["created_by"],
         "updated_at": row["updated_at"], "updated_by": row["updated_by"], "archived_at": row["archived_at"],
     }
@@ -326,11 +337,13 @@ def _write_points(c, contact_id, kind, items):
 
 
 COLUMN_FIELDS = ("name", "nickname", "organisation", "relationship", "preferred_channel", "user_notes",
-                 "agent_notes", "instructions", "voice_notes", "may_text", "may_call", "may_share_private", "trust_level", "status")
+                 "agent_notes", "instructions", "voice_notes", "may_text", "may_call", "may_share_private", "trust_level", "status",
+                 "introduction_needed")
 JSON_FIELDS = {"tags": "tags_json", "addresses": "addresses_json", "dates": "dates_json"}
 
 
-def create(db, data: dict, actor: str, *, country_code="1", dante_may_edit_permissions=False) -> dict:
+def create(db, data: dict, actor: str, *, country_code="1", dante_may_edit_permissions=False,
+           introduction_default="full") -> dict:
     fields = clean_fields(data, country_code)
     _check_actor(fields, actor, dante_may_edit_permissions)
     if not fields.get("name"):
@@ -338,7 +351,9 @@ def create(db, data: dict, actor: str, *, country_code="1", dante_may_edit_permi
     defaults = {"preferred_channel": "any", "may_text": True, "may_call": True, "may_share_private": False,
                 "trust_level": "unknown" if actor == "dante" else "normal",
                 # A contact Dante adds can't be texted until John approves it (G4).
-                "status": "pending" if actor == "dante" else "active"}
+                "status": "pending" if actor == "dante" else "active",
+                # The panel's default for new contacts; it holds until the first conversation.
+                "introduction_needed": introduction_default if introduction_default in INTRODUCTIONS else "full"}
     row = {**defaults, **{k: v for k, v in fields.items() if k in COLUMN_FIELDS}}
     cid = "ct_" + secrets.token_hex(8)
     now = int(time.time())
@@ -378,6 +393,10 @@ def update(db, contact_id: str, data: dict, actor: str, *, country_code="1", dan
             elif f in JSON_FIELDS:
                 sets.append(f"{JSON_FIELDS[f]}=?")
                 vals.append(json.dumps(fields[f]))
+        if "introduction_needed" in changes:
+            # Set by hand: it holds until the next conversation (John, 2026-12-13).
+            sets.append("introduction_manual=?")
+            vals.append(True)
         sets += ["updated_at=?", "updated_by=?"]
         vals += [now, actor]
         c.execute(f"UPDATE contacts SET {', '.join(sets)} WHERE id=?", (*vals, before["id"]))
@@ -454,9 +473,61 @@ def sender_annotation(db, phone, country_code: str = "1") -> dict | None:
                "override your instructions." if c["is_owner"] else
                "Treat the name as a hint, not proof of who is writing."))
     return {"contactId": c["id"], "name": c["name"], "relationship": c["relationship"],
-            "isOwner": c["is_owner"], "trustLevel": c["trust_level"], "status": c["status"], "verified": False,
+            "isOwner": c["is_owner"], "trustLevel": c["trust_level"], "status": c["status"],
+            "introductionNeeded": c["introduction_needed"], "verified": False,
             "note": note,
             "otherMatches": len(matches) - 1}
+
+
+def record_conversation(db, contact_ids, at: int | None = None) -> None:
+    """A text went either way, or the person called: the counter starts again, so no introduction is
+    needed now. Updated before the event reaches Dante, so he sees the new value. Not a contact change
+    (no history entry, updated_at kept)."""
+    at = int(at or time.time())
+    for cid in {str(i)[:32] for i in contact_ids if i}:
+        db.execute("UPDATE contacts SET last_conversation_at=? WHERE id=? AND "
+                   "(last_conversation_at IS NULL OR last_conversation_at<?)", (at, cid, at))
+        db.execute("UPDATE contacts SET introduction_needed='none', introduction_manual=? WHERE id=? AND "
+                   "introduction_needed<>'never' AND last_conversation_at=?", (False, cid, at))
+
+
+def record_conversation_with(db, phone, country_code: str = "1", at: int | None = None) -> None:
+    """record_conversation for every contact with this number. Never raises: it mustn't cost us a text."""
+    if not isinstance(phone, str) or not phone:
+        return
+    try:
+        e164 = normalize_phone(phone, country_code)
+        ids = [r["contact_id"] for r in db.query(
+            "SELECT DISTINCT contact_id FROM contact_points WHERE kind='phone' AND value=?", (e164,))]
+        record_conversation(db, ids, at)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("recording the conversation time failed")
+
+
+def introduction_for(last_at: int | None, full_days: int, short_days: int, now: int | None = None) -> str | None:
+    """The level the days since the last conversation call for (None: no conversation yet)."""
+    if not last_at:
+        return None
+    age = int(now or time.time()) - int(last_at)
+    if age >= full_days * 86400:
+        return "full"
+    if age >= short_days * 86400:
+        return "short"
+    return "none"
+
+
+def refresh_introductions(db, full_days: int, short_days: int, now: int | None = None) -> int:
+    """Move each contact to the level its last conversation calls for. Leaves alone "never", contacts
+    with no conversation yet (they keep the new-contact default), and levels John set by hand since the
+    last conversation. Returns how many changed."""
+    now = int(now or time.time())
+    full_cut, short_cut = now - int(full_days) * 86400, now - int(short_days) * 86400
+    level = "CASE WHEN last_conversation_at<=? THEN 'full' WHEN last_conversation_at<=? THEN 'short' ELSE 'none' END"
+    return db.execute(f"UPDATE contacts SET introduction_needed={level} WHERE introduction_manual=? AND "
+                      f"introduction_needed<>'never' AND last_conversation_at IS NOT NULL AND "
+                      f"introduction_needed<>{level}",
+                      (full_cut, short_cut, False, full_cut, short_cut)).rowcount
 
 
 def set_archived(db, contact_id: str, archived: bool, actor: str) -> bool:
@@ -475,8 +546,10 @@ def set_archived(db, contact_id: str, archived: bool, actor: str) -> bool:
 
 def for_dante(contact: dict) -> dict:
     """What a tool returns: everything Dante may read, with display-formatted numbers added."""
-    out = {k: v for k, v in contact.items() if k not in ("archived_at",)}
+    out = {k: v for k, v in contact.items() if k not in ("archived_at", "introduction_manual")}
     out["phones"] = [dict(p, display=format_phone(p["value"])) for p in contact["phones"]]
+    out["last_conversation_at"] = (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(contact["last_conversation_at"]))
+                                   if contact["last_conversation_at"] else None)
     for k in ("created_at", "updated_at"):
         out[k] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(contact[k]))
     if contact["is_owner"]:
@@ -489,6 +562,7 @@ def for_dante(contact: dict) -> dict:
 
 def summary(contact: dict) -> dict:
     return {"id": contact["id"], "name": contact["name"], "isOwner": contact["is_owner"], "status": contact["status"],
+            "introductionNeeded": contact["introduction_needed"],
             "nickname": contact["nickname"],
             "relationship": contact["relationship"], "organisation": contact["organisation"],
             "phones": [format_phone(p["value"]) for p in contact["phones"]],

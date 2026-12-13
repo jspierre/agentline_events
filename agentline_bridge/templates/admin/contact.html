@@ -81,6 +81,16 @@ OPT OUT: no texts either way (calls unaffected). Changing a Pending contact here
 <label for="trust_level">Trust level</label><select id="trust_level" name="trust_level">
 {% for t in mod.TRUST %}<option value="{{ t }}" {{ 'selected' if c.trust_level==t }}>{{ t }}</option>{% endfor %}</select>
 <p class="muted small">{{ assistant }} can't change these. Trust: <b>unknown</b> and <b>low</b>: {{ assistant }}'s texts to them wait for your approval, and their flagged texts are always held (Settings &gt; People and privacy &gt; Trust). <b>normal</b>: the usual rules. <b>high</b>: {{ assistant }} can't change their numbers or emails, and they're exempt from the per-sender text limit. Contacts {{ assistant }} creates start at unknown; approving one raises it to normal.</p></div>
+<div class="card"><h2>Introduction</h2>
+<label for="introduction_needed">How {{ assistant }} introduces himself</label><select id="introduction_needed" name="introduction_needed">
+{% for v in mod.INTRODUCTIONS %}<option value="{{ v }}" {{ 'selected' if c.introduction_needed==v }}>{{ mod.INTRODUCTION_LABELS[v] }}</option>{% endfor %}</select>
+<input type="hidden" name="introduction_was" value="{{ c.get('introduction_was', c.introduction_needed) or '' }}">
+<p class="muted small">{% if existing %}Last conversation: {{ existing.last_conversation_at|ts if existing.last_conversation_at else 'none yet' }}.
+{% if existing.introduction_manual and existing.introduction_needed != 'never' %}Set by hand: it stays until the next conversation.{% endif %}<br>{% endif %}
+<b>Full</b>: who {{ assistant }} is and that he texts on your behalf. <b>Short</b>: just his name. <b>None</b>: straight to the message.
+Any text either way, or a call from them, sets it to None; it then becomes Short and Full as days pass with no conversation
+(Settings &gt; People and privacy &gt; Introductions). A level you choose here holds until the next conversation.
+<b>Never</b> keeps the contact out of this altogether: no introduction, ever (e.g. yourself).</p></div>
 <p><button class="primary">{{ 'Save' if existing else 'Create contact' }}</button></p></form>
 
 {% if existing %}<div class="card"><h2>Owner, archive</h2>

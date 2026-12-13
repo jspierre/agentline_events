@@ -20,6 +20,7 @@ from .netguard import SafeTransport
 
 log = logging.getLogger("bridge")
 HEARTBEAT_EVERY_S = 10
+INTRODUCTIONS_EVERY_S = 60  # how often contacts' introduction levels are recalculated
 
 
 def heartbeat(db: Database, name: str = "delivery") -> None:
@@ -57,6 +58,7 @@ def run(cfg: Config) -> None:
     signal.signal(signal.SIGINT, stop)
     log.info("delivery worker started (pid %s)", os.getpid())
     last_beat = 0.0
+    last_intro = 0.0
     while not w.stop.is_set():
         if time.time() - last_beat >= HEARTBEAT_EVERY_S:
             try:
@@ -73,6 +75,15 @@ def run(cfg: Config) -> None:
             sms.run_once()
         except Exception:
             log.exception("delivery loop error")
+        if time.time() - last_intro >= INTRODUCTIONS_EVERY_S:
+            try:
+                from .contacts import refresh_introductions
+                n = refresh_introductions(db, cfg.introduction_full_days, cfg.introduction_short_days)
+                if n:
+                    log.info("introduction level updated on %d contact(s)", n)
+            except Exception:
+                log.exception("introduction refresh failed")
+            last_intro = time.time()
         for job in (backups.run_once, checker.run_once):  # each guards its own errors
             try:
                 job()

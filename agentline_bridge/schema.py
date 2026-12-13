@@ -246,6 +246,11 @@ contacts = Table(
     Column("trust_level", String(8), nullable=False, server_default="normal"),
     Column("is_owner", Boolean, nullable=False, server_default="0"),  # at most one; set by John only
     Column("status", String(8), nullable=False, server_default="active"),  # active|pending|reject|drop|opt_out
+    # How Dante should introduce himself (v0.16.0): full|short|none|never. The gateway recalculates it from
+    # last_conversation_at unless it's "never" or John set it by hand since the last conversation.
+    Column("introduction_needed", String(8), nullable=False, server_default="full"),
+    Column("introduction_manual", Boolean, nullable=False, server_default="0"),
+    Column("last_conversation_at", Ts),                    # last text either way or incoming call
     Column("created_at", Ts, nullable=False),
     Column("created_by", String(80), nullable=False),
     Column("updated_at", Ts, nullable=False),

@@ -83,6 +83,11 @@ class Config:
     annotate_sender_contact: bool = True
     default_country_code: str = "1"
     contacts_search_limit: int = 20
+    # How Dante introduces himself (v0.16.0): level for new contacts, and days without any conversation
+    # before a short, then a full, introduction is needed again.
+    introduction_default: str = "full"         # full | short | none
+    introduction_full_days: int = 30
+    introduction_short_days: int = 7
     # G4: contact status, keywords, approvals, texts
     approval_notify: str = "both"              # text | email | both
     flag_high_action: str = "forward_email"    # forward | forward_email | hold (G5)

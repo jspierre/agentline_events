@@ -210,6 +210,18 @@ SETTINGS: list[Setting] = [
                                 "you need it."),
     Setting("default_country_code", "choice", "Country code for numbers typed without +", advanced=True, choices={"1": "+1 (US and Canada)", "44": "+44 (UK)", "33": "+33 (France)",
                                     "49": "+49 (Germany)", "52": "+52 (Mexico)"}),
+    Setting("introduction_default", "choice", "Introduction for new contacts",
+            choices={"full": "Full (who {assistant} is and who he works for)", "short": "Short (just his name)",
+                     "none": "None (straight to the message)"},
+            help="What {assistant} is told a new contact needs until the first text either way. After that "
+                 "the gateway works it out from the days below. You can change it on any contact; choose "
+                 "Never there to keep a contact (such as yourself) out of it."),
+    Setting("introduction_full_days", "int", "Days between full introductions", min=1, max=3650, unit="days",
+            help="With no text either way and no call from the person for this long, {assistant} is told to "
+                 "introduce himself fully. Any conversation starts the count again."),
+    Setting("introduction_short_days", "int", "Days between short introductions", min=1, max=3650, unit="days",
+            help="With no conversation for this long (but less than the full-introduction days), a short "
+                 "introduction. Must be fewer days than full introductions."),
     Setting("contacts_search_limit", "int", "Most contacts returned to {assistant} per search", advanced=True, min=1, max=100),
     Setting("timezone", "timezone", "Time zone", help="Used for times in emails, e.g. America/Chicago."),
     Setting("agentline_webhook_enabled", "bool", "Receive AgentLine events", warn="Turning this off stops texts and calls from reaching {assistant} or your email."),
@@ -319,6 +331,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ("People and privacy", [
         ("Contacts", ["dante_contacts_access", "annotate_sender_contact", "history_visible",
                       "dante_may_edit_permissions", "default_country_code", "contacts_search_limit"]),
+        ("Introductions", ["introduction_default", "introduction_full_days", "introduction_short_days"]),
         ("Trust", ["trust_hold_outgoing", "trust_hold_flagged", "trust_raise_on_approve"]),
         ("Private details", ["private_hold", "private_block", "dante_private_details"]),
     ]),

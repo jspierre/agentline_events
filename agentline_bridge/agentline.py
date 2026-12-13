@@ -279,6 +279,12 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
                 num = sender
             if paused(db, num):
                 policy = "loop_paused"
+        # Any text or call from the person restarts the introduction count, before Dante sees the event
+        # (John, 2026-12-13: someone who texts us knows who we are).
+        caller = data.get("from") if (etype == "call.received" and data.get("direction") != "outbound") else None
+        if (sender or caller) and not data.get("synthetic"):
+            from . import contacts as C
+            C.record_conversation_with(db, sender or caller, cfg.default_country_code)
         if policy != "forwarded":
             record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome=policy,
                            raw=raw, remote=remote, sender=sender)
