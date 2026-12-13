@@ -380,7 +380,8 @@ only gives him the level, as `introduction_needed` in `get_contact`, and `introd
   means Full; for "Days between short introductions" (default 7) means Short; otherwise None. Settings >
   People and privacy > Introductions. Short must be fewer days than full.
 - New contacts start at "Introduction for new contacts" (default Full) and keep it until their first
-  conversation. A level John sets on a contact holds until the next conversation; then the calculation takes
+  conversation. That includes a contact the gateway creates for an unknown number that texts or calls in
+  (v0.16.1, John: unknown people get the default); only contacts that existed before the message are reset. A level John sets on a contact holds until the next conversation; then the calculation takes
   over again.
 - Migration 0014 filled in `last_conversation_at` from the history still kept (30 days).
 - Dante can read the level but not change it. ChatGPT needs a connector refresh to see the new field

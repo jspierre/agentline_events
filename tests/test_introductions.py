@@ -55,8 +55,16 @@ class Introductions(Base):
         self.assertEqual(c["introduction_needed"], "none")
         self.assertAlmostEqual(c["last_conversation_at"], time.time(), delta=5)
 
-    def test_unknown_sender_starts_at_none(self):
+    def test_unknown_sender_gets_the_default(self):
+        # John, 2026-12-13: a contact created by its own first text is new, like a new outgoing number.
+        self.cfg.introduction_default = "short"
         self.text_in("+15045550199", "hello?")
+        c = self.contact("+15045550199")
+        self.assertEqual((c["introduction_needed"], c["last_conversation_at"]), ("short", None))
+        self.refresh()
+        self.assertEqual(self.contact("+15045550199")["introduction_needed"], "short")
+        # Its next text counts like anyone else's.
+        self.text_in("+15045550199", "anyone there?")
         self.assertEqual(self.contact("+15045550199")["introduction_needed"], "none")
 
     def test_dantes_text_resets_once_sent(self):

@@ -491,15 +491,22 @@ def record_conversation(db, contact_ids, at: int | None = None) -> None:
                    "introduction_needed<>'never' AND last_conversation_at=?", (False, cid, at))
 
 
-def record_conversation_with(db, phone, country_code: str = "1", at: int | None = None) -> None:
-    """record_conversation for every contact with this number. Never raises: it mustn't cost us a text."""
+def contact_ids_for_phone(db, phone, country_code: str = "1") -> list[str]:
+    """Ids of every contact (archived too) with this number; [] for a bad number."""
     if not isinstance(phone, str) or not phone:
-        return
+        return []
     try:
         e164 = normalize_phone(phone, country_code)
-        ids = [r["contact_id"] for r in db.query(
-            "SELECT DISTINCT contact_id FROM contact_points WHERE kind='phone' AND value=?", (e164,))]
-        record_conversation(db, ids, at)
+    except ContactError:
+        return []
+    return [r["contact_id"] for r in db.query(
+        "SELECT DISTINCT contact_id FROM contact_points WHERE kind='phone' AND value=?", (e164,))]
+
+
+def record_conversation_with(db, phone, country_code: str = "1", at: int | None = None) -> None:
+    """record_conversation for every contact with this number. Never raises: it mustn't cost us a text."""
+    try:
+        record_conversation(db, contact_ids_for_phone(db, phone, country_code), at)
     except Exception:
         import logging
         logging.getLogger(__name__).exception("recording the conversation time failed")
