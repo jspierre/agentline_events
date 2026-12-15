@@ -80,6 +80,25 @@ class Script(Base):
         self.assertIn("changed somewhere else", self.c.get("/admin/calls/script").get_data(as_text=True))
 
 
+    def test_names_filled_for_agentline_and_kept_as_placeholders_here(self):
+        # John 2026-12-15: the script uses {owner}/{assistant}/{voice}; AgentLine must get the names.
+        CS.import_live(self.db, self.cfg, "admin:john")
+        self.cfg.owner_name, self.cfg.assistant_name, self.cfg.voice_name = "Pat", "Nova", "Rex"
+        CS.publish(self.db, self.cfg, {"initial_greeting": "{owner}'s office, this is {voice}.",
+                                       "system_prompt": "Ask {assistant} for {owner}. Literal {{owner}}."},
+                   "", "admin:john")
+        self.assertEqual(self.fake.agent["initial_greeting"], "Pat's office, this is Rex.")
+        self.assertEqual(self.fake.agent["system_prompt"], "Ask Nova for Pat. Literal {owner}.")
+        self.assertEqual(CS.current(self.db)["initial_greeting"], "{owner}'s office, this is {voice}.")
+        self.assertEqual(CS.drift(self.db, self.cfg), [])
+        self.assertEqual(CS.import_live(self.db, self.cfg, "admin:john")["version"], 2)  # nothing new
+        page = self.c.get("/admin/calls/script").get_data(as_text=True)
+        self.assertNotIn("changed somewhere else", page)
+        self.assertIn("are replaced by the names in Settings", page)
+        self.cfg.owner_name = "Sam"  # renamed in Settings: AgentLine still has the old name until republished
+        self.assertEqual(CS.drift(self.db, self.cfg), ["initial_greeting", "system_prompt"])
+
+
 class VoiceNotes(Base):
     def test_notes_follow_contact(self):
         ann = C.create(self.db, {"name": "Ann", "phones": [ANN]}, "admin:john")

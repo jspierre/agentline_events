@@ -146,6 +146,10 @@ email notice sent. But after the owner said yes, the voice said "let me save tha
 minute and a half without asking Dante; it asked only when the owner said "did you save it?". v0.22.1 adds a rule
 to the outgoing-call instructions (published as version 2): ask the assistant in the same turn as soon as they agree.
 The incoming Call script needs the same line; the owner adds it there (it is pushed to AgentLine).
+v0.22.2: the Call script page now fills {owner}, {assistant} and {voice} from Settings before publishing to
+AgentLine (versions 8 and 9 had reached AgentLine with the braces left in, 17:06 to 17:12). Version 10 carries the
+same "ask in that same turn" line for incoming calls. After renaming anyone in Settings, publish the Call script
+again; until then the page reports that AgentLine's copy differs.
 
 ## Outgoing calls (v0.17.0+)
 

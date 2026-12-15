@@ -73,6 +73,12 @@ def live(cfg: Config) -> dict:
     return {f: a.get(f) or "" for f in FIELDS}
 
 
+def filled(cfg: Config, values: dict) -> dict:
+    """What AgentLine gets: {owner}, {assistant} and {voice} replaced by the names in Settings (John,
+    2026-12-15). Versions here keep the placeholders; AgentLine's copy has the names."""
+    return {f: cfg.name(values.get(f) or "") for f in FIELDS}
+
+
 def versions(db: Database) -> list[dict]:
     return [dict(r) for r in db.query("SELECT * FROM call_scripts ORDER BY version DESC")]
 
@@ -102,7 +108,7 @@ def import_live(db: Database, cfg: Config, actor: str, note: str = "") -> dict:
     """Save what AgentLine has now as a new version (first visit, or after a change made elsewhere)."""
     values = live(cfg)
     cur = current(db)
-    if cur and all((cur[f] or "") == values[f] for f in FIELDS):
+    if cur and filled(cfg, cur) == values:
         return cur
     row = _store(db, values, note or "Imported from AgentLine", actor, "imported")
     from .auth import audit
@@ -120,7 +126,8 @@ def drift(db: Database, cfg: Config) -> list[str] | None:
         return None
     if not cur:
         return list(FIELDS)
-    return [f for f in FIELDS if (cur[f] or "") != now[f]]
+    want = filled(cfg, cur)
+    return [f for f in FIELDS if want[f] != now[f]]
 
 
 def clean(values: dict) -> dict:
@@ -144,7 +151,8 @@ def publish(db: Database, cfg: Config, values: dict, note: str, actor: str, sour
     _ready(cfg)
     values = clean(values)
     now = live(cfg)
-    changed = {f: values[f] for f in FIELDS if values[f] != now[f]}
+    send = filled(cfg, values)
+    changed = {f: send[f] for f in FIELDS if send[f] != now[f]}
     if "voicemail_message" in changed and not changed["voicemail_message"]:
         changed["voicemail_message"] = ""  # documented as a string; empty clears it
     if changed:
