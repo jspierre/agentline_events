@@ -11,6 +11,8 @@
     {% endfor %}
   {% elif s.kind == 'lines' %}
     <textarea id="f_{{ s.name }}" name="{{ s.name }}" rows="5" spellcheck="false">{{ v.posted if v.posted is not none else v.value }}</textarea>
+  {% elif s.kind == 'notes' %}
+    <textarea id="f_{{ s.name }}" name="{{ s.name }}" rows="4" maxlength="1000">{{ v.posted if v.posted is not none else v.value }}</textarea>
   {% elif s.kind == 'voice' %}
     <textarea id="f_{{ s.name }}" name="{{ s.name }}" rows="4" maxlength="1000">{{ v.posted if v.posted is not none else v.value }}</textarea>
   {% elif s.kind == 'greeting' %}

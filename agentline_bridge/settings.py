@@ -33,7 +33,7 @@ _PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 @dataclass(frozen=True)
 class Setting:
     name: str                # Config attribute and database key
-    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url | urls | words | sms | voice | greeting
+    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url | urls | words | sms | voice | greeting | notes
     label: str
     help: str = ""
     section: str = ""       # set from LAYOUT below
@@ -160,6 +160,14 @@ SETTINGS: list[Setting] = [
     Setting("dante_private_details", "bool", "{assistant} may look up private details for allowed contacts",
             help="Gives {assistant} the list of labels and lets {assistant} ask for a value when texting a contact you marked "
                  "\"may share private details\" (or you). Every request is logged."),
+    Setting("scheduling_enabled", "bool", "Allow {assistant} to schedule appointments for me",
+            help="{assistant} books appointments in your calendar (with the calendar connector in ChatGPT) for "
+                 "contacts you marked \"may share private details\", and for you. {assistant} offers specific open "
+                 "times and never tells anyone the instructions below. You get a text or email for each booking "
+                 "(by \"How to tell you about approvals\"), and it's in the audit log."),
+    Setting("scheduling_rules", "notes", "Instructions for scheduling", optional=True, private=True,
+            help="When and how {assistant} may book you, e.g. \"Any weekday after 5pm; weekends in any open "
+                 "timeslot. 30 minutes unless they ask for longer. Never before 9am.\" Up to 1000 characters."),
     Setting("trust_hold_outgoing", "bool", "Hold {assistant}'s texts to unknown and low trust contacts",
             help="Each text waits for your approval. Contacts {assistant} creates start at unknown trust."),
     Setting("trust_hold_flagged", "bool", "Always hold flagged texts from unknown and low trust contacts",
@@ -400,7 +408,8 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
                       "dante_may_edit_permissions", "default_country_code", "contacts_search_limit"]),
         ("Introductions", ["introduction_default", "introduction_full_days", "introduction_short_days"]),
         ("Trust", ["trust_hold_outgoing", "trust_hold_flagged", "trust_raise_on_approve"]),
-        ("Private details", ["private_hold", "private_block", "dante_private_details"]),
+        ("Private details", ["private_hold", "private_block", "dante_private_details", "scheduling_enabled",
+                             "scheduling_rules"]),
     ]),
     ("Connections", [
         ("AgentLine", ["agentline_webhook_enabled", "balance_warn_below", "agentline_dashboard_url", "balance_cache_s",
@@ -510,6 +519,18 @@ def parse(s: Setting, raw: str):
         if len(lines) > 200:
             raise SettingError("at most 200 lines")
         return lines
+    if s.kind == "notes":  # free text that keeps its lines
+        lines = [" ".join(ln.split()) for ln in v.replace("\r", "").split("\n")]
+        v = "\n".join(lines).strip()
+        while "\n\n\n" in v:
+            v = v.replace("\n\n\n", "\n\n")
+        if not v and not s.optional:
+            raise SettingError("can't be empty")
+        if len(v) > 1000:
+            raise SettingError("keep it to 1000 characters")
+        if any((ord(ch) < 32 and ch != "\n") or ord(ch) == 127 for ch in v):
+            raise SettingError("contains control characters")
+        return v
     if s.kind == "voice":
         if not v:
             raise SettingError("can't be empty")

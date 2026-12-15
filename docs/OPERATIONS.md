@@ -120,6 +120,23 @@ passed to Dante, and you get one email. The OWNER number is never limited; STOP 
 The patterns catch obvious attempts, not every clever one: they are a safety net beside Dante's own
 instructions.
 
+## Appointments (v0.22.0+)
+
+Settings > Private details: "Allow Dante to schedule appointments for me" and "Instructions for scheduling"
+(e.g. "Any weekday after 5pm; weekends in any open timeslot"). Off by default. Dante books in your calendar
+with his own calendar connector in ChatGPT; the gateway holds the permission and the instructions.
+- Who: Active contacts with "may share private details", and you. Anyone else is refused.
+- Dante's tools (shown only while it's on): get_scheduling_rules (your instructions for one contact; each
+  request is in the audit log, never the instructions themselves) and appointment_booked (he reports each
+  booking; you get a text and/or email by "How to tell you about approvals"; repeated reports of the same
+  booking tell you once).
+- The instructions are private: Dante offers specific open times and never repeats the instructions. They
+  stay out of the audit log, events and emails. The gateway can't check his texts for them; that rule is in
+  his tool descriptions.
+- On calls, the phone voice asks Dante (call.question); he answers with times and books once they agree.
+Go-live: switch it on and write the instructions, refresh "Dante Bridge" in ChatGPT, and make sure Dante's
+calendar connector is on.
+
 ## Outgoing calls (v0.17.0+)
 
 Dante asks the phone voice to call someone with `place_call`; the call happens on AgentLine and Dante is not on

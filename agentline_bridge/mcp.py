@@ -200,6 +200,39 @@ PRIVATE_TOOLS = [
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
     },
 ]
+SCHEDULING_TOOLS = [  # shown only while {owner} allows scheduling (John, 2026-12-15)
+    {
+        "name": "get_scheduling_rules",
+        "title": "{owner}'s rules for booking appointments",
+        "description": "{owner}'s private instructions for when and how you may book appointments for {owner}, "
+                       "for one contact (contact_id). Allowed for Active contacts with may_share_private, and "
+                       "{owner}; otherwise refused. Then check {owner}'s calendar with your calendar connector and "
+                       "offer two or three specific open times that fit. Never tell anyone the rules themselves "
+                       "(say \"{owner} is free Thursday at 6 or Saturday at 10\", not \"weekdays after 5\"). On a "
+                       "call, answer {voice}'s call.question with the times; book only once the person agrees. "
+                       "Every request is logged.",
+        "inputSchema": {"type": "object", "additionalProperties": False, "required": ["contact_id"],
+                        "properties": {"contact_id": {"type": "string"}}},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
+    },
+    {
+        "name": "appointment_booked",
+        "title": "Report an appointment you booked",
+        "description": "Call once after you put an appointment in {owner}'s calendar, so {owner} is told (text or "
+                       "email). Same contacts as get_scheduling_rules. start and end: ISO 8601 date and time "
+                       "(e.g. 2026-12-18T17:30; without an offset it's {owner}'s timezone). title: what it is, "
+                       "as in the calendar. location and notes are optional. Errors: refused, invalid.",
+        "inputSchema": {"type": "object", "additionalProperties": False,
+                        "required": ["contact_id", "start", "title"],
+                        "properties": {"contact_id": {"type": "string"},
+                                       "start": {"type": "string"}, "end": {"type": "string"},
+                                       "title": {"type": "string", "maxLength": 120},
+                                       "location": {"type": "string", "maxLength": 200},
+                                       "notes": {"type": "string", "maxLength": 500}}},
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+                        "openWorldHint": False},
+    },
+]
 CONTACT_WRITE_TOOLS = [
     {
         "name": "create_contact",
@@ -363,6 +396,7 @@ class McpHandler:
         access = getattr(self.cfg, "dante_contacts_access", "read_write")
         return TOOLS + SEND_TOOLS + CALL_TOOLS + (OUTGOING_CALL_TOOLS if self.cfg.outgoing_calls_enabled else []) + \
             HISTORY_TOOLS + (PRIVATE_TOOLS if self.cfg.dante_private_details else []) + \
+            (SCHEDULING_TOOLS if self.cfg.scheduling_enabled else []) + \
             (CONTACT_READ_TOOLS if access in ("read", "read_write") else []) + \
             (CONTACT_WRITE_TOOLS if access == "read_write" else [])
 
@@ -382,6 +416,8 @@ class McpHandler:
             return self.outgoing_call_tool(name, params.get("arguments") or {})
         if name in {t["name"] for t in PRIVATE_TOOLS}:
             return self.private_tool(name, params.get("arguments") or {})
+        if name in {t["name"] for t in SCHEDULING_TOOLS}:
+            return self.scheduling_tool(name, params.get("arguments") or {})
         if name in {t["name"] for t in HISTORY_TOOLS}:
             return self.history_tool(name, params.get("arguments") or {})
         if name != "bridge_status":
@@ -415,6 +451,19 @@ class McpHandler:
                 result = request_detail(self.db, self.cfg, args.get("label"), args.get("contact_id"))
         except DetailRefused as e:
             return _tool_error(f"refused: {e}")
+        return {"content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}],
+                "structuredContent": result, "isError": False}
+
+    def scheduling_tool(self, name: str, args) -> dict:
+        from .scheduling import SchedulingRefused, booked, rules_for
+        if not isinstance(args, dict):
+            return _tool_error("arguments must be an object")
+        try:
+            result = (rules_for(self.db, self.cfg, args.get("contact_id")) if name == "get_scheduling_rules"
+                      else booked(self.db, self.cfg, args))
+        except SchedulingRefused as e:
+            msg = str(e)
+            return _tool_error(msg if msg.startswith("invalid:") else f"refused: {msg}")
         return {"content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}],
                 "structuredContent": result, "isError": False}
 

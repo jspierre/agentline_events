@@ -137,6 +137,10 @@ class Config:
     link_allowlist: list[str] = field(default_factory=list)
     assistant_name: str = "Dante"              # shown everywhere instead of a fixed name
     owner_name: str = "John"                   # the person the assistants work for: {owner} (John, 2026-12-15)
+    # Appointments (John, 2026-12-15): the assistant books in the owner's calendar with its own connector,
+    # for contacts allowed private details; it offers times, never the rules; the owner is told of each.
+    scheduling_enabled: bool = False
+    scheduling_rules: str = ""
     optout_notify_email: bool = True
     balance_warn_below: float = 5.0            # dashboard warning (John, 2026-12-12)
     balance_cache_s: int = 300
