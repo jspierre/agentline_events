@@ -372,7 +372,7 @@ class Holds(CallBase):
         res = self.place()["structuredContent"]
         r = self.tool("cancel_call", outgoingCallId=res["outgoingCallId"])
         self.assertEqual(r["structuredContent"]["status"], "hangup_requested")
-        self.assertEqual(self.dial.posts[-1][0], f"/v1/calls/{res['callId']}/hangup")
+        self.assertEqual(self.dial.posts[-1], (f"/v1/calls/{res['callId']}/hangup", None))  # no body, as AgentLine's guide
 
     def test_status_changed_while_waiting(self):
         self.db.execute("UPDATE contacts SET may_call=? WHERE id=?", (False, self.ann["id"]))
