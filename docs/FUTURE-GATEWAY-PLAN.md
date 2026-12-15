@@ -148,8 +148,9 @@ John usually prefers PHP for web projects. A comparison of pure Python, a Python
 
 ## To investigate: Dante placing voice calls (outgoing)
 
-**Decision 2026-12-12 (John): not pursued.** AgentLine's live calls are too laggy; Call4Me does the same job
-much better. Leave call handling as it is. The notes below are kept for reference only.
+**Decision 2026-12-12 (John): not pursued.** AgentLine's live calls were too laggy. **Reopened 2026-12-15:**
+John's recent tests show the lag has improved. See "Outgoing calls design (John, 2026-12-15)" below; the notes
+here are the original research.
 
 Added 2026-12-12 at John's request. Related to open decision 2 (outgoing calls). Findings so far come from
 AgentLine's published API (api.agentline.cloud/openapi.json and agentline.cloud/skill.md, read 2026-12-12);
@@ -188,6 +189,96 @@ have to come from the gateway itself (stored facts, contact facts) or be skipped
 is an answering service: it reacts to callers. The gateway already does that same job for inbound calls
 (message-taking voice + call email, v0.5). Outgoing calls are the opposite direction: Dante decides to call
 someone, for a purpose he sets, and gets the result back. Call4Me's own internals have not been looked at.
+
+## Outgoing calls design (John, 2026-12-15)
+
+Dante places a phone call through the gateway. AgentLine's hosted voice holds the conversation; Dante writes
+the purpose and brief beforehand, answers the voice's questions during the call (as on incoming calls), and
+gets the result afterwards. Business calls are out of scope: they go through Call4Me, which Dante already uses.
+
+### John's decisions
+
+| Topic | Decision |
+|---|---|
+| Who Dante may call | Active contacts with "may call" are dialled at once, with no approval. |
+| Approval | Every other call needs John's approval through the usual channels (text code, email, or both): Pending contacts, Active contacts with "may call" off, and bare numbers. |
+| Bare numbers | Allowed only after John's approval; on approval the number is added to contacts and the call is placed. |
+| Blocked | OPT OUT, Reject and Drop contacts are never called. |
+| Calling hours | A checkbox "Follow texting quiet hours" or the admin's own start and end times. A call outside the hours is held for John's approval; John may approve it outside the hours and it dials then. |
+| Limits | Admin settings on the dashboard: calls per day (default 10), daily spending cap (default $5.00). |
+| Funds | When a call would pass the spending cap or AgentLine's balance is too low, John is notified to add funds and approve the call. If he declines, the call is declined. |
+| Introductions | The call opens with a phrase picked by the contact's introduction level (full / short / none / never). Each of the four phrases is an admin setting; none and never still greet ("Hey {first_name}, it's {assistant}."). |
+| Questions during calls | Same as incoming calls (call_question_mode, wait, who, private details). |
+| Voicemail / no answer | AgentLine leaves its own voicemail. Once a voicemail is left, there are no more tries and Dante is told (setting "Retry after a voicemail", default off). No answer, busy or a failed call is tried again: retries are admin settings (John's values: 3 tries, 30 minutes apart). Dante is told each time a retry is scheduled, and when the last try fails. |
+| Private details in the brief | Same rules as texts (never-send list, may_share_private, private-detail checks). |
+| "May call" | Existing contacts keep their setting (set on purpose). New contacts start with "may call" off. |
+| Results | Mirror the incoming call settings: transcript to Dante, email to John, or both. |
+
+### Assumptions I made (John may change them)
+
+- Approving a call allows that one call only; it does not turn "may call" on for the contact. A bare number
+  approved this way becomes a contact like an approved unknown outgoing number in G4, with "may call" off.
+- "3 tries" means three attempts in total (the first call plus two retries), inside calling hours only. A
+  retry that falls outside the hours waits for the next calling window. Every try counts toward the daily
+  limit and the cap; a retry that would pass the cap is held for approval like a new call.
+- The daily call limit is handled like the cap: a call over it is held for John's approval, not refused.
+- A held call John hasn't answered within 4 hours (setting) expires, and Dante is told.
+- Maximum call length is a setting (default 10 minutes). The voice is told to wrap up before then, and the
+  gateway asks AgentLine to hang up at the limit (best effort: hang-up was unreliable on incoming calls).
+  The cap check counts the worst case (maximum length x $0.12) for the call about to be placed.
+- An answered outgoing call counts as a conversation and sets the contact's introduction to none (as an
+  incoming call does). Voicemail and no answer do not.
+- John (the owner contact) can be called like any Active contact with "may call".
+- A master switch "Outgoing calls" (default off) so nothing changes until John turns it on.
+
+### What exists and what is new
+
+Already there: AgentLine `POST /v1/calls` (per-call system_prompt, initial_greeting, voice, language,
+stay_on_line), the `/context` answer path, `call.completed` handling, call email, contacts with
+`may_call`, status, introduction levels, the approval system, quiet hours, call scripts (G6), history tools.
+Code that skips non-inbound calls today: `gatekeeper.inbound_call`, `call_questions.lookup_caller` and
+`remember_call`.
+
+New MCP surface for Dante:
+- `place_call(contact_id or number, purpose, brief, language?)` returns `{status: dialling | held | refused,
+  callId?, reason?}`. Held reasons: approval_needed, unknown_number, outside_hours, daily_limit, spending_cap,
+  low_balance. Refusal reasons: opted_out, rejected, disabled, invalid.
+- `cancel_call(callId)` for a held call (and best-effort hang-up of a live one).
+- Events: `call.outgoing.held`, `.approved`, `.declined`, `.expired`, `.retry_scheduled`, `.voicemail_left`,
+  `.no_answer` (after the last try), and
+  `call.completed` for outgoing calls with `direction: outbound` and the original purpose.
+- `answer_call_question` and `list_calls` / `get_call` now cover outgoing calls too.
+
+### Phases
+
+**C0 - live tests (no code to ship).** A 555 test call and a real call to John with a hand-made prompt:
+lag, the intro, a mid-call question (does `call.utterance` arrive for outbound calls through our webhook?),
+voicemail behaviour and what `call.completed` reports for voicemail / no answer / busy, hang-up on an
+outgoing call.
+
+**C1 - data and settings.** Migration: `outgoing_calls` table (contact or number, purpose, brief, status,
+attempts, next try, call ids, cost, approval link); new contacts default to "may call" off. Settings (new "Outgoing calls" section
+with the nav): master switch, calls per day, spending cap, maximum length, calling-hours checkbox and own
+times, the four intro phrases, retries and gap, held-call expiry, result routing (Dante / email / both, same
+choices as incoming). Outgoing call script: a gateway-owned template (system prompt and voicemail rule) with
+version history like G6, into which the intro phrase and Dante's brief are put.
+
+**C2 - placing calls.** `place_call` with all checks (switch, contact status, may call, hours, daily limit,
+cap, AgentLine balance, private-detail checks on the brief); approval for the rest using the existing
+approval flow, with an add-funds link when the cap or balance is the reason; bare numbers become contacts on
+approval, dialling
+with the per-call prompt and greeting, audit log. `cancel_call`.
+
+**C3 - during and after.** Mid-call questions for outgoing calls; `call.completed` for outgoing calls
+matched to the request; voicemail / no-answer handling with retries in the worker; introduction reset;
+result routing and email; events to Dante.
+
+**C4 - dashboard and go-live.** Dashboard: calls today against the limit, spend today against the cap, held
+calls with approve / cancel, recent outgoing calls. Then Dante's instructions, a ChatGPT connector refresh,
+and John's live exit test.
+
+Install / uninstall: nothing new outside the folder (new tables come from migrations; the uninstall already
+drops the database). Each phase is tested and checked on a scratch install and uninstall as usual.
 
 ## G4 design: contact status, opt-out keywords, approvals, send_sms (John, 2026-12-12)
 
@@ -271,7 +362,8 @@ by John; capped by the restricted-reply cooldown and the notification cap.
 
 1. ~~Approvals~~: decided 2026-12-12, text, email or both as a panel option (see G4 design).
 2. **Outgoing calls:** should Dante be able to place calls through the gateway at all, or texts only? (See
-   "To investigate: Dante placing voice calls" above.) **Decided 2026-12-12: no outgoing calls; texts only.**
+   "To investigate: Dante placing voice calls" above.) **Decided 2026-12-12: no outgoing calls; texts only.** **Reopened 2026-12-15:** calls to Active contacts
+   with "may call"; see "Outgoing calls design".
 3. ~~Unknown numbers, outgoing~~: decided 2026-12-12, held for approval like JOIN.
 4. ~~Unknown numbers, incoming~~: decided 2026-12-12, treated like JOIN (Pending, held, John notified).
 5. **Panel address:** `dante.jlssrv.com/admin`, or a separate hostname (allows tighter access rules)?
