@@ -136,6 +136,11 @@ with his own calendar connector in ChatGPT; the gateway holds the permission and
 - On calls, the phone voice asks Dante (call.question); he answers with times and books once they agree.
 Go-live: switch it on and write the instructions, refresh "Dante Bridge" in ChatGPT, and make sure Dante's
 calendar connector is on.
+Live (2026-12-15): switched on. Dry-run test on two calls, one Dante placed to the owner (outgoing call 4) and one the owner made in:
+Dante fetched the instructions (scheduling.rules granted), offered three specific times without quoting
+the rules, and noted the time chosen. As asked for a test, he booked nothing, so appointment_booked and
+the owner's notice haven't run live yet. To check them: after a real booking, look for scheduling.booked
+in the audit log and an "appt:" row in the SMS/email outbox.
 
 ## Outgoing calls (v0.17.0+)
 
