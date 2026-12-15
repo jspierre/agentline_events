@@ -254,6 +254,44 @@ CALL_TOOLS = [
                         "openWorldHint": True},
     },
 ]
+OUTGOING_CALL_TOOLS = [  # shown only while John has outgoing calls switched on (John, 2026-12-15)
+    {
+        "name": "place_call",
+        "title": "Have the phone voice call someone",
+        "description": "Have AgentLine's phone voice call one of John's contacts for you; you are not on the line. "
+                       "Give contact_id (preferred; to picks one of its numbers) or to (a number: John must "
+                       "approve, and it becomes a contact). purpose: one line, why you are calling. brief: what the "
+                       "voice needs to know and may say (it shares only this; private details follow the same "
+                       "rules as texts). language: a locale such as es-419 when the person speaks another "
+                       "language. Results: 'dialling' (calling now; the transcript comes as a call.completed "
+                       "event), 'held' (waiting for John's approval: holdReasons say why; you get a call.outgoing "
+                       "event when he decides or it expires). Errors: disabled, opted_out, contact_not_allowed, "
+                       "private_detail (leave that detail out), already_requested (a call to this number is "
+                       "waiting or in progress), call_failed, invalid. Business calls go through Call4Me, not "
+                       "this tool. Costs money and reaches a real person: call only when John asked for it or "
+                       "the task needs it, and never call twice to make sure.",
+        "inputSchema": {"type": "object", "additionalProperties": False, "required": ["purpose"], "properties": {
+            "contact_id": {"type": "string"},
+            "to": {"type": "string", "description": "Phone number, E.164 (+15045550123)."},
+            "purpose": {"type": "string", "maxLength": 255, "description": "Why you are calling, in one line."},
+            "brief": {"type": "string", "maxLength": 4000,
+                      "description": "What the phone voice should know and may say on this call."},
+            "language": {"type": "string", "description": "The person's language as a locale, e.g. es-419."},
+            "name": {"type": "string", "description": "For a bare number: the person's name, for the new contact."}}},
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+                        "openWorldHint": True},
+    },
+    {
+        "name": "cancel_call",
+        "title": "Cancel a call you asked for",
+        "description": "Withdraw a call from place_call: one waiting for John's approval is cancelled; one in "
+                       "progress gets a hang-up request (best effort). Give outgoingCallId.",
+        "inputSchema": {"type": "object", "additionalProperties": False, "required": ["outgoingCallId"],
+                        "properties": {"outgoingCallId": {"type": "integer"}}},
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True,
+                        "openWorldHint": True},
+    },
+]
 TOOLS = [
     {
         "name": "bridge_status",
@@ -320,7 +358,8 @@ class McpHandler:
 
     def _tools(self) -> list:
         access = getattr(self.cfg, "dante_contacts_access", "read_write")
-        return TOOLS + SEND_TOOLS + CALL_TOOLS + HISTORY_TOOLS + (PRIVATE_TOOLS if self.cfg.dante_private_details else []) + \
+        return TOOLS + SEND_TOOLS + CALL_TOOLS + (OUTGOING_CALL_TOOLS if self.cfg.outgoing_calls_enabled else []) + \
+            HISTORY_TOOLS + (PRIVATE_TOOLS if self.cfg.dante_private_details else []) + \
             (CONTACT_READ_TOOLS if access in ("read", "read_write") else []) + \
             (CONTACT_WRITE_TOOLS if access == "read_write" else [])
 
@@ -332,6 +371,8 @@ class McpHandler:
             return self.send_sms(params.get("arguments") or {})
         if name == "answer_call_question":
             return self.answer_call_question(params.get("arguments") or {})
+        if name in ("place_call", "cancel_call"):
+            return self.outgoing_call_tool(name, params.get("arguments") or {})
         if name in {t["name"] for t in PRIVATE_TOOLS}:
             return self.private_tool(name, params.get("arguments") or {})
         if name in {t["name"] for t in HISTORY_TOOLS}:
@@ -409,6 +450,26 @@ class McpHandler:
         except ContactError as e:
             return _tool_error(str(e))
         log.info("send_sms %s contact=%s", result["status"], result.get("contactId"))
+        return {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result,
+                "isError": False}
+
+    def outgoing_call_tool(self, name: str, args) -> dict:
+        from . import outgoing_calls as OC
+        if not isinstance(args, dict):
+            return _tool_error("arguments must be an object")
+        try:
+            if name == "place_call":
+                result = OC.place_call(self.db, self.cfg, contact_id=args.get("contact_id"), to=args.get("to"),
+                                       purpose=args.get("purpose"), brief=args.get("brief"),
+                                       language=args.get("language"), name=args.get("name"))
+            else:
+                result = OC.cancel(self.db, self.cfg, args.get("outgoingCallId"))
+        except OC.CallRefused as e:
+            log.info("%s refused: %s", name, e.code)
+            result = {"status": "refused", "error": e.code, "detail": str(e)}
+            return {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result,
+                    "isError": True}
+        log.info("%s %s id=%s", name, result["status"], result.get("outgoingCallId"))
         return {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result,
                 "isError": False}
 

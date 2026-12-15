@@ -141,3 +141,266 @@ class Panel(TG.Panel):
             self.assertIn(text, page)
         form = self.c.get("/admin/contacts/new").get_data(as_text=True)
         self.assertNotRegex(form, r'name="may_call" checked')
+
+
+# --- C2: place_call, approvals, cancel, expiry -------------------------------------------------------------
+
+from unittest import mock  # noqa: E402
+
+from agentline_bridge import billing, outgoing_calls as OC  # noqa: E402
+
+ANN = "+15045550130"
+NEW = "+15045550199"
+
+
+class FakeDial:
+    def __init__(self):
+        self.posts, self.responses = [], []
+
+    def __call__(self, cfg, path, payload):
+        self.posts.append((path, payload))
+        if self.responses:
+            return self.responses.pop(0)
+        return 200, {"id": f"call_t{len(self.posts):04d}", "status": "initiated"}, None
+
+
+class CallBase(TG.Base):
+    def setUp(self):
+        super().setUp()
+        self.cfg.outgoing_calls_enabled = True
+        self.dial = FakeDial()
+        for target, fake in ((OC, "agentline_post"),):
+            p = mock.patch.object(target, fake, self.dial)
+            p.start()
+            self.addCleanup(p.stop)
+        self.balance = {"ok": True, "data": {"balance": 20.0, "plan": None, "trial": None}}
+        p = mock.patch.object(billing, "account", lambda cfg, refresh=False: self.balance)
+        p.start()
+        self.addCleanup(p.stop)
+        self.ann = C.create(self.db, {"name": "Ann Lee", "phones": [ANN], "may_call": True}, "admin:john")
+
+    def place(self, **kw):
+        args = {"contact_id": self.ann["id"], "purpose": "Confirm Friday dinner.", "brief": "Tacos at 7."}
+        args.update(kw)
+        return self.tool("place_call", **{k: v for k, v in args.items() if v is not None})
+
+    def out_events(self):
+        return [e for e in self.events() if "outgoingCallId" in e]
+
+
+class PlaceCall(CallBase):
+    def test_active_may_call_dials_at_once(self):
+        r = self.place()
+        self.assertFalse(r["isError"], r)
+        res = r["structuredContent"]
+        self.assertEqual(res["status"], "dialling")
+        path, payload = self.dial.posts[0]
+        self.assertEqual(path, "/v1/calls")
+        self.assertEqual(payload["to_number"], ANN)
+        self.assertEqual(payload["initial_greeting"], "Hi Ann, this is Damon, John's AI assistant. I'm calling for "
+                                                      "John, and this call is transcribed.")
+        self.assertIn("Why you are calling: Confirm Friday dinner.", payload["system_prompt"])
+        self.assertIn("Tacos at 7.", payload["system_prompt"])
+        self.assertNotIn("speech_language", payload)
+        row = OC.get(self.db, res["outgoingCallId"])
+        self.assertEqual((row["status"], row["tries"], row["script_version"]), ("in_call", 1, 1))
+        t = self.db.one("SELECT * FROM outgoing_call_tries")
+        self.assertEqual((t["call_id"], t["status"], t["cost_cents"]), (res["callId"], "in_progress", 120))
+        self.assertEqual(self.outbox("admin_notice"), [])  # nothing for John
+        again = self.place()
+        self.assertEqual(again["structuredContent"]["error"], "already_requested")
+
+    def test_disabled_and_hidden(self):
+        self.cfg.outgoing_calls_enabled = False
+        names = [t["name"] for t in self.mcp.tools()]
+        self.assertNotIn("place_call", names)
+        self.assertEqual(OC.CallRefused, OC.CallRefused)
+        with self.assertRaises(OC.CallRefused) as e:
+            OC.place_call(self.db, self.cfg, contact_id=self.ann["id"], purpose="x")
+        self.assertEqual(e.exception.code, "disabled")
+        self.cfg.outgoing_calls_enabled = True
+        self.assertIn("place_call", [t["name"] for t in self.mcp.tools()])
+
+    def test_refusals(self):
+        for kw, code in (({"purpose": ""}, "invalid"), ({"language": "Spanish"}, "invalid"),
+                         ({"contact_id": "ct_nope"}, "no_contact"), ({"to": "+15045550888"}, "invalid")):
+            self.assertEqual(self.place(**kw)["structuredContent"]["error"], code, kw)
+        for status, code in (("opt_out", "opted_out"), ("reject", "contact_not_allowed"), ("drop", "contact_not_allowed")):
+            self.db.execute("UPDATE contacts SET status=? WHERE id=?", (status, self.ann["id"]))
+            self.assertEqual(self.place()["structuredContent"]["error"], code)
+        self.db.execute("UPDATE contacts SET status='active' WHERE id=?", (self.ann["id"],))
+        self.cfg.private_block = ["4111-2222 | gate code"]
+        r = self.place(brief="The gate code is 4111-2222.")
+        self.assertEqual(r["structuredContent"]["error"], "private_detail")
+        self.assertEqual(self.dial.posts, [])
+
+    def test_language_passed(self):
+        self.place(language="es-419")
+        self.assertEqual(self.dial.posts[0][1]["speech_language"], "es-419")
+
+
+class Holds(CallBase):
+    def held(self, **kw):
+        r = self.place(**kw)
+        self.assertFalse(r["isError"], r)
+        res = r["structuredContent"]
+        self.assertEqual(res["status"], "held", res)
+        return res
+
+    def test_pending_held_then_approved_by_text(self):
+        self.db.execute("UPDATE contacts SET status='pending' WHERE id=?", (self.ann["id"],))
+        res = self.held()
+        self.assertEqual(res["holdReasons"], ["the contact is still Pending"])
+        self.assertEqual(self.dial.posts, [])
+        notice = " ".join(r["body"] for r in self.outbox("admin_notice"))  # long notices go out in parts
+        code = OC.get(self.db, res["outgoingCallId"])["code"]
+        self.assertIn(f"APPROVED {code}", notice)
+        self.assertIn("wants Damon to call Ann Lee", notice)
+        self.assertEqual(self.text_in(TG.OWNER, f"APPROVED {code}"), "admin_command")
+        self.assertIn("Damon is calling now", self.outbox("admin_reply")[-1]["body"])
+        self.assertEqual(len(self.dial.posts), 1)
+        row = OC.get(self.db, res["outgoingCallId"])
+        self.assertEqual((row["status"], row["decided_by"]), ("in_call", "owner-text"))
+        self.assertEqual(C.get(self.db, self.ann["id"])["status"], "pending")  # one call, not the person
+        ev = self.out_events()
+        self.assertEqual([e["stage"] for e in ev], ["approved"])
+        self.assertTrue(ev[0]["callId"])
+
+    def test_may_call_off_declined_by_text(self):
+        self.db.execute("UPDATE contacts SET may_call=? WHERE id=?", (False, self.ann["id"]))
+        res = self.held()
+        self.assertEqual(res["holdReasons"], ["you haven't allowed calls to this contact"])
+        code = OC.get(self.db, res["outgoingCallId"])["code"]
+        self.text_in(TG.OWNER, f"REJECT {code}")
+        self.assertEqual(OC.get(self.db, res["outgoingCallId"])["status"], "declined")
+        self.assertEqual([e["stage"] for e in self.out_events()], ["declined"])
+        self.assertEqual(self.dial.posts, [])
+        self.assertFalse(C.get(self.db, self.ann["id"])["may_call"])
+
+    def test_bare_number_becomes_contact_on_approval(self):
+        res = self.held(contact_id=None, to=NEW, name="Pat Doe")
+        self.assertIn("the number isn't one of your contacts", res["holdReasons"])
+        self.assertIsNone(self.contact(NEW))  # not added until John approves
+        row = OC.approve(self.db, self.cfg, res["outgoingCallId"], "admin:john")
+        c = self.contact(NEW)
+        self.assertEqual((c["name"], c["status"], c["may_call"]), ("Pat Doe", "active", False))
+        self.assertEqual((row["contact_id"], row["status"]), (c["id"], "in_call"))
+        self.assertEqual(self.dial.posts[0][1]["initial_greeting"],
+                         "Hi Pat, this is Damon, John's AI assistant. I'm calling for John, and this call is transcribed.")
+
+    def test_outside_hours_approved_any_time(self):
+        self.cfg.call_out_follow_quiet_hours = False
+        self.cfg.call_out_start = self.cfg.call_out_end = "00:00"
+        self.assertTrue(OC.in_calling_hours(self.cfg))
+        now = time.localtime()
+        h = (now.tm_hour + 2) % 24
+        self.cfg.call_out_start, self.cfg.call_out_end = f"{h:02d}:00", f"{(h + 1) % 24:02d}:00"
+        res = self.held()
+        self.assertEqual(res["holdReasons"], ["it's outside calling hours"])
+        OC.approve(self.db, self.cfg, res["outgoingCallId"], "admin:john")
+        self.assertEqual(len(self.dial.posts), 1)
+
+    def test_owner_follows_quiet_hours_exemption(self):
+        self.cfg.quiet_hours_enabled = True
+        self.cfg.quiet_start, self.cfg.quiet_end = "00:00", "23:59"
+        self.assertFalse(OC.in_calling_hours(self.cfg, self.ann))
+        self.assertTrue(OC.in_calling_hours(self.cfg, C.get(self.db, self.owner["id"])))
+
+    def test_daily_limit_and_spending_cap_and_balance(self):
+        self.cfg.call_out_per_day = 1
+        self.place()
+        self.db.execute("UPDATE outgoing_calls SET status='done'")
+        res = self.held()
+        self.assertIn("Dante has reached the daily call limit", res["holdReasons"])
+        self.db.execute("UPDATE outgoing_calls SET status='done'")
+        self.cfg.call_out_per_day = 10
+        self.cfg.call_out_daily_cap = 2.0  # 1.20 spent + 1.20 more > 2.00
+        res = self.held()
+        self.assertEqual(res["holdReasons"], ["it could go over the daily spending cap"])
+        self.assertIn("Add funds first: https://agentline.cloud/dashboard",
+                      " ".join(r["body"] for r in self.outbox("admin_notice")))
+        self.db.execute("UPDATE outgoing_calls SET status='done'")
+        self.cfg.call_out_daily_cap = 50.0
+        self.balance = {"ok": True, "data": {"balance": 0.40, "plan": None, "trial": None}}
+        res = self.held()
+        self.assertEqual(res["holdReasons"], ["AgentLine's balance is too low"])
+        self.db.execute("UPDATE outgoing_calls SET status='done'")
+        self.balance = {"ok": True, "data": {"balance": 0.40, "plan": {"minutes_remaining": 30}, "trial": None}}
+        self.assertEqual(self.place()["structuredContent"]["status"], "dialling")
+
+    def test_agentline_402_holds_for_funds(self):
+        self.dial.responses = [(402, {"detail": "Insufficient balance"}, "Insufficient balance")]
+        res = self.held()
+        self.assertEqual(res["holdReasons"], ["AgentLine's balance is too low"])
+        self.assertIsNone(self.db.one("SELECT id FROM outgoing_call_tries"))  # nothing was spent
+        self.assertEqual(OC.get(self.db, res["outgoingCallId"])["tries"], 0)
+        self.dial.responses = [(402, {}, "Insufficient balance")]
+        row = OC.approve(self.db, self.cfg, res["outgoingCallId"], "admin:john")
+        self.assertEqual(row["status"], "failed")
+        self.assertEqual([e["stage"] for e in self.out_events()], ["failed"])
+        self.assertIn("couldn't be placed", self.outbox("admin_reply")[-1]["body"])
+
+    def test_other_dial_failure_refused(self):
+        self.dial.responses = [(400, {"detail": "agent has no number"}, "agent has no number")]
+        r = self.place()
+        self.assertEqual(r["structuredContent"]["error"], "call_failed")
+        self.assertEqual(self.db.one("SELECT status FROM outgoing_calls")["status"], "failed")
+
+    def test_private_hold(self):
+        self.cfg.private_hold = ["555-0142 | home phone"]
+        res = self.held(brief="Call John at home: 555-0142.")
+        self.assertEqual(res["holdReasons"], ["the notes contain your private detail: home phone"])
+        self.db.execute("UPDATE contacts SET may_share_private=? WHERE id=?", (True, self.ann["id"]))
+        self.db.execute("UPDATE outgoing_calls SET status='done'")
+        self.assertEqual(self.place(brief="Call John at home: 555-0142.")["structuredContent"]["status"], "dialling")
+
+    def test_cancel_and_expiry(self):
+        self.db.execute("UPDATE contacts SET may_call=? WHERE id=?", (False, self.ann["id"]))
+        res = self.held()
+        r = self.tool("cancel_call", outgoingCallId=res["outgoingCallId"])
+        self.assertEqual(r["structuredContent"]["status"], "cancelled")
+        self.assertIsNone(OC.approve(self.db, self.cfg, res["outgoingCallId"], "admin:john"))
+        self.assertEqual(self.tool("cancel_call", outgoingCallId=res["outgoingCallId"])["structuredContent"]["error"],
+                         "not_open")
+        res = self.held()
+        self.db.execute("UPDATE outgoing_calls SET expires_at=? WHERE id=?", (int(time.time()) - 1, res["outgoingCallId"]))
+        self.assertEqual(OC.expire_due(self.db, self.cfg), 1)
+        self.assertEqual(OC.get(self.db, res["outgoingCallId"])["status"], "expired")
+        self.assertEqual([e["stage"] for e in self.out_events()], ["expired"])
+
+    def test_cancel_live_call_hangs_up(self):
+        res = self.place()["structuredContent"]
+        r = self.tool("cancel_call", outgoingCallId=res["outgoingCallId"])
+        self.assertEqual(r["structuredContent"]["status"], "hangup_requested")
+        self.assertEqual(self.dial.posts[-1][0], f"/v1/calls/{res['callId']}/hangup")
+
+    def test_status_changed_while_waiting(self):
+        self.db.execute("UPDATE contacts SET may_call=? WHERE id=?", (False, self.ann["id"]))
+        res = self.held()
+        self.db.execute("UPDATE contacts SET status='opt_out' WHERE id=?", (self.ann["id"],))
+        row = OC.approve(self.db, self.cfg, res["outgoingCallId"], "admin:john")
+        self.assertEqual(row["status"], "refused")
+        self.assertEqual(self.dial.posts, [])
+
+
+class ApprovalsPage(TG.Panel):
+    test_approvals_page_and_buttons = test_status_change_in_edit_form_resolves = None
+
+    def test_held_call_listed_and_approved(self):
+        self.cfg.outgoing_calls_enabled = True
+        dial = FakeDial()
+        for target, attr, fake in ((OC, "agentline_post", dial),
+                                   (billing, "account", lambda cfg, refresh=False: {"ok": False})):
+            p = mock.patch.object(target, attr, fake)
+            p.start()
+            self.addCleanup(p.stop)
+        res = OC.place_call(self.db, self.cfg, to=NEW, name="Pat Doe", purpose="Ask about <b>Saturday</b>",
+                            brief="Bring chairs.")
+        page = self.c.get("/admin/approvals").get_data(as_text=True)
+        self.assertIn("Ask about &lt;b&gt;Saturday&lt;/b&gt;", page)
+        self.assertIn("Pat Doe", page)
+        self.c.post(f"/admin/approvals/calls/{res['outgoingCallId']}/approve",
+                    data={"csrf_token": self.tok("/admin/approvals")})
+        self.assertEqual(OC.get(self.db, res["outgoingCallId"])["status"], "in_call")
+        self.assertEqual(len(dial.posts), 1)
+        self.assertIn("None.", self.c.get("/admin/approvals").get_data(as_text=True))

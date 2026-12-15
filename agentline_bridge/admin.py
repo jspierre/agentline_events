@@ -820,6 +820,29 @@ def held_text_action(user, held_id, action):
     return redirect(url_for("admin.approvals"))
 
 
+@admin_bp.post("/approvals/calls/<int:oc_id>/<action>")
+@login_required
+def held_call_action(user, oc_id, action):
+    from . import outgoing_calls as OC
+    cfg, db = _ctx()
+    actor = "admin:" + user["username"]
+    if action == "approve":
+        row = OC.approve(db, cfg, oc_id, actor)
+        if not row:
+            flash("Already handled.")
+        elif row["status"] in ("in_call", "dialling"):
+            flash(f"Approved: {cfg.voice_name} is calling now.")
+        else:
+            flash(f"Approved, but the call couldn't be placed (status: {row['status']}). {cfg.assistant_name} has been told.")
+    elif action == "decline":
+        ok = OC.decline(db, cfg, oc_id, actor)
+        flash(f"Declined: {cfg.assistant_name} has been told." if ok else "Already handled.")
+    else:
+        abort(404)
+    auth.audit(db, user["username"], f"heldcall.{action}", {"id": oc_id}, _ip())
+    return redirect(url_for("admin.approvals"))
+
+
 @admin_bp.get("/approvals")
 @login_required
 def approvals(user):
@@ -843,8 +866,17 @@ def approvals(user):
         p = json.loads(h["payload_json"])
         texts_waiting.append({"id": h["id"], "name": h["name"], "contact_id": h["contact_id"], "to": p.get("to"),
                               "body": p.get("body"), "why": h["why"], "code": h["code"], "created_at": h["created_at"]})
+    from . import outgoing_calls as OC
+    calls_waiting = []
+    for r in db.query("SELECT o.*, c.name FROM outgoing_calls o LEFT JOIN contacts c ON c.id=o.contact_id "
+                      "WHERE o.status='held' ORDER BY o.id"):
+        r = dict(r)
+        r["why"] = "; ".join(OC.reasons_text(cfg, r, db))
+        r["funds"] = any(x in OC.FUNDS for x in (r["hold_reasons"] or "").split(","))
+        calls_waiting.append(r)
     return render_template("admin/approvals.html", user=user, rows=rows, recent=recent, flagged=flagged,
-                           texts_waiting=texts_waiting,
+                           texts_waiting=texts_waiting, calls_waiting=calls_waiting,
+                           agentline_url=cfg.agentline_dashboard_url,
                            fmt=contacts_mod.format_phone, reasons={k: cfg.name(v) for k, v in gatekeeper.REASON_TEXT.items()})
 
 

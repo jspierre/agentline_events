@@ -167,8 +167,37 @@ CALL_QUESTION = {
     },
 }
 
+CALL_OUTGOING = {
+    "name": "call.outgoing",
+    "description": (
+        "News about a call you asked for with place_call (John, 2026-12-15). stage: held (waiting for John's "
+        "approval; holdReasons say why), approved (John approved it; it is being dialled), declined (John said no: "
+        "don't ask again unless he tells you to), expired (John didn't answer in time), dialling (the phone voice "
+        "is calling), failed (it couldn't be placed; detail says why), cancelled. Later phases add the call's "
+        "result. Nothing here comes from the person called. Don't call place_call again for the same purpose "
+        "while a call is held or dialling."
+    ),
+    "delivery": ["webhook"],
+    "inputSchema": SMS_RECEIVED["inputSchema"],
+    "payloadSchema": {
+        "type": "object",
+        "required": ["outgoingCallId", "stage", "to", "purpose", "at", "synthetic"],
+        "properties": {
+            "outgoingCallId": {"type": "integer"},
+            "stage": {"type": "string", "enum": ["held", "approved", "declined", "expired", "dialling", "failed",
+                                                 "cancelled"]},
+            "to": {"type": "string", "description": "The number called, E.164."},
+            "contactId": {"type": ["string", "null"]}, "contactName": {"type": ["string", "null"]},
+            "purpose": {"type": "string", "description": "Your reason for the call, as you gave it."},
+            "holdReasons": {"type": "array", "items": {"type": "string"}},
+            "callId": {"type": ["string", "null"], "description": "AgentLine's call id once dialled."},
+            "detail": {"type": "string"}, "at": {"type": "string"}, "synthetic": {"type": "boolean"},
+        },
+    },
+}
+
 CATALOG: dict[str, dict[str, Any]] = {e["name"]: e for e in (SMS_RECEIVED, CALL_RECEIVED, CALL_COMPLETED, CALL_FAILED,
-                                                             CALL_QUESTION)}
+                                                             CALL_QUESTION, CALL_OUTGOING)}
 
 
 class ArgumentError(ValueError):

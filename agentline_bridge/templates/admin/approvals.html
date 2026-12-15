@@ -17,6 +17,15 @@ Drop discard held texts. Someone who messaged in gets the matching notice by tex
 <td class="small">{{ t.why }}</td><td class="small" style="white-space:pre-wrap">{{ t.body }}</td><td class="mono">{{ t.code }}</td>
 <td>{% for act, label in [('send','Send'),('cancel','Cancel')] %}<form class="inline" method="post" action="{{ url_for('admin.held_text_action', held_id=t.id, action=act) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button{{ ' class=primary' if act=='send' }}>{{ label }}</button></form> {% endfor %}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">None.</td></tr>{% endfor %}</table>
+<h2>Calls from {{ assistant }} waiting for approval</h2>
+<p class="muted small">{{ assistant }} asked the phone voice to call someone, and John's rules hold it for you. Approve calls at once,
+whatever the time or limits; Decline tells {{ assistant }} not to. Undecided calls expire.</p>
+<table><tr><th>To</th><th>Why held</th><th>Reason for the call and notes</th><th>Code</th><th></th></tr>
+{% for c in calls_waiting %}<tr><td>{% if c.contact_id %}<a href="{{ url_for('admin.contact_page', contact_id=c.contact_id) }}">{{ c.name or c.contact_id }}</a>{% else %}{{ c.contact_name or 'New number' }}{% endif %}<br><span class="muted small">{{ fmt(c.to_number) }} · {{ c.created_at|ts }}<br>expires {{ c.expires_at|ts }}</span></td>
+<td class="small">{{ c.why }}{% if c.funds and agentline_url %}<br><a href="{{ agentline_url }}" target="_blank" rel="noopener noreferrer">Add funds at AgentLine</a>{% endif %}</td>
+<td class="small"><strong>{{ c.purpose }}</strong>{% if c.brief %}<div style="white-space:pre-wrap">{{ c.brief }}</div>{% endif %}{% if c.language %}<div class="muted">Language: {{ c.language }}</div>{% endif %}</td><td class="mono">{{ c.code }}</td>
+<td>{% for act, label in [('approve','Approve and call'),('decline','Decline')] %}<form class="inline" method="post" action="{{ url_for('admin.held_call_action', oc_id=c.id, action=act) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button{{ ' class=primary' if act=='approve' }}>{{ label }}</button></form> {% endfor %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">None.</td></tr>{% endfor %}</table>
 {% if flagged %}<h2>Flagged messages held for review</h2>
 <p class="muted small">Texts or calls that looked like manipulation, held by the Incoming rules setting. Open the contact to release or discard them.</p>
 <table><tr><th>Contact</th><th>Held</th><th>Since</th></tr>{% for f in flagged %}<tr><td><a href="{{ url_for('admin.contact_page', contact_id=f.contact_id) }}">{{ f.name or f.contact_id }}</a></td><td>{{ f.n }}</td><td>{{ f.since|ts }}</td></tr>{% endfor %}</table>{% endif %}

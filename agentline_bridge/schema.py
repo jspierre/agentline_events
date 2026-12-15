@@ -440,6 +440,7 @@ outgoing_calls = Table(                                      # one call Dante as
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("contact_id", String(32)),                       # NULL until a bare number is approved
     Column("to_number", String(20), nullable=False),
+    Column("contact_name", String(120)),                    # a bare number: the name Dante gave, for the new contact
     Column("purpose", String(255), nullable=False),
     Column("brief", Text),
     Column("language", String(16)),

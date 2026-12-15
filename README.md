@@ -142,7 +142,11 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   voice's name, limits, calling hours, tries, opening words per introduction level), the instructions for
   the calls under Outgoing calls in the panel (versions and restore; filled in per call, never stored at
   AgentLine), the `outgoing_calls` and `outgoing_call_tries` tables, and new contacts start with "may call"
-  off. Dante can't place calls yet (C2). Plan: docs/FUTURE-GATEWAY-PLAN.md, "Outgoing calls design".
+  off. Plan: docs/FUTURE-GATEWAY-PLAN.md, "Outgoing calls design".
+- Outgoing calls, phase C2 (v0.18.0, still switched off): Dante's `place_call` and `cancel_call` tools
+  (`outgoing_calls.py`; listed only while outgoing calls are on). Active contacts with "may call" are dialled
+  at once; everything else is held for John (APPROVED/REJECT code by text, or the Approvals page) and Dante
+  hears the outcome through the `call.outgoing` event. Held calls expire after the setting's hours.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

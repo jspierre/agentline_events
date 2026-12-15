@@ -354,7 +354,8 @@ def _new_code(db) -> str:
         code = f"{secrets.randbelow(9000) + 1000}"
         if not db.one("SELECT 1 FROM approval_requests WHERE code=? AND resolved_at IS NULL", (code,)) and \
                 not db.one("SELECT 1 FROM held_messages WHERE code=? AND released_at IS NULL AND discarded_at IS NULL",
-                           (code,)):
+                           (code,)) and \
+                not db.one("SELECT 1 FROM outgoing_calls WHERE code=? AND status='held'", (code,)):
             return code
     raise RuntimeError("no free approval code")
 
@@ -528,6 +529,8 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
         req = db.one("SELECT * FROM approval_requests WHERE code=? AND resolved_at IS NULL", (code,))
         target = C.get(db, req["contact_id"]) if req else None
         held_text = None if target else outgoing.open_held_text(db, code)
+        from . import outgoing_calls
+        held_call = None if (target or held_text) else outgoing_calls.open_held(db, code)
         if target:
             set_status(db, cfg, target["id"], {"approved": "active"}.get(resolution, resolution), "owner-text")
             reply = f"Done: {target['name']} is now {C.STATUS_LABELS[{'approved': 'active'}.get(resolution, resolution)]}."
@@ -538,6 +541,15 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
             else:
                 outgoing.cancel_text(db, held_text["id"], "owner-text")
                 reply = f"Done: {cfg.assistant_name}'s text was cancelled."
+            target = True
+        elif held_call:
+            if resolution == "approved":
+                done = outgoing_calls.approve(db, cfg, held_call["id"], "owner-text")
+                reply = (f"Done: {cfg.voice_name} is calling now." if done and done["status"] in ("in_call", "dialling")
+                         else f"Approved, but the call couldn't be placed ({(done or {}).get('status', 'already handled')}).")
+            else:
+                outgoing_calls.decline(db, cfg, held_call["id"], "owner-text")
+                reply = f"Done: the call was declined and {cfg.assistant_name} has been told."
             target = True
         else:
             reply = f"Nothing is waiting with code {code}."

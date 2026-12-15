@@ -284,11 +284,22 @@ times, the four intro phrases, retries and gap, held-call expiry, result routing
 choices as incoming). Outgoing call script: a gateway-owned template (system prompt and voicemail rule) with
 version history like G6, into which the intro phrase and Dante's brief are put.
 
-**C2 - placing calls.** `place_call` with all checks (switch, contact status, may call, hours, daily limit,
+**C2 - placing calls (done, v0.18.0).** `place_call` with all checks (switch, contact status, may call, hours, daily limit,
 cap, AgentLine balance, private-detail checks on the brief); approval for the rest using the existing
 approval flow, with an add-funds link when the cap or balance is the reason; bare numbers become contacts on
 approval, dialling
 with the per-call prompt and greeting, audit log. `cancel_call`.
+
+**C2 as built (v0.18.0).** `place_call` and `cancel_call` (listed only while the master switch is on),
+module `outgoing_calls.py`. Held calls get a 4-digit code shared with the other approvals (text APPROVED /
+REJECT from the owner number, or the Approvals page's "Approve and call" / "Decline"); notices name the
+reasons and add the AgentLine top-up link when funds are the reason. AgentLine's HTTP 402 on a call Dante
+places turns into a hold for funds; on an approved call it fails, and John and Dante are told. A call that is
+held, approved or in progress blocks another to the same number (already_requested). Approving a bare number
+creates an Active contact with the name Dante gave and "may call" off. Event `call.outgoing` (held is only
+in place_call's answer; approved, declined, expired, failed are events). Dante must subscribe to
+`call.outgoing` at go-live (C4). Live check 2026-12-15: a place_call to the 555 test line was accepted by
+AgentLine with the per-call greeting and instructions.
 
 **C3 - during and after.** Mid-call questions for outgoing calls; `call.completed` for outgoing calls
 matched to the request; voicemail / no-answer handling with retries in the worker; introduction reset;
@@ -304,8 +315,7 @@ returning your call", "I missed a call from you"). Damon should get the context 
 - From any other number (calling back from another phone): the incoming Call script tells Damon that
   "returning your call" is a question for Dante; it goes through the existing mid-call question path, and the
   event lists Dante's recent outgoing calls so he can answer quickly.
-- To confirm with John: once Damon knows the context, does he carry on the original purpose of the call
-  (proposed), or only explain why we called and take a message?
+- Decided (John, 2026-12-15): once Damon knows the context, he carries on the original purpose of the call.
 
 **C4 - dashboard and go-live.** Dashboard: calls today against the limit, spend today against the cap, held
 calls with approve / cancel, recent outgoing calls. Then Dante's instructions, a ChatGPT connector refresh,
