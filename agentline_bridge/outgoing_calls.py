@@ -169,10 +169,13 @@ def _notes(row: dict) -> str:
 # --- AgentLine -------------------------------------------------------------------------------------------
 
 def agentline_post(cfg: Config, path: str, payload: dict | None) -> tuple[int | None, dict | None, str | None]:
-    """POST to AgentLine. Returns (http status, json body, error). Replaced in tests."""
-    req = urllib.request.Request(API + path, data=json.dumps(payload or {}).encode(), method="POST",
-                                 headers={"Authorization": "Bearer " + cfg.agentline_api_key,
-                                          "Content-Type": "application/json", "User-Agent": "dante-gateway"})
+    """POST to AgentLine. Returns (http status, json body, error). Replaced in tests.
+    payload None: no body at all, as AgentLine's guide shows for /hangup."""
+    headers = {"Authorization": "Bearer " + cfg.agentline_api_key, "User-Agent": "dante-gateway"}
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(API + path, data=json.dumps(payload).encode() if payload is not None else b"",
+                                 method="POST", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.status, json.loads(r.read() or b"{}"), None
@@ -404,7 +407,7 @@ def cancel(db: Database, cfg: Config, oc_id, actor: str = "dante") -> dict:
         t = db.one("SELECT call_id FROM outgoing_call_tries WHERE outgoing_call_id=? AND call_id IS NOT NULL "
                    "ORDER BY try_no DESC", (row["id"],))
         if t:
-            status, _, err = agentline_post(cfg, f"/v1/calls/{t['call_id']}/hangup", {})
+            status, _, err = agentline_post(cfg, f"/v1/calls/{t['call_id']}/hangup", None)
             log.info("outgoing call %s hang-up requested by %s: %s", row["id"], actor, status or err)
             return {"status": "hangup_requested", "outgoingCallId": row["id"], "callId": t["call_id"],
                     "detail": "Asked AgentLine to end the call (best effort; it may already have ended)."}
@@ -730,7 +733,7 @@ def enforce_longest(db: Database, cfg: Config) -> int:
     n = 0
     for t in db.query("SELECT * FROM outgoing_call_tries WHERE status='in_progress' AND call_id IS NOT NULL AND "
                       "started_at<?", (now - limit - 30,)):
-        status, _, err = agentline_post(cfg, f"/v1/calls/{t['call_id']}/hangup", {})
+        status, _, err = agentline_post(cfg, f"/v1/calls/{t['call_id']}/hangup", None)
         db.execute("UPDATE outgoing_call_tries SET status='hangup_sent', error=? WHERE id=? AND status='in_progress'",
                    (None if status and 200 <= status < 300 else (err or str(status))[:255], t["id"]))
         log.info("outgoing call try %s past %s minutes: hang-up requested (%s)", t["id"], cfg.call_out_max_minutes,
