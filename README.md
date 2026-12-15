@@ -147,6 +147,9 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   (`outgoing_calls.py`; listed only while outgoing calls are on). Active contacts with "may call" are dialled
   at once; everything else is held for John (APPROVED/REJECT code by text, or the Approvals page) and Dante
   hears the outcome through the `call.outgoing` event. Held calls expire after the setting's hours.
+- Outgoing calls, phase C3 (v0.19.0): results from AgentLine's end webhooks (answered, voicemail, no answer,
+  busy), retries inside calling hours, the longest-call hang-up, results to Dante and/or by email, mid-call
+  questions on Dante's calls, and a return-call note on the number at AgentLine (contact fact `recent_call`).
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

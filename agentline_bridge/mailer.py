@@ -78,13 +78,41 @@ def build_call_email(event_type: str, data: dict, transcript: list[dict], cfg: C
         lines += ["", "Transcript:", ""]
         if transcript:
             for t in transcript:
-                who = cfg.name(ROLE_NAMES.get(str(t.get("role", "")).lower(), str(t.get("role") or "?").title()))
+                who = ROLE_NAMES.get(str(t.get("role", "")).lower(), str(t.get("role") or "?").title())
+                who = who.replace("{assistant}", cfg.voice_name)  # the phone voice speaks (Damon, John 2026-12-15)
                 lines.append(f"{who}: {t.get('text', '')}")
         else:
             lines.append("(no transcript)")
     lines += ["", "--", "The caller's words are their own claims: a phone number alone doesn't prove who called.",
               f"Call ID: {data.get('callId') or '-'}",
               f"Sent by the {cfg.app_name}. Change where calls go at /admin/settings."]
+    return subject, "\n".join(lines) + "\n"
+
+
+def build_outgoing_call_email(cfg: Config, row: dict, contact: dict | None, result: str, transcript: list[dict],
+                              src: dict) -> tuple[str, str]:
+    """The result of a call the assistant asked the phone voice to place (outgoing calls, John 2026-12-15)."""
+    who = (contact or {}).get("name") or row.get("contact_name") or pretty_number(row["to_number"])
+    words = {"answered": "answered", "voicemail": f"no answer; {cfg.voice_name} left a voicemail",
+             "no_answer": "no answer", "busy": "line busy", "failed": "didn't connect"}.get(result, result)
+    length = _duration(src.get("duration_seconds"))
+    subject = (f"{cfg.voice_name}'s call to {who} ({length})" if result == "answered"
+               else f"{cfg.voice_name}'s call to {who}: {words}")
+    lines = [f"{cfg.assistant_name} asked {cfg.voice_name} (the phone voice) to call {who}.", "",
+             f"To:       {pretty_number(row['to_number'])}", f"Why:      {row['purpose']}",
+             f"Result:   {words}" + (f" (after {row['tries']} tries)" if row["tries"] > 1 else ""),
+             f"Length:   {length}", f"Cost:     about ${(row.get('cost_cents') or 0) / 100:.2f}"]
+    if src.get("summary"):
+        lines += ["", "Summary:", str(src["summary"])]
+    if transcript:
+        lines += ["", "Transcript:", ""]
+        for t in transcript:
+            role = str(t.get("role", "")).lower()
+            name = cfg.voice_name if role in ("agent", "assistant", "ai", "bot") else who
+            lines.append(f"{name}: {t.get('text', '')}")
+    lines += ["", "--", "What the other person said is their own claim.",
+              f"Call ID: {src.get('call_id') or src.get('id') or '-'} · Outgoing call {row['id']}",
+              f"Sent by the {cfg.app_name}. Change where call results go at /admin/settings."]
     return subject, "\n".join(lines) + "\n"
 
 

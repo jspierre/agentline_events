@@ -60,8 +60,16 @@ TRANSCRIPT_TURNS = 30
 TRANSCRIPT_CHARS = 4000
 
 
-def fixed_reply(cfg: Config) -> str:
+def fixed_reply(cfg: Config, db: Database | None = None, call_id: str | None = None) -> str:
+    """The standard reply; on a call the assistant placed, the outgoing-call version (never "take a message")."""
+    if db is not None and call_id and is_outgoing(db, call_id):
+        return cfg.name(cfg.call_out_question_reply or "")[:ANSWER_MAX]
     return cfg.name(cfg.call_question_reply or "")[:ANSWER_MAX]
+
+
+def is_outgoing(db: Database, call_id) -> bool:
+    from .outgoing_calls import try_for_call
+    return try_for_call(db, call_id) is not None
 
 
 # --- AgentLine -------------------------------------------------------------------------------------------
@@ -141,6 +149,11 @@ def remember_call(db: Database, call_id: str | None, caller, direction) -> None:
 
 
 def caller_of(db: Database, cfg: Config, call_id: str) -> str | None:
+    """The other person's number: the caller on incoming calls, the person called on the assistant's calls."""
+    from .outgoing_calls import number_for_call
+    ours = number_for_call(db, call_id)
+    if ours:
+        return ours
     row = db.one("SELECT from_number FROM live_calls WHERE call_id=?", (call_id,))
     if row:
         return row["from_number"]
@@ -225,6 +238,7 @@ def handle_utterance(db: Database, cfg: Config, env: dict) -> tuple[str, int | N
     why = _route(db, cfg, call_id, number, contact, flags)
     mode = "assistant" if why is None else "reply"
     wait = max(5, min(int(cfg.call_question_wait_s), f["expires_in"] - 5))
+    standard = fixed_reply(cfg, db, call_id)  # read before the write transaction opens
     try:
         with db.transaction() as c:
             c.execute(
@@ -234,7 +248,7 @@ def handle_utterance(db: Database, cfg: Config, env: dict) -> tuple[str, int | N
                 (call_id, turn_id, f["revision"], now, now + wait, now + f["expires_in"],
                  (number or "")[:20] or None, contact["id"] if contact else None, mode, why or "assistant",
                  "waiting" if mode == "assistant" else "ready", None if mode == "assistant" else "reply",
-                 f["ask"], None if mode == "assistant" else fixed_reply(cfg), incoming.risk(flags)))
+                 f["ask"], None if mode == "assistant" else standard, incoming.risk(flags)))
     except IntegrityError:  # a concurrent retry of the same turn won
         return "duplicate", None
     row = db.one("SELECT * FROM call_questions WHERE call_id=? AND turn_id=?", (call_id, turn_id))
@@ -245,7 +259,7 @@ def handle_utterance(db: Database, cfg: Config, env: dict) -> tuple[str, int | N
         except Exception:
             log.exception("call question could not be sent to the assistant; using the fixed reply")
             db.execute("UPDATE call_questions SET status='ready', outcome='reply', route_reason='error', "
-                       "reply_text=? WHERE id=? AND status='waiting'", (fixed_reply(cfg), row["id"]))
+                       "reply_text=? WHERE id=? AND status='waiting'", (fixed_reply(cfg, db, call_id), row["id"]))
             mode = "reply"
         else:
             _async(_progress, cfg, db, row["id"])
@@ -294,6 +308,17 @@ def _send_to_assistant(db: Database, cfg: Config, row, f: dict, number, flags) -
         "flags": flags, "riskLevel": risk(flags),
         "answerBy": iso(row["deadline_at"]), "askedAt": iso(row["created_at"]), "synthetic": False,
     }
+    from . import outgoing_calls as OC
+    t = OC.try_for_call(db, row["call_id"])
+    if t:  # a call the assistant placed: "from" is the person called
+        oc = OC.get(db, t["outgoing_call_id"])
+        data["direction"] = "outbound"
+        data["outgoingCall"] = {"outgoingCallId": oc["id"], "purpose": oc["purpose"], "brief": oc["brief"] or ""}
+    else:
+        data["direction"] = "inbound"
+        recent = OC.recent_for_dante(db, cfg, number)
+        if recent:  # maybe returning one of the assistant's calls (John, 2026-12-15)
+            data["recentOutgoingCalls"] = recent
     res = enqueue_event(db, cfg, name=EVENT_NAME, data=data, source="agentline",
                         provider_event_id=f"q:{row['call_id']}:{row['turn_id']}:{f['revision']}",
                         occurred_at=data["askedAt"])
@@ -331,7 +356,7 @@ def settle(cfg: Config, db: Database, row_id: int) -> str | None:
     row = db.one("SELECT * FROM call_questions WHERE id=?", (row_id,))
     status = None
     for attempt in range(2):
-        status = push_context(cfg, row["call_id"], row["turn_id"], "done", row["reply_text"] or fixed_reply(cfg))
+        status = push_context(cfg, row["call_id"], row["turn_id"], "done", row["reply_text"] or fixed_reply(cfg, db, row["call_id"]))
         if status is not None and (200 <= status < 300 or status in (400, 401, 403, 404, 409, 410, 422)):
             break
         time.sleep(0.5 * (attempt + 1))
@@ -369,7 +394,7 @@ def answer(db: Database, cfg: Config, call_id, turn_id, text, decline: bool = Fa
                                "to that one"}.get(row["outcome"] or "", "it is already settled")
         raise AnswerRefused("too_late", f"not delivered: {heard}")
     if decline:
-        text, outcome, why = fixed_reply(cfg), "declined", None
+        text, outcome, why = fixed_reply(cfg, db, call_id), "declined", None
     else:
         if not isinstance(text, str) or not text.strip():
             raise AnswerRefused("invalid", "answer is empty (use decline to let the caller get the standard reply)")
@@ -379,7 +404,7 @@ def answer(db: Database, cfg: Config, call_id, turn_id, text, decline: bool = Fa
         why = check_answer(db, cfg, row, text)
         outcome = "refused" if why else "answer"
         if why:
-            text = fixed_reply(cfg)
+            text = fixed_reply(cfg, db, call_id)
     n = db.execute("UPDATE call_questions SET status='ready', outcome=?, reply_text=?, answer=?, answered_at=? "
                    "WHERE id=? AND status='waiting'",
                    (outcome, text, None if decline else (text if not why else "[refused]"), int(time.time()),
@@ -404,7 +429,7 @@ def answer(db: Database, cfg: Config, call_id, turn_id, text, decline: bool = Fa
             break
         if not why and not decline and check_answer(db, cfg, newer, text):
             why = check_answer(db, cfg, newer, text)
-            outcome, text = "refused", fixed_reply(cfg)
+            outcome, text = "refused", fixed_reply(cfg, db, call_id)
         n = db.execute("UPDATE call_questions SET status='ready', outcome=?, reply_text=?, answer=?, "
                        "answered_at=? WHERE id=? AND status='waiting'",
                        (outcome, text, None if decline else (text if not why else "[refused]"), int(time.time()),
@@ -478,6 +503,9 @@ class CallQuestionTimer:
     def run_once(self) -> int:
         cfg, db = self.cfg, self.db
         now = int(time.time())
+        db.execute("UPDATE call_questions SET status='ready', outcome='timeout', reply_text=? "
+                   "WHERE status='waiting' AND deadline_at<=? AND call_id IN (SELECT call_id FROM outgoing_call_tries "
+                   "WHERE call_id IS NOT NULL)", (cfg.name(cfg.call_out_question_reply or "")[:ANSWER_MAX], now))
         db.execute("UPDATE call_questions SET status='ready', outcome='timeout', reply_text=? "
                    "WHERE status='waiting' AND deadline_at<=?", (fixed_reply(cfg), now))
         db.execute("UPDATE call_questions SET status='failed', outcome='expired', settled_at=? "

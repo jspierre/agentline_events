@@ -73,7 +73,7 @@ class CallRouting(unittest.TestCase):
         self.assertEqual(to, "john@example.com")
         self.assertEqual(subject, "Call from +1 504-555-0123 (2 min 01 s)")
         self.assertIn("Caller: line 1", body)
-        self.assertIn("Dante: line 0", body)
+        self.assertIn("Damon: line 0", body)
         outcome = self.bridge.app.db.one("SELECT outcome FROM webhook_receipts ORDER BY id DESC LIMIT 1")["outcome"]
         self.assertEqual(outcome, "emailed")
         # AgentLine retry: no second email

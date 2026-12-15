@@ -301,7 +301,7 @@ in place_call's answer; approved, declined, expired, failed are events). Dante m
 `call.outgoing` at go-live (C4). Live check 2026-12-15: a place_call to the 555 test line was accepted by
 AgentLine with the per-call greeting and instructions.
 
-**C3 - during and after.** Mid-call questions for outgoing calls; `call.completed` for outgoing calls
+**C3 - during and after (done, v0.19.0).** Mid-call questions for outgoing calls; `call.completed` for outgoing calls
 matched to the request; voicemail / no-answer handling with retries in the worker; introduction reset;
 result routing and email; events to Dante.
 
@@ -316,6 +316,25 @@ returning your call", "I missed a call from you"). Damon should get the context 
   "returning your call" is a question for Dante; it goes through the existing mid-call question path, and the
   event lists Dante's recent outgoing calls so he can answer quickly.
 - Decided (John, 2026-12-15): once Damon knows the context, he carries on the original purpose of the call.
+
+**C3 as built (v0.19.0).** `handle_end` matches AgentLine's end webhooks (call.completed, call.no-answer,
+call.failed, busy) to our tries: answered / voicemail (AgentLine's reason "reached voicemail", or the voice
+spoke on a no-answer) / no_answer / busy / failed; real cost from the length (test-line calls cost 0).
+Answered: introduction reset, call.outgoing "completed", transcript as call.completed (direction outbound,
+outgoingCallId, purpose, flags) and/or the outgoing-call email by "Where the results of Dante's calls go".
+Voicemail stops (setting). Otherwise retries at the gap inside calling hours, with the daily limit, cap and
+balance checked again (a retry over them is held for John). The worker hangs up calls past the longest-call
+setting and asks AgentLine about any call whose end webhook never came. Mid-call questions on our calls use
+the person called and the outgoing standard reply; call.question carries direction, outgoingCall, and on
+incoming calls recentOutgoingCalls. Return calls: on each dial the gateway sets an AgentLine contact fact
+`recent_call` on the number (why we called, carry on if they call back, the notes; 400 characters), removed
+after "Remember a call for return calls for" days (default 7). Live check 2026-12-15 on the 555 line: result
+recorded from the webhook, the fact set and removed.
+Names: "Chat assistant's name (ChatGPT)" (Dante) and "Phone voice's name (AgentLine agent)" (Damon) are both
+settings under General > Your assistant; nothing else in the code names them.
+John's optional step: the incoming Call script could add "If a caller says they're returning a call from this
+number and you have no note about it, ask for help; then carry on with that call" so callbacks from another
+phone reach Dante as a question.
 
 **C4 - dashboard and go-live.** Dashboard: calls today against the limit, spend today against the cap, held
 calls with approve / cancel, recent outgoing calls. Then Dante's instructions, a ChatGPT connector refresh,

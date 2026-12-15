@@ -136,7 +136,7 @@ class Panel(TG.Panel):
 
     def test_settings_page_and_new_contact_form(self):
         page = self.c.get("/admin/settings").get_data(as_text=True)
-        for text in ("Let Dante place calls", "The phone voice&#39;s name", "Opening words: introduction set to Never", "Calling hours start",
+        for text in ("Let Dante place calls", "Phone voice&#39;s name (AgentLine agent)", "Chat assistant&#39;s name (ChatGPT)", "Opening words: introduction set to Never", "Calling hours start",
                      "Tries in all when nobody answers", "New contacts may be called"):
             self.assertIn(text, page)
         form = self.c.get("/admin/contacts/new").get_data(as_text=True)
@@ -404,3 +404,217 @@ class ApprovalsPage(TG.Panel):
         self.assertEqual(OC.get(self.db, res["outgoingCallId"])["status"], "in_call")
         self.assertEqual(len(dial.posts), 1)
         self.assertIn("None.", self.c.get("/admin/approvals").get_data(as_text=True))
+
+
+# --- C3: results, retries, the longest call, return calls, questions on Dante's calls ----------------------
+
+import json as _json  # noqa: E402
+
+from agentline_bridge import agentline, call_questions as Q, call_scripts as CS, history  # noqa: E402
+
+TALK = [{"role": "agent", "text": "Hi Ann, this is Damon."}, {"role": "human", "text": "Hi! Friday works."}]
+VM = [{"role": "human", "text": "Leave a message at the tone."}, {"role": "agent", "text": "Hi, it's Damon..."}]
+
+
+class Results(CallBase):
+    def setUp(self):
+        super().setUp()
+        self.facts = []
+        p = mock.patch.object(CS, "agentline_call", lambda cfg, m, path, payload=None, params=None:
+                              self.facts.append((m, payload or params)))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def placed(self):
+        res = self.place()["structuredContent"]
+        self.assertEqual(res["status"], "dialling", res)
+        return res
+
+    def end(self, call_id, etype="call.completed", status="completed", transcript=None, reason=None, duration=81,
+            eid=None):
+        self.n += 1
+        env = {"call_id": call_id, "status": status, "direction": "outbound", "from_number": "+12105550000",
+               "to_number": ANN, "duration_seconds": duration, "transcript": transcript or [],
+               "event_id": eid or f"evt_end{self.n}", "agent_id": "agt_test", "event_type": etype}
+        if reason:
+            env["reason"] = reason
+        raw = _json.dumps(env).encode()
+        status_code, _ = agentline.handle_webhook(self.db, self.cfg, {"X-Webhook-Signature": TG.sign(raw)}, raw,
+                                                  "127.0.0.1")
+        self.assertEqual(status_code, 200)
+        return self.db.one("SELECT outcome FROM webhook_receipts WHERE provider_event_id=?", (env["event_id"],))["outcome"]
+
+    def latest_call_id(self, oc_id):
+        return self.db.one("SELECT call_id FROM outgoing_call_tries WHERE outgoing_call_id=? ORDER BY try_no DESC",
+                           (oc_id,))["call_id"]
+
+    def test_answered_routing_email_and_dante(self):
+        self.db.execute("UPDATE contacts SET introduction_needed='full' WHERE id=?", (self.ann["id"],))
+        self.cfg.call_out_routing = "both"
+        res = self.placed()
+        self.assertEqual(self.end(res["callId"], transcript=TALK), "outgoing_answered")
+        row = OC.get(self.db, res["outgoingCallId"])
+        self.assertEqual((row["status"], row["result"], row["cost_cents"]), ("done", "answered", 24))  # 2 min
+        self.assertEqual(C.get(self.db, self.ann["id"])["introduction_needed"], "none")
+        ev = self.events()
+        stages = [e.get("stage") for e in ev if "stage" in e]
+        self.assertEqual(stages, ["completed"])
+        tr = [e for e in ev if e.get("outgoingCallId") and "transcript" in e][0]
+        self.assertEqual((tr["direction"], tr["to"], tr["purpose"]), ("outbound", ANN, "Confirm Friday dinner."))
+        self.assertIn("flags", tr)
+        mail = self.db.one("SELECT subject, body FROM email_outbox WHERE kind='call.outgoing'")
+        self.assertEqual("Damon's call to Ann Lee (1 min 21 s)", mail["subject"])
+        self.assertIn("Ann Lee: Hi! Friday works.", mail["body"])
+        self.assertEqual(self.end(res["callId"], transcript=TALK), "outgoing_duplicate")
+
+    def test_same_routing_email_only_dante_gets_stage(self):
+        res = self.placed()  # base config routes calls to email
+        self.end(res["callId"], transcript=TALK)
+        self.assertEqual([e.get("stage") for e in self.events()], ["completed"])
+        self.assertIsNotNone(self.db.one("SELECT id FROM email_outbox WHERE kind='call.outgoing'"))
+
+    def test_voicemail_stops(self):
+        res = self.placed()
+        out = self.end(res["callId"], "call.no-answer", "no-answer", VM, "The call reached voicemail; the agent left a message.", 17)
+        self.assertEqual(out, "outgoing_voicemail")
+        row = OC.get(self.db, res["outgoingCallId"])
+        self.assertEqual((row["status"], row["result"], row["cost_cents"]), ("done", "voicemail", 12))
+        self.assertEqual([e.get("stage") for e in self.events()], ["voicemail_left"])
+        self.assertEqual(C.get(self.db, self.ann["id"])["last_conversation_at"], None)
+
+    def test_no_answer_retries_then_gives_up(self):
+        res = self.placed()
+        oc = res["outgoingCallId"]
+        for n in (1, 2):
+            self.assertEqual(self.end(self.latest_call_id(oc), "call.no-answer", "no-answer", [], None, 0),
+                             "outgoing_retry")
+            row = OC.get(self.db, oc)
+            self.assertEqual(row["status"], "retry_wait")
+            self.assertAlmostEqual(row["next_try_at"], time.time() + 30 * 60, delta=5)
+            self.assertEqual(OC.run_retries(self.db, self.cfg), 0)  # not due yet
+            self.db.execute("UPDATE outgoing_calls SET next_try_at=? WHERE id=?", (int(time.time()) - 1, oc))
+            self.assertEqual(OC.run_retries(self.db, self.cfg), 1)
+            self.assertEqual(OC.get(self.db, oc)["tries"], n + 1)
+        self.assertEqual(self.end(self.latest_call_id(oc), "call.no-answer", "no-answer", [], None, 0),
+                         "outgoing_no_answer")
+        self.assertEqual(OC.get(self.db, oc)["status"], "done")
+        ev = [e for e in self.events() if "stage" in e]
+        # Same-second events: compare without order (MySQL and SQLite break ties differently)
+        self.assertEqual(sorted(e["stage"] for e in ev), ["no_answer", "retry_scheduled", "retry_scheduled"])
+        self.assertIn("Try 2 of 3", " ".join(e["detail"] for e in ev))
+        self.assertEqual(len([p for p in self.dial.posts if p[0] == "/v1/calls"]), 3)
+
+    def test_retry_after_voicemail_setting(self):
+        self.cfg.call_out_retry_after_voicemail = True
+        res = self.placed()
+        self.assertEqual(self.end(res["callId"], "call.no-answer", "no-answer", VM, None, 17), "outgoing_retry")
+
+    def test_busy_is_retried(self):
+        res = self.placed()
+        self.assertEqual(self.end(res["callId"], "call.failed", "busy", [], None, 0), "outgoing_retry")
+
+    def test_retry_waits_for_hours_and_limits(self):
+        res = self.placed()
+        oc = res["outgoingCallId"]
+        self.end(res["callId"], "call.no-answer", "no-answer", [], None, 0)
+        self.db.execute("UPDATE outgoing_calls SET next_try_at=? WHERE id=?", (int(time.time()) - 1, oc))
+        self.cfg.call_out_follow_quiet_hours = False
+        h = (time.localtime().tm_hour + 2) % 24
+        self.cfg.call_out_start, self.cfg.call_out_end = f"{h:02d}:00", f"{(h + 1) % 24:02d}:00"
+        self.assertEqual(OC.run_retries(self.db, self.cfg), 0)
+        self.assertGreater(OC.get(self.db, oc)["next_try_at"], time.time() + 3600)
+        self.cfg.call_out_start = self.cfg.call_out_end = "00:00"
+        self.db.execute("UPDATE outgoing_calls SET next_try_at=? WHERE id=?", (int(time.time()) - 1, oc))
+        self.cfg.call_out_daily_cap = 0.5
+        OC.run_retries(self.db, self.cfg)
+        row = OC.get(self.db, oc)
+        self.assertEqual((row["status"], row["hold_reasons"]), ("held", "spending_cap"))
+        OC.approve(self.db, self.cfg, oc, "admin:john")
+        self.assertEqual(OC.get(self.db, oc)["tries"], 2)
+
+    def test_opt_out_stops_retries(self):
+        res = self.placed()
+        self.end(res["callId"], "call.no-answer", "no-answer", [], None, 0)
+        self.db.execute("UPDATE contacts SET status='opt_out' WHERE id=?", (self.ann["id"],))
+        self.db.execute("UPDATE outgoing_calls SET next_try_at=0")
+        OC.run_retries(self.db, self.cfg)
+        self.assertEqual(OC.get(self.db, res["outgoingCallId"])["status"], "refused")
+
+    def test_test_line_costs_nothing(self):
+        res = self.placed()
+        self.n += 1
+        env = {"call_id": res["callId"], "status": "completed", "direction": "outbound", "to_number": ANN,
+               "duration_seconds": 0, "transcript": TALK, "test": True, "event_id": "evt_testline",
+               "agent_id": "agt_test", "event_type": "call.completed"}
+        raw = _json.dumps(env).encode()
+        agentline.handle_webhook(self.db, self.cfg, {"X-Webhook-Signature": TG.sign(raw)}, raw, "127.0.0.1")
+        self.assertEqual(OC.get(self.db, res["outgoingCallId"])["cost_cents"], 0)
+
+    def test_unknown_call_takes_the_usual_path(self):
+        self.assertEqual(self.end("call_notours1", transcript=TALK), "emailed")
+
+    def test_longest_call_and_reconcile(self):
+        res = self.placed()
+        old = int(time.time()) - 11 * 60
+        self.db.execute("UPDATE outgoing_call_tries SET started_at=?", (old,))
+        OC.enforce_longest(self.db, self.cfg)
+        self.assertEqual(self.dial.posts[-1][0], f"/v1/calls/{res['callId']}/hangup")
+        self.assertEqual(self.db.one("SELECT status FROM outgoing_call_tries")["status"], "hangup_sent")
+        OC.enforce_longest(self.db, self.cfg)  # not asked twice
+        self.assertEqual(len([p for p in self.dial.posts if p[0].endswith("/hangup")]), 1)
+        self.db.execute("UPDATE outgoing_call_tries SET started_at=?", (old - 3600,))
+        got = {"status": "completed", "duration_seconds": 600, "transcript": _json.dumps(TALK)}
+        with mock.patch.object(history, "agentline_get", lambda cfg, path, params=None: got):
+            OC.enforce_longest(self.db, self.cfg)
+        row = OC.get(self.db, res["outgoingCallId"])
+        self.assertEqual((row["status"], row["result"], row["cost_cents"]), ("done", "answered", 120))
+
+    def test_return_call_note(self):
+        res = self.placed()
+        m, payload = self.facts[-1]
+        self.assertEqual((m, payload["phone_number"], payload["key"]), ("PUT", ANN, "recent_call"))
+        self.assertIn("Damon called this person", payload["value"])
+        self.assertIn("Why: Confirm Friday dinner.", payload["value"])
+        self.assertIn("carry on with that call", payload["value"])
+        self.assertLessEqual(len(payload["value"]), 400)
+        self.assertEqual(OC.clear_facts(self.db, self.cfg), 0)
+        self.db.execute("UPDATE outgoing_calls SET fact_until=?", (int(time.time()) - 1,))
+        self.assertEqual(OC.clear_facts(self.db, self.cfg), 1)
+        self.assertEqual(self.facts[-1], ("DELETE", {"phone_number": ANN, "key": "recent_call"}))
+        self.assertIsNone(OC.get(self.db, res["outgoingCallId"])["fact_until"])
+        self.cfg.call_out_return_days = 0
+        n = len(self.facts)
+        self.db.execute("UPDATE outgoing_calls SET status='done'")
+        self.placed()
+        self.assertEqual(len(self.facts), n)
+
+    def test_recent_for_dante(self):
+        res = self.placed()
+        rec = OC.recent_for_dante(self.db, self.cfg, ANN)
+        self.assertEqual((rec[0]["outgoingCallId"], rec[0]["sameNumber"]), (res["outgoingCallId"], True))
+        self.assertFalse(OC.recent_for_dante(self.db, self.cfg, "+15045550000")[0]["sameNumber"])
+
+
+class QuestionsOnOurCalls(CallBase):
+    def setUp(self):
+        super().setUp()
+        self.pushes = []
+        for target, attr, fake in ((Q, "push_context", lambda cfg, c, t, d, ctx: self.pushes.append((d, ctx)) or 200),
+                                   (CS, "agentline_call", lambda *a, **k: None),
+                                   (Q, "_async", lambda fn, *a: fn(*a))):  # no background thread on SQLite
+            p = mock.patch.object(target, attr, fake)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_question_uses_callee_and_outgoing_reply(self):
+        res = self.place()["structuredContent"]
+        env = {"call_id": res["callId"], "turn_id": "turn_q1xxxxxx", "task_id": "turn_q1xxxxxx", "revision": 1,
+               "ask": "Can I bring my sister?", "transcript": [], "expires_in_s": 180, "event_id": "evt_q1",
+               "agent_id": "agt_test", "event_type": "call.utterance"}
+        raw = _json.dumps(env).encode()
+        agentline.handle_webhook(self.db, self.cfg, {"X-Webhook-Signature": TG.sign(raw)}, raw, "127.0.0.1")
+        q = self.db.one("SELECT * FROM call_questions")
+        self.assertEqual((q["from_number"], q["contact_id"]), (ANN, self.ann["id"]))
+        self.assertIn("never offer to take a message", q["reply_text"])
+        self.assertEqual(Q.fixed_reply(self.cfg, self.db, res["callId"]), q["reply_text"])
+        self.assertIn("take a message", Q.fixed_reply(self.cfg))  # incoming calls keep John's reply

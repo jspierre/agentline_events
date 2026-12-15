@@ -456,9 +456,12 @@ outgoing_calls = Table(                                      # one call Dante as
     Column("expires_at", Ts),                               # held: when the request lapses
     Column("script_version", Integer),
     Column("cost_cents", Integer, nullable=False, server_default="0"),
+    Column("result_detail", String(255)),                   # AgentLine's reason (e.g. "reached voicemail")
+    Column("fact_until", Ts),                               # return-call note on the number at AgentLine until
     Column("created_at", Ts, nullable=False),
     Column("updated_at", Ts, nullable=False),
     Index("outgoing_calls_due", "status", "next_try_at"),
+    Index("outgoing_calls_fact", "fact_until"),
     Index("outgoing_calls_contact", "contact_id", "created_at"),
     Index("outgoing_calls_created", "created_at"),
 )

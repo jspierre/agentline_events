@@ -86,8 +86,9 @@ SETTINGS: list[Setting] = [
     Setting("link_allowlist", "hosts", "My list of sites", optional=True,
             help="Sites {assistant} may link to without approval when the setting above is \"every link not on my "
                  "list\". A site includes its subdomains (example.com covers www.example.com)."),
-    Setting("assistant_name", "name", "Assistant's name", help="Used everywhere the gateway names your assistant: these pages, emails, text notices, alerts and "
-                 "the descriptions the assistant's tools give it. The gateway is called \"<name> Gateway\"."),
+    Setting("assistant_name", "name", "Chat assistant's name (ChatGPT)", help="The assistant in ChatGPT that texts, reads "
+                 "events and answers the phone voice's questions. Used everywhere the gateway names him: these pages, emails, text notices, alerts and "
+                 "the descriptions his tools give him. The gateway is called \"<name> Gateway\"."),
     # --- Basic ----------------------------------------------------------
     Setting("call_routing", "choice", "Where incoming calls go", choices=CALL_ROUTING_CHOICES,
             help="After AgentLine's voice takes a message, send the transcript to {assistant}, email it to you, or both. "
@@ -214,10 +215,11 @@ SETTINGS: list[Setting] = [
     Setting("default_country_code", "choice", "Country code for numbers typed without +", advanced=True, choices={"1": "+1 (US and Canada)", "44": "+44 (UK)", "33": "+33 (France)",
                                     "49": "+49 (Germany)", "52": "+52 (Mexico)"}),
     # --- Outgoing calls (John, 2026-12-15) ---------------------------------------------------------------
-    Setting("voice_name", "name", "The phone voice's name",
-            help="What AgentLine's phone voice calls itself on calls {assistant} places ({voice} in the opening "
-                 "words and instructions). {assistant} stays the one it asks for information. The script for "
-                 "incoming calls (Call script) sets its own wording."),
+    Setting("voice_name", "name", "Phone voice's name (AgentLine agent)",
+            help="The AgentLine agent that talks on the phone. It is {voice} in the opening words and the instructions "
+                 "for {assistant}'s calls, and it names the voice's lines in call emails. {assistant} stays the one it "
+                 "asks for information. The Call script for incoming calls has its own wording: change the name "
+                 "there too if you change it here."),
     Setting("outgoing_calls_enabled", "bool", "Let {assistant} place calls",
             help="Off: {assistant}'s call tool refuses every call. On: Active contacts with \"may call\" are called at "
                  "once; every other call waits for your approval (text or email, as for texts)."),
@@ -250,6 +252,10 @@ SETTINGS: list[Setting] = [
             help="A try that would fall outside calling hours waits for the next calling hours."),
     Setting("call_out_retry_after_voicemail", "bool", "Try again after leaving a voicemail",
             help="Off: once AgentLine's voice has left a voicemail, there are no more tries."),
+    Setting("call_out_return_days", "int", "Remember a call for return calls for", min=0, max=60, unit="days",
+            help="After {assistant}'s call, the phone voice keeps a short note on that number (why it called, and to "
+                 "carry on if they call back), so someone returning the call is helped at once. 0: no note. "
+                 "Caller ID can be faked: the note holds only what the call itself could say."),
     Setting("call_intro_full", "greeting", "Opening words: full introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Full. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
     Setting("call_intro_short", "greeting", "Opening words: short introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Short. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
     Setting("call_intro_none", "greeting", "Opening words: no introduction needed", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is None. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
@@ -356,7 +362,7 @@ BY_NAME = {s.name: s for s in SETTINGS}
 # them, and the order of every setting. Advanced settings stay in their own section, under "More options".
 LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ("General", [
-        ("Your assistant", ["assistant_name", "timezone", "public_base_url"]),
+        ("Your assistant", ["assistant_name", "voice_name", "timezone", "public_base_url"]),
         ("Alerts", ["alerts_enabled", "alert_email_to", "alert_repeat_h", "alert_no_subscription_min",
                     "alert_delivery_stuck_min", "alert_bad_signatures_per_hour"]),
         ("Backups", ["backup_enabled", "backup_hour", "backup_keep_days"]),
@@ -378,10 +384,11 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("Questions during calls", ["call_question_mode", "call_question_reply", "call_out_question_reply",
                                     "call_question_who", "call_question_wait_s", "call_question_private",
                                     "call_question_max_per_call"]),
-        ("Outgoing calls", ["outgoing_calls_enabled", "voice_name", "call_out_routing", "call_out_per_day", "call_out_daily_cap",
+        ("Outgoing calls", ["outgoing_calls_enabled", "call_out_routing", "call_out_per_day", "call_out_daily_cap",
                             "call_out_max_minutes", "call_out_hold_expiry_h", "call_out_rate"]),
         ("Calling hours", ["call_out_follow_quiet_hours", "call_out_start", "call_out_end"]),
         ("Tries when nobody answers", ["call_out_tries", "call_out_retry_gap_min", "call_out_retry_after_voicemail"]),
+        ("Return calls", ["call_out_return_days"]),
         ("Opening words on calls", ["call_intro_full", "call_intro_short", "call_intro_none", "call_intro_never"]),
     ]),
     ("People and privacy", [

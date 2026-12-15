@@ -233,10 +233,17 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
         call_id = src.get("call_id")
         if etype == "call.received":
             Q.remember_call(db, call_id, src.get("from_number") or src.get("from"), src.get("direction"))
-        elif etype in ("call.completed", "call.failed"):
+        elif etype in ("call.completed", "call.failed", "call.no-answer", "call.busy"):
             Q.call_over(db, call_id, "call_ended")
         elif etype == "call.runtime_failed":
             Q.call_over(db, call_id, "runtime_failed")
+        from . import outgoing_calls as OC
+        if etype in OC.END_TYPES:  # the end of a call the assistant placed: results, retries (C3)
+            outcome = OC.handle_end(db, cfg, etype, env)
+            if outcome:
+                record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome=outcome,
+                               raw=raw, remote=remote)
+                return 200, {"ok": True}
         if etype in RELAY_TYPES:
             outcome, _ = Q.handle_utterance(db, cfg, env)
             record_receipt(db, cfg, event_type=etype, provider_event_id=eid, sig_ok=True, outcome=outcome,

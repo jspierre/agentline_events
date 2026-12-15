@@ -255,7 +255,7 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
     row = get(db, oc_id)
     if reasons:
         return _hold(db, cfg, row, contact, reasons)
-    return _dial(db, cfg, row, contact, approved_by=None)
+    return _dial(db, cfg, row, contact, mode="dante")
 
 
 def _resolve(db: Database, cfg: Config, contact_id, to) -> tuple[dict | None, str]:
@@ -372,7 +372,7 @@ def approve(db: Database, cfg: Config, oc_id: int, actor: str) -> dict | None:
         _finish(db, row, "refused")
         _event(db, cfg, row, "failed", "the contact's status changed while the call waited; not called")
         return get(db, oc_id)
-    _dial(db, cfg, row, contact, approved_by=actor)
+    _dial(db, cfg, row, contact, mode="john")
     return get(db, oc_id)
 
 
@@ -429,7 +429,8 @@ def _finish(db: Database, row: dict, status: str) -> None:
     db.execute("UPDATE outgoing_calls SET status=?, updated_at=? WHERE id=?", (status, int(time.time()), row["id"]))
 
 
-def _dial(db: Database, cfg: Config, row: dict, contact: dict, approved_by: str | None) -> dict:
+def _dial(db: Database, cfg: Config, row: dict, contact: dict, mode: str) -> dict:
+    """mode: dante (place_call), john (he approved it) or retry (the worker's next try)."""
     from . import outgoing_scripts as OS
     script = OS.current(db)
     prompt = OS.render(cfg, db, script, contact, row["purpose"], row["brief"] or "(no further notes)",
@@ -459,21 +460,23 @@ def _dial(db: Database, cfg: Config, row: dict, contact: dict, approved_by: str 
     if ok:
         log.info("outgoing call %s dialled to=%s call=%s", row["id"], mask_phone(row["to_number"]), call_id)
         detail = f"{cfg.voice_name} is calling {who} now."
-        if approved_by:
+        if mode == "john":
             _event(db, cfg, get(db, row["id"]), "approved", "John approved it. " + detail, call_id=call_id)
+        _set_fact(db, cfg, get(db, row["id"]), contact)
         return {"status": "dialling", "outgoingCallId": row["id"], "callId": call_id, "contactId": contact["id"],
                 "detail": detail + " The transcript arrives as a call.completed event when the call ends. Don't "
                                    "call again to check."}
     log.warning("outgoing call %s not placed: %s", row["id"], status or err)
-    if status == 402 and not approved_by:  # AgentLine: balance too low. Ask John to add funds and approve.
+    if status == 402 and mode != "john":  # AgentLine: balance too low. Ask John to add funds and approve.
         db.execute("UPDATE outgoing_calls SET status='held', updated_at=? WHERE id=?", (int(time.time()), row["id"]))
         db.execute("DELETE FROM outgoing_call_tries WHERE outgoing_call_id=? AND try_no=?", (row["id"], try_no))
         db.execute("UPDATE outgoing_calls SET tries=? WHERE id=?", (row["tries"], row["id"]))
         return _hold(db, cfg, get(db, row["id"]), contact, ["low_balance"])
     reason = ("AgentLine's balance is too low; John needs to add funds" if status == 402 else
               f"AgentLine didn't place it ({err or status})")
-    if approved_by:
-        _event(db, cfg, get(db, row["id"]), "failed", f"John approved it, but {reason}.")
+    if mode != "dante":
+        _event(db, cfg, get(db, row["id"]), "failed",
+               (f"John approved it, but {reason}." if mode == "john" else f"The next try couldn't be placed: {reason}."))
         _tell_john(db, cfg, row, f"the call to {who} couldn't be placed: {reason}.")
         return {"status": "failed", "outgoingCallId": row["id"], "detail": reason}
     raise CallRefused("call_failed", reason)
@@ -488,29 +491,348 @@ def _tell_john(db: Database, cfg: Config, row: dict, what: str) -> None:
                       contact_id=own["id"], body=f"{cfg.app_name}: {what}")
 
 
-def _event(db: Database, cfg: Config, row: dict, stage: str, detail: str, call_id: str | None = None) -> None:
+def _event(db: Database, cfg: Config, row: dict, stage: str, detail: str, call_id: str | None = None,
+           extra: dict | None = None) -> None:
     from .delivery import enqueue_event
     contact = C.get(db, row["contact_id"], include_archived=True) if row.get("contact_id") else None
     at = _iso(int(time.time()))
     data = {"outgoingCallId": row["id"], "stage": stage, "to": row["to_number"],
             "contactId": row.get("contact_id"), "contactName": (contact or {}).get("name") or row.get("contact_name"),
             "purpose": row["purpose"], "holdReasons": reasons_text(cfg, row, db) if stage == "held" else [],
-            "callId": call_id, "detail": detail, "at": at, "synthetic": False}
+            "callId": call_id, "detail": detail, "at": at, "synthetic": False, **(extra or {})}
     try:
         enqueue_event(db, cfg, name=EVENT_NAME, data=data, source="gateway",
-                      provider_event_id=f"oc:{row['id']}:{stage}:{row['tries']}", occurred_at=at)
+                      provider_event_id=f"oc:{row['id']}:{stage}:{row['tries']}:{row['status']}", occurred_at=at)
     except Exception:
         log.exception("call.outgoing event for %s not queued", row["id"])
 
 
+# --- C3: results, retries, the longest call, return calls -------------------------------------------------
+
+END_TYPES = ("call.completed", "call.failed", "call.no-answer", "call.busy", "call.canceled", "call.cancelled")
+FACT_KEY = "recent_call"
+FACT_MAX = 400          # AgentLine's documented maximum for a contact fact
+RECONCILE_AFTER_S = 30 * 60   # no end webhook this long after the longest call: ask AgentLine
+
+
+def try_for_call(db: Database, call_id) -> dict | None:
+    if not isinstance(call_id, str) or not call_id:
+        return None
+    r = db.one("SELECT * FROM outgoing_call_tries WHERE call_id=?", (call_id,))
+    return dict(r) if r else None
+
+
+def number_for_call(db: Database, call_id) -> str | None:
+    """The number an outgoing call of ours went to (mid-call questions: call.utterance has no number)."""
+    t = try_for_call(db, call_id)
+    if not t:
+        return None
+    r = db.one("SELECT to_number FROM outgoing_calls WHERE id=?", (t["outgoing_call_id"],))
+    return r["to_number"] if r else None
+
+
+def _turns(raw) -> list[dict]:
+    from .agentline import _transcript
+    return _transcript(raw)
+
+
+def classify(etype: str, src: dict) -> tuple[str, str | None]:
+    """(answered | voicemail | no_answer | busy | failed, AgentLine's reason)."""
+    status = str(src.get("status") or "").lower().replace("_", "-")
+    reason = src.get("reason") or src.get("failure_reason")
+    reason = reason if isinstance(reason, str) else None
+    turns = _turns(src.get("transcript"))
+    agent_spoke = any(x["role"] == "agent" for x in turns)
+    if "voicemail" in (reason or "").lower() or "voice mail" in (reason or "").lower():
+        return "voicemail", reason
+    if etype == "call.completed" and status in ("", "completed"):
+        return "answered", reason
+    if status in ("no-answer", "noanswer") or etype == "call.no-answer":
+        return ("voicemail" if agent_spoke else "no_answer"), reason
+    if status == "busy" or etype == "call.busy":
+        return "busy", reason
+    return "failed", reason
+
+
+def cost_cents(cfg: Config, result: str, duration) -> int:
+    """AgentLine bills connected time (voicemail too), the first minute in full."""
+    if result not in ("answered", "voicemail"):
+        return 0
+    try:
+        secs = max(0, int(duration or 0))
+    except (TypeError, ValueError):
+        secs = 0
+    return int(math.ceil(max(1, math.ceil(secs / 60)) * cfg.call_out_rate * 100))
+
+
+def handle_end(db: Database, cfg: Config, etype: str, env: dict) -> str | None:
+    """An outgoing call of ours ended (webhook or reconciliation). Returns the receipt outcome, or None when
+    the call isn't one of ours (then the usual webhook handling applies)."""
+    p = env.get("payload") if isinstance(env.get("payload"), dict) else {}
+    src = {**env, **p}
+    t = try_for_call(db, src.get("call_id") or src.get("id"))
+    if not t:
+        return None
+    result, reason = classify(etype, src)
+    now = int(time.time())
+    duration = src.get("duration_seconds")
+    n = db.execute("UPDATE outgoing_call_tries SET status=?, ended_at=?, duration_s=?, cost_cents=? WHERE id=? AND "
+                   "status IN ('dialling','in_progress','hangup_sent')",
+                   (result, now, int(duration) if isinstance(duration, (int, float)) else None,
+                    0 if src.get("test") is True else cost_cents(cfg, result, duration), t["id"])).rowcount
+    if not n:
+        return "outgoing_duplicate"
+    row = get(db, t["outgoing_call_id"])
+    contact = C.get(db, row["contact_id"], include_archived=True) if row["contact_id"] else None
+    spent = db.one("SELECT SUM(cost_cents) s FROM outgoing_call_tries WHERE outgoing_call_id=?", (row["id"],))["s"] or 0
+    db.execute("UPDATE outgoing_calls SET cost_cents=?, result=?, result_detail=?, updated_at=? WHERE id=?",
+               (int(spent), result, (reason or "")[:255] or None, now, row["id"]))
+    row = get(db, row["id"])
+    log.info("outgoing call %s try %s ended: %s", row["id"], t["try_no"], result)
+    if result == "answered":
+        if contact:
+            C.record_conversation(db, [contact["id"]], now)
+        _finish(db, row, "done")
+        _deliver_result(db, cfg, row, contact, src, result)
+        return "outgoing_answered"
+    stop_after_voicemail = result == "voicemail" and not cfg.call_out_retry_after_voicemail
+    if not stop_after_voicemail and row["tries"] < cfg.call_out_tries:
+        when = next_allowed(cfg, contact, now + cfg.call_out_retry_gap_min * 60)
+        db.execute("UPDATE outgoing_calls SET status='retry_wait', next_try_at=?, updated_at=? WHERE id=?",
+                   (when, now, row["id"]))
+        row = get(db, row["id"])
+        _event(db, cfg, row, "retry_scheduled",
+               f"{_result_words(cfg, result)}. Try {row['tries'] + 1} of {cfg.call_out_tries} is scheduled for "
+               f"{_local(cfg, when)}.", call_id=t["call_id"], extra={"result": result, "nextTryAt": _iso(when),
+                                                                     "tries": row["tries"]})
+        return "outgoing_retry"
+    _finish(db, row, "done")
+    _deliver_result(db, cfg, row, contact, src, result)
+    return "outgoing_" + result
+
+
+def _result_words(cfg: Config, result: str) -> str:
+    return {"voicemail": f"Nobody answered; {cfg.voice_name} left a voicemail",
+            "no_answer": "Nobody answered", "busy": "The line was busy",
+            "failed": "The call didn't connect"}.get(result, result)
+
+
+def _local(cfg: Config, ts: int) -> str:
+    d = dt.datetime.fromtimestamp(ts, ZoneInfo(cfg.timezone))
+    return d.strftime("%-I:%M %p").lower() + d.strftime(" on %a %b %-d") + f" ({cfg.timezone})"
+
+
+def _routing(cfg: Config) -> str:
+    r = cfg.call_out_routing
+    return cfg.call_routing if r == "same" else r
+
+
+def _deliver_result(db: Database, cfg: Config, row: dict, contact: dict | None, src: dict, result: str) -> None:
+    """The final result: always a call.outgoing event; the transcript to Dante and/or John by the routing."""
+    from .delivery import enqueue_event
+    routing = _routing(cfg)
+    email_ok = cfg.smtp_configured and routing in ("email", "both")
+    to_dante = routing in ("dante", "both") or (routing == "email" and not cfg.smtp_configured)
+    turns = _turns(src.get("transcript"))
+    call_id = src.get("call_id") or src.get("id")
+    if result == "answered":
+        words = f"{cfg.voice_name} reached {(contact or {}).get('name') or row['to_number']}"
+    else:
+        words = _result_words(cfg, result) + (f" after {row['tries']} tries" if row["tries"] > 1 else "")
+    stage = {"answered": "completed", "voicemail": "voicemail_left"}.get(result, "no_answer")
+    _event(db, cfg, row, stage, words + "." + (" The transcript follows as a call.completed event." if to_dante
+                                               and turns else ""),
+           call_id=call_id, extra={"result": result, "tries": row["tries"],
+                                   "durationSeconds": src.get("duration_seconds")})
+    if to_dante and turns:
+        from .agentline import _sender_contact
+        from .incoming import annotate
+        at = _iso(int(time.time()))
+        data = {"callId": call_id, "providerEventId": src.get("event_id"), "agentId": cfg.agentline_agent_id,
+                "eventType": "call.completed", "from": cfg.agentline_number or src.get("from_number"),
+                "to": row["to_number"], "direction": "outbound", "status": result,
+                "durationSeconds": src.get("duration_seconds"), "isOwnerCall": False, "summary": src.get("summary"),
+                "failureReason": None, "occurredAt": at, "synthetic": False, "transcript": turns,
+                "outgoingCallId": row["id"], "purpose": row["purpose"], "result": result,
+                "senderContact": _sender_contact(db, cfg, row["to_number"])}
+        # The other person's words are untrusted, as on incoming calls: flag them against their number.
+        scanned = {**data, "from": row["to_number"]}
+        annotate(db, cfg, "call.completed", scanned)
+        data["flags"], data["riskLevel"] = scanned["flags"], scanned["riskLevel"]
+        try:
+            enqueue_event(db, cfg, name="call.completed", data=data, source="agentline",
+                          provider_event_id=f"oc:{row['id']}:transcript:{row['tries']}", occurred_at=at)
+        except Exception:
+            log.exception("outgoing call transcript for %s not queued", row["id"])
+    if email_ok:
+        from .mailer import build_outgoing_call_email, queue
+        subject, body = build_outgoing_call_email(cfg, row, contact, result, turns, src)
+        queue(db, dedup_key=f"outcall:{row['id']}:{row['tries']}", kind="call.outgoing", to_addr=cfg.call_email_to,
+              subject=subject, body=body)
+
+
+def next_allowed(cfg: Config, contact: dict | None, at: int) -> int:
+    """The first moment from `at` inside calling hours (5-minute steps, at most 3 days ahead)."""
+    t = at
+    for _ in range(3 * 24 * 12):
+        if in_calling_hours(cfg, contact, t):
+            return t
+        t += 300
+    return at
+
+
+def run_retries(db: Database, cfg: Config) -> int:
+    """Place the tries that are due (worker)."""
+    now = int(time.time())
+    placed = 0
+    for r in db.query("SELECT id FROM outgoing_calls WHERE status='retry_wait' AND next_try_at<=? ORDER BY id",
+                      (now,)):
+        row = get(db, r["id"])
+        contact = C.get(db, row["contact_id"], include_archived=True) if row["contact_id"] else None
+        if not contact or contact.get("archived_at") or contact["status"] in ("opt_out", "reject", "drop"):
+            if db.execute("UPDATE outgoing_calls SET status='refused', updated_at=? WHERE id=? AND "
+                          "status='retry_wait'", (now, row["id"])).rowcount:
+                _event(db, cfg, row, "failed", "The contact's status changed; no more tries.")
+            continue
+        if not in_calling_hours(cfg, contact, now):
+            db.execute("UPDATE outgoing_calls SET next_try_at=? WHERE id=? AND status='retry_wait'",
+                       (next_allowed(cfg, contact, now), row["id"]))
+            continue
+        # Claim it so two workers never dial the same try.
+        if not db.execute("UPDATE outgoing_calls SET status='approved', updated_at=? WHERE id=? AND "
+                          "status='retry_wait'", (now, row["id"])).rowcount:
+            continue
+        row = get(db, row["id"])
+        reasons = []
+        if calls_last_day(db, now) >= cfg.call_out_per_day:
+            reasons.append("daily_limit")
+        if spent_last_day_cents(db, now) + estimate_cents(cfg) > int(round(cfg.call_out_daily_cap * 100)):
+            reasons.append("spending_cap")
+        if _balance_low(cfg) is not None:
+            reasons.append("low_balance")
+        if reasons:
+            _hold(db, cfg, row, contact, reasons)
+            _event(db, cfg, get(db, row["id"]), "held", "The next try waits for John's approval.")
+            continue
+        try:
+            _dial(db, cfg, row, contact, mode="retry")
+            placed += 1
+        except CallRefused:
+            pass
+    return placed
+
+
+def enforce_longest(db: Database, cfg: Config) -> int:
+    """Ask AgentLine to end calls past the longest call; ask AgentLine how a call ended when its end webhook
+    never came."""
+    now = int(time.time())
+    limit = cfg.call_out_max_minutes * 60
+    n = 0
+    for t in db.query("SELECT * FROM outgoing_call_tries WHERE status='in_progress' AND call_id IS NOT NULL AND "
+                      "started_at<?", (now - limit - 30,)):
+        status, _, err = agentline_post(cfg, f"/v1/calls/{t['call_id']}/hangup", {})
+        db.execute("UPDATE outgoing_call_tries SET status='hangup_sent', error=? WHERE id=? AND status='in_progress'",
+                   (None if status and 200 <= status < 300 else (err or str(status))[:255], t["id"]))
+        log.info("outgoing call try %s past %s minutes: hang-up requested (%s)", t["id"], cfg.call_out_max_minutes,
+                 status or err)
+        n += 1
+    for t in db.query("SELECT * FROM outgoing_call_tries WHERE status IN ('in_progress','hangup_sent') AND "
+                      "call_id IS NOT NULL AND started_at<?", (now - limit - RECONCILE_AFTER_S,)):
+        from .history import HistoryError, agentline_get
+        try:
+            d = agentline_get(cfg, f"/v1/calls/{t['call_id']}")
+        except HistoryError as e:
+            log.warning("outgoing call try %s: AgentLine lookup failed: %s", t["id"], e)
+            continue
+        if not isinstance(d, dict) or str(d.get("status") or "") in ("initiated", "ringing", "in-progress", "queued"):
+            continue
+        tr = d.get("transcript")
+        if isinstance(tr, str):
+            try:
+                tr = json.loads(tr)
+            except ValueError:
+                tr = []
+        st = str(d.get("status") or "")
+        etype = {"completed": "call.completed", "no-answer": "call.no-answer", "busy": "call.busy"}.get(st, "call.failed")
+        handle_end(db, cfg, etype, {**d, "call_id": t["call_id"], "transcript": tr})
+        n += 1
+    return n
+
+
+# --- return calls: a short note on the number at AgentLine -------------------------------------------------
+
+def _fact_path(cfg: Config) -> str:
+    return f"/v1/agents/{cfg.agentline_agent_id}/contact-facts"
+
+
+def fact_text(cfg: Config, db: Database, row: dict, contact: dict | None) -> str:
+    from . import outgoing_scripts as OS
+    when = dt.datetime.fromtimestamp(row["created_at"], ZoneInfo(cfg.timezone)).strftime("%a %b %-d")
+    owner = OS.owner_first_name(db)
+    text = (f"{cfg.voice_name} called this person on {when} for {owner}. Why: {row['purpose']} If they call back "
+            f"about it (\"returning your call\", \"I missed a call\"), carry on with that call. Notes: "
+            f"{(row['brief'] or '').strip()}")
+    return " ".join(text.split())[:FACT_MAX]
+
+
+def _set_fact(db: Database, cfg: Config, row: dict, contact: dict | None) -> None:
+    if cfg.call_out_return_days <= 0:
+        return
+    from .call_scripts import ScriptError, agentline_call
+    try:
+        agentline_call(cfg, "PUT", _fact_path(cfg), {"phone_number": row["to_number"], "key": FACT_KEY,
+                                                     "value": fact_text(cfg, db, row, contact)})
+    except ScriptError as e:
+        log.warning("return-call note for outgoing call %s not set: %s", row["id"], e)
+        return
+    db.execute("UPDATE outgoing_calls SET fact_until=? WHERE id=?",
+               (int(time.time()) + cfg.call_out_return_days * 86400, row["id"]))
+
+
+def clear_facts(db: Database, cfg: Config) -> int:
+    """Remove return-call notes whose time is up (unless a newer call to the number keeps one)."""
+    from .call_scripts import ScriptError, agentline_call
+    now = int(time.time())
+    n = 0
+    for r in db.query("SELECT id, to_number FROM outgoing_calls WHERE fact_until IS NOT NULL AND fact_until<?", (now,)):
+        newer = db.one("SELECT id FROM outgoing_calls WHERE to_number=? AND fact_until>=? AND id<>?",
+                       (r["to_number"], now, r["id"]))
+        if not newer:
+            try:
+                agentline_call(cfg, "DELETE", _fact_path(cfg), params={"phone_number": r["to_number"], "key": FACT_KEY})
+            except ScriptError as e:
+                log.warning("return-call note for %s not removed: %s", r["id"], e)
+                continue
+        db.execute("UPDATE outgoing_calls SET fact_until=NULL WHERE id=?", (r["id"],))
+        n += 1
+    return n
+
+
+def recent_for_dante(db: Database, cfg: Config, number: str | None = None) -> list[dict]:
+    """Dante's recent outgoing calls, for a call.question on a possible return call."""
+    since = int(time.time()) - max(cfg.call_out_return_days, 1) * 86400
+    rows = db.query("SELECT o.*, c.name FROM outgoing_calls o LEFT JOIN contacts c ON c.id=o.contact_id WHERE "
+                    "o.created_at>? AND o.tries>0 ORDER BY (o.to_number=?) DESC, o.id DESC LIMIT 5",
+                    (since, number or ""))
+    return [{"outgoingCallId": r["id"], "to": r["to_number"], "contactName": r["name"] or r["contact_name"],
+             "purpose": r["purpose"], "result": r["result"], "calledAt": _iso(r["created_at"]),
+             "sameNumber": bool(number and r["to_number"] == number)} for r in rows]
+
+
 class HeldCallTimer:
-    """Worker job: expires held calls John didn't answer in time."""
+    """Worker job: held-call expiry, retries, the longest call and return-call notes."""
 
     def __init__(self, cfg: Config, db: Database):
         self.cfg, self.db, self._last = cfg, db, 0.0
 
     def run_once(self) -> int:
-        if time.time() - self._last < 30:
+        if time.time() - self._last < 20:
             return 0
         self._last = time.time()
-        return expire_due(self.db, self.cfg)
+        n = expire_due(self.db, self.cfg)
+        for job in (run_retries, enforce_longest, clear_facts):
+            try:
+                n += job(self.db, self.cfg)
+            except Exception:
+                log.exception("outgoing call job %s failed", job.__name__)
+        return n

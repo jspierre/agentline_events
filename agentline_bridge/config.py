@@ -83,6 +83,7 @@ class Config:
     call_out_tries: int = 3                    # in all, when nobody answers (John: 3 tries, 30 minutes apart)
     call_out_retry_gap_min: int = 30
     call_out_retry_after_voicemail: bool = False   # John: stop once a voicemail has been left
+    call_out_return_days: int = 7              # return calls: the voice knows why we called for this long
     # The phone voice has its own name (John, 2026-12-15): Damon talks on the phone, Dante is who he asks.
     voice_name: str = "Damon"
     call_intro_full: str = ("Hi {first_name}, this is {voice}, {owner}'s AI assistant. I'm calling for "
