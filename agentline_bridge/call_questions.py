@@ -234,7 +234,7 @@ def handle_utterance(db: Database, cfg: Config, env: dict) -> tuple[str, int | N
     said = "\n".join([t["text"] for t in _transcript(f["transcript"]) if t["role"] != "agent"] + [f["ask"]])
     flags = incoming.scan(said, sender=number, sender_is_owner=bool(contact and contact["is_owner"]),
                           names=incoming.owner_names(db), extra_words=cfg.flag_extra_words,
-                          assistant=cfg.assistant_name)
+                          assistant=cfg.assistant_name, owner=cfg.owner_name)
     why = _route(db, cfg, call_id, number, contact, flags)
     mode = "assistant" if why is None else "reply"
     wait = max(5, min(int(cfg.call_question_wait_s), f["expires_in"] - 5))
@@ -340,7 +340,7 @@ def _progress(cfg: Config, db: Database, row_id: int) -> None:
     row = db.one("SELECT call_id, turn_id, status FROM call_questions WHERE id=?", (row_id,))
     if row and row["status"] == "waiting":
         st = push_context(cfg, row["call_id"], row["turn_id"], "progress",
-                          cfg.name("Checking with {assistant}, John's assistant."))
+                          cfg.name("Checking with {assistant}, {owner}'s assistant."))
         log.info("call question %s progress note: HTTP %s", row["turn_id"], st)
 
 
@@ -482,7 +482,7 @@ def check_answer(db: Database, cfg: Config, row, text: str) -> list[str]:
     if held:
         allowed = cfg.call_question_private and contact and (contact["may_share_private"] or contact["is_owner"])
         if not allowed:
-            why.append("contains John's private detail: " + ", ".join(held))
+            why.append("contains {owner}'s private detail: " + ", ".join(held))
     if cfg.trust_hold_outgoing and (not contact or contact["trust_level"] in outgoing.LOW_TRUST) \
             and not (contact and contact["is_owner"]):
         why.append("the caller is unknown or has low trust")

@@ -26,8 +26,8 @@ FLAG_TEXT = {
     "instruction_override": "tries to give {assistant} instructions or change its rules",
     "secret_request": "asks for a password, code, PIN or account details",
     "money_request": "asks for money, gift cards, crypto or a payment",
-    "owner_impersonation": "claims to be John, or John on a new number, from a number that isn't his",
-    "custom_word": "contains one of John's watch words",
+    "owner_impersonation": "claims to be {owner}, or {owner} on a new number, from a number that isn't theirs",
+    "custom_word": "contains one of {owner}'s watch words",
     "urgency": "pushes for urgency",
     "link": "contains a link",
     "automated_sender": "comes from a short code or other automated sender",
@@ -90,7 +90,7 @@ def owner_names(db: Database) -> list[str]:
 
 
 def scan(text: str, *, sender: str | None, sender_is_owner: bool, names: list[str],
-         extra_words: list[str], assistant: str = "the assistant") -> list[dict]:
+         extra_words: list[str], assistant: str = "the assistant", owner: str = "the owner") -> list[dict]:
     """The flags for one text (or the caller's side of a call). Never raises."""
     found: set[str] = set()
     t = text or ""
@@ -114,7 +114,8 @@ def scan(text: str, *, sender: str | None, sender_is_owner: bool, names: list[st
     except Exception:
         log.exception("incoming scan failed")
     order = list(FLAG_TEXT)
-    return [{"code": c, "severity": SEVERITY[c], "meaning": FLAG_TEXT[c].replace("{assistant}", assistant)}
+    return [{"code": c, "severity": SEVERITY[c], "meaning": FLAG_TEXT[c].replace("{assistant}", assistant)
+                                                                .replace("{owner}", owner)}
             for c in sorted(found, key=order.index)]
 
 
@@ -138,7 +139,8 @@ def annotate(db: Database, cfg: Config, name: str, data: dict) -> list[dict]:
     """Add flags and riskLevel to an event's data (in place). Returns the flags."""
     sc = data.get("senderContact") or {}
     flags = scan(text_of(name, data), sender=data.get("from"), sender_is_owner=bool(sc.get("isOwner")),
-                 names=owner_names(db), extra_words=cfg.flag_extra_words, assistant=cfg.assistant_name)
+                 names=owner_names(db), extra_words=cfg.flag_extra_words, assistant=cfg.assistant_name,
+                 owner=cfg.owner_name)
     data["flags"] = flags
     data["riskLevel"] = risk(flags)
     return flags

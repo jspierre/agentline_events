@@ -31,6 +31,17 @@ def _matches(sub_args: dict, data: dict, cfg: Config) -> bool:
     return not want or data.get("agentId") == want
 
 
+def _fill_names(cfg: Config, obj):
+    """Gateway-written text in events names people with {owner}/{assistant}/{voice} placeholders."""
+    if isinstance(obj, str):
+        return cfg.name(obj) if "{" in obj else obj
+    if isinstance(obj, list):
+        return [_fill_names(cfg, x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _fill_names(cfg, v) for k, v in obj.items()}
+    return obj
+
+
 def enqueue_event(db: Database, cfg: Config, *, name: str, data: dict, source: str,
                   provider_event_id: str | None, occurred_at: str) -> dict:
     """Durably store an event and its deliveries in one transaction.
@@ -38,6 +49,7 @@ def enqueue_event(db: Database, cfg: Config, *, name: str, data: dict, source: s
     Returns {"eventId", "duplicate", "deliveries"}. Only after this returns
     may a provider webhook be acknowledged.
     """
+    data = _fill_names(cfg, data)
     if name not in ev.CATALOG:
         raise ValueError(f"unknown event {name}")
     now = int(time.time())

@@ -673,3 +673,27 @@ class ToolNames(unittest.TestCase):
             self.assertIn("Have Rex, AgentLine's phone voice", desc)
             self.assertNotIn("{voice}", desc)
             self.assertNotIn("Damon", desc)
+
+
+class OwnerNameEverywhere(CallBase):
+    """Renamed owner: no placeholder and no old name in texts, emails or events (John, 2026-12-15)."""
+
+    def test_no_placeholder_leaks(self):
+        self.cfg.owner_name = "Zed"
+        self.cfg.approval_notify = "both"
+        self.db.execute("UPDATE contacts SET status='pending' WHERE id=?", (self.ann["id"],))
+        res = self.place()["structuredContent"]
+        OC.decline(self.db, self.cfg, res["outgoingCallId"], "admin:john")
+        res = self.place()["structuredContent"]
+        self.dial.responses.append((402, {}, None))  # AgentLine: no funds
+        OC.approve(self.db, self.cfg, res["outgoingCallId"], "admin:john")
+        self.db.execute("UPDATE contacts SET status='opt_out' WHERE id=?", (self.ann["id"],))
+        refused = self.place()
+        texts = [r["body"] for r in self.db.query("SELECT body FROM sms_outbox")]
+        mails = [r["subject"] + r["body"] for r in self.db.query("SELECT subject, body FROM email_outbox")]
+        events = [r["data_json"] for r in self.db.query("SELECT data_json FROM events")]
+        blob = "\n".join(texts + mails + events) + _json.dumps(refused)
+        self.assertIn("Zed declined this call", blob)
+        self.assertIn("Zed never has them called", blob)
+        for bad in ("{owner}", "{assistant}", "{voice}", "John"):
+            self.assertNotIn(bad, blob)

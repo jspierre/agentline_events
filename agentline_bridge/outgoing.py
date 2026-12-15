@@ -138,9 +138,9 @@ def list_for_dante(db: Database, cfg: Config, contact_id: str | None = None) -> 
     labels = [lbl for lbl, _ in shareable(cfg)]
     out = {"labels": labels,
            "unlabeled": sum(1 for ln in cfg.private_hold if "|" not in ln),
-           "rule": "Ask for one with get_private_detail, naming the contact it is for. Only contacts John "
-                   "marked 'may share private details' (and John himself) can receive them; to anyone else "
-                   "texts containing them wait for John's approval. Share only what the person needs."}
+           "rule": "Ask for one with get_private_detail, naming the contact it is for. Only contacts {owner} "
+                   "marked 'may share private details' (and {owner}) can receive them; to anyone else "
+                   "texts containing them wait for {owner}'s approval. Share only what the person needs."}
     if contact_id:
         c = C.get(db, str(contact_id))
         out["contact"] = None if not c else {"contactId": c["id"], "name": c["name"],
@@ -157,7 +157,7 @@ def request_detail(db: Database, cfg: Config, label: str, contact_id: str) -> di
     if not c:
         reason = "no such contact"
     elif not (c["may_share_private"] or c["is_owner"]):
-        reason = "John hasn't allowed sharing private details with this contact"
+        reason = "{owner} hasn't allowed sharing private details with this contact"
     elif c["status"] != "active":
         reason = "this contact isn't Active"
     elif not match:
@@ -187,7 +187,7 @@ def hold_text(db: Database, cfg: Config, contact: dict, number: str, body: str, 
     held = db.one("SELECT * FROM held_messages WHERE code=? AND reason='outgoing' AND released_at IS NULL "
                   "AND discarded_at IS NULL", (code,))
     _notify(db, cfg, held, contact, body, why)
-    log.info("dante text held for John's approval contact=%s checks=%d", contact["id"], len(why))
+    log.info("dante text held for the owner's approval contact=%s checks=%d", contact["id"], len(why))
     return dict(held)
 
 

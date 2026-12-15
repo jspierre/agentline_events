@@ -152,6 +152,8 @@ def split_text(body: str, numbered: bool = False) -> list[str]:
 
 def queue_sms(conn, *, dedup_key: str, kind: str, to: str, body: str, contact_id: str | None = None,
               cfg: Config | None = None, status: str = "pending", send_at: int | None = None) -> bool:
+    if cfg is not None and kind != "dante":  # the gateway's own texts; Dante's words are sent as written
+        body = cfg.name(body)
     if cfg is None or cfg.sms_plain_punctuation:
         body = plain_text(body)
     now = int(time.time())
@@ -297,7 +299,7 @@ def _private_block(cfg, contact, body) -> list[str]:
     try:
         return outgoing.check(cfg, contact, body)
     except outgoing.Blocked as e:
-        raise SendRefused("private_detail", "this text contains John's private detail (" + ", ".join(e.labels) +
+        raise SendRefused("private_detail", "this text contains {owner}'s private detail (" + ", ".join(e.labels) +
                           ") that may never be sent to this contact; leave it out") from None
 
 
@@ -683,14 +685,14 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
         request_approval(db, cfg, contact, "outbound", messaged_in=False)
         log.info("dante text held for approval contact=%s", contact["id"])
         return {"status": "held", "contactId": contact["id"],
-                "detail": "This recipient isn't approved yet. The text is held and John has been asked; it is "
-                          "sent automatically if he approves."}
+                "detail": "This recipient isn't approved yet. The text is held and {owner} has been asked; it is "
+                          "sent automatically if {owner} approves."}
     if status == "opt_out":
         raise SendRefused("opted_out", "this contact opted out (STOP); texts to them are blocked")
     if status in ("reject", "drop"):
         raise SendRefused("contact_not_allowed", "this contact is not allowed")
     if not contact["may_text"]:
-        raise SendRefused("not_permitted", "John hasn't allowed texting this contact")
+        raise SendRefused("not_permitted", "{owner} hasn't allowed texting this contact")
     try:
         send_rules.check_refusals(db, cfg, contact, number)
     except send_rules.Refused as e:
@@ -699,8 +701,8 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
     if why:
         outgoing.hold_text(db, cfg, contact, number, body, why)
         return {"status": "held", "contactId": contact["id"],
-                "detail": "Held for John's approval because it " + "; ".join(why) + ". It is sent automatically "
-                          "if he approves. Don't resend it."}
+                "detail": "Held for {owner}'s approval because it " + "; ".join(why) + ". It is sent automatically "
+                          "if {owner} approves. Don't resend it."}
     later = send_rules.quiet_delay(db, cfg, contact, number)
     if later is not None:
         with db.transaction() as c:
@@ -708,9 +710,9 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
                       contact_id=contact["id"], send_at=int(later.timestamp()))
         log.info("dante text scheduled for the end of quiet hours contact=%s", contact["id"])
         return {"status": "scheduled", "contactId": contact["id"], "sendAt": later.isoformat(timespec="minutes"),
-                "detail": f"It's quiet hours for John's contacts, so the text is scheduled for "
+                "detail": f"It's quiet hours for {{owner}}'s contacts, so the text is scheduled for "
                           f"{later.strftime('%-I:%M %p').lower()} ({cfg.timezone}). Don't resend it. If it's urgent, "
-                          "tell John."}
+                          "tell {owner}."}
     with db.transaction() as c:
         key = "dante:" + secrets.token_hex(8)
         # Inserted already claimed ("sending"): this call sends it; the worker only retries it if this fails.

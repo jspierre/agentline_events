@@ -195,7 +195,7 @@ def agentline_post(cfg: Config, path: str, payload: dict | None) -> tuple[int | 
 def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=None, brief=None, language=None,
                name=None) -> dict:
     if not cfg.outgoing_calls_enabled:
-        raise CallRefused("disabled", "John hasn't switched outgoing calls on")
+        raise CallRefused("disabled", "{owner} hasn't switched outgoing calls on")
     if not (cfg.agentline_api_key and cfg.agentline_agent_id):
         raise CallRefused("unavailable", "calling is not set up on the gateway")
     purpose = _clean_text(purpose, "purpose", PURPOSE_MAX, True, one_line=True)
@@ -210,14 +210,14 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
     contact, number = _resolve(db, cfg, contact_id, to)
     if contact:
         if contact["status"] == "opt_out":
-            raise CallRefused("opted_out", "this contact opted out; John never has them called")
+            raise CallRefused("opted_out", "this contact opted out; {owner} never has them called")
         if contact["status"] in ("reject", "drop"):
             raise CallRefused("contact_not_allowed", "this contact is not allowed")
     from . import outgoing
     try:
         private = outgoing.check(cfg, contact or {"trust_level": "unknown"}, purpose + "\n" + brief)
     except outgoing.Blocked as e:
-        raise CallRefused("private_detail", "your purpose or brief contains John's private detail (" +
+        raise CallRefused("private_detail", "your purpose or brief contains {owner}'s private detail (" +
                           ", ".join(e.labels) + ") that may never go to this person; leave it out") from None
     now = int(time.time())
     busy = db.one("SELECT id, status FROM outgoing_calls WHERE to_number=? AND (status IN ('held','approved') OR "
@@ -300,10 +300,10 @@ def _hold(db: Database, cfg: Config, row: dict, contact: dict | None, reasons: l
     row = get(db, row["id"])
     why = reasons_text(cfg, row, db)
     _notify(db, cfg, row, contact, why)
-    log.info("outgoing call %s held for John: %s", row["id"], ",".join(reasons))
+    log.info("outgoing call %s held for the owner: %s", row["id"], ",".join(reasons))
     return {"status": "held", "outgoingCallId": row["id"], "contactId": row["contact_id"], "holdReasons": why,
-            "detail": "Held for John's approval because " + "; ".join(why) + ". If he approves, the call is placed "
-                      "at once and you get a call.outgoing event; if he declines or doesn't answer within "
+            "detail": "Held for {owner}'s approval because " + "; ".join(why) + ". If {owner} approves, the call is placed "
+                      "at once and you get a call.outgoing event; if {owner} declines or doesn't answer within "
                       f"{cfg.call_out_hold_expiry_h} hours, you get one too. Don't ask again meanwhile."}
 
 
@@ -386,7 +386,7 @@ def decline(db: Database, cfg: Config, oc_id: int, actor: str) -> bool:
     if n:
         from .auth import audit
         audit(db, actor.replace("admin:", ""), "outgoing_call.decline", {"id": oc_id})
-        _event(db, cfg, get(db, oc_id), "declined", "John declined this call. Don't ask again unless he tells you to.")
+        _event(db, cfg, get(db, oc_id), "declined", "{owner} declined this call. Don't ask again unless {owner} tells you to.")
     return bool(n)
 
 
@@ -422,7 +422,7 @@ def expire_due(db: Database, cfg: Config) -> int:
                       (now, r["id"])).rowcount:
             n += 1
             _event(db, cfg, get(db, r["id"]), "expired",
-                   f"John didn't decide within {cfg.call_out_hold_expiry_h} hours, so the request lapsed.")
+                   f"{{owner}} didn't decide within {cfg.call_out_hold_expiry_h} hours, so the request lapsed.")
     return n
 
 
@@ -464,7 +464,7 @@ def _dial(db: Database, cfg: Config, row: dict, contact: dict, mode: str) -> dic
         log.info("outgoing call %s dialled to=%s call=%s", row["id"], mask_phone(row["to_number"]), call_id)
         detail = f"{cfg.voice_name} is calling {who} now."
         if mode == "john":
-            _event(db, cfg, get(db, row["id"]), "approved", "John approved it. " + detail, call_id=call_id)
+            _event(db, cfg, get(db, row["id"]), "approved", "{owner} approved it. " + detail, call_id=call_id)
         _set_fact(db, cfg, get(db, row["id"]), contact)
         return {"status": "dialling", "outgoingCallId": row["id"], "callId": call_id, "contactId": contact["id"],
                 "detail": detail + " The transcript arrives as a call.completed event when the call ends. Don't "
@@ -475,11 +475,11 @@ def _dial(db: Database, cfg: Config, row: dict, contact: dict, mode: str) -> dic
         db.execute("DELETE FROM outgoing_call_tries WHERE outgoing_call_id=? AND try_no=?", (row["id"], try_no))
         db.execute("UPDATE outgoing_calls SET tries=? WHERE id=?", (row["tries"], row["id"]))
         return _hold(db, cfg, get(db, row["id"]), contact, ["low_balance"])
-    reason = ("AgentLine's balance is too low; John needs to add funds" if status == 402 else
+    reason = ("AgentLine's balance is too low; {owner} needs to add funds" if status == 402 else
               f"AgentLine didn't place it ({err or status})")
     if mode != "dante":
         _event(db, cfg, get(db, row["id"]), "failed",
-               (f"John approved it, but {reason}." if mode == "john" else f"The next try couldn't be placed: {reason}."))
+               (f"{{owner}} approved it, but {reason}." if mode == "john" else f"The next try couldn't be placed: {reason}."))
         _tell_john(db, cfg, row, f"the call to {who} couldn't be placed: {reason}.")
         return {"status": "failed", "outgoingCallId": row["id"], "detail": reason}
     raise CallRefused("call_failed", reason)
@@ -715,7 +715,7 @@ def run_retries(db: Database, cfg: Config) -> int:
             reasons.append("low_balance")
         if reasons:
             _hold(db, cfg, row, contact, reasons)
-            _event(db, cfg, get(db, row["id"]), "held", "The next try waits for John's approval.")
+            _event(db, cfg, get(db, row["id"]), "held", "The next try waits for {owner}'s approval.")
             continue
         try:
             _dial(db, cfg, row, contact, mode="retry")
@@ -771,7 +771,7 @@ def _fact_path(cfg: Config) -> str:
 def fact_text(cfg: Config, db: Database, row: dict, contact: dict | None) -> str:
     from . import outgoing_scripts as OS
     when = dt.datetime.fromtimestamp(row["created_at"], ZoneInfo(cfg.timezone)).strftime("%a %b %-d")
-    owner = OS.owner_first_name(db)
+    owner = OS.owner_first_name(cfg)
     text = (f"{cfg.voice_name} called this person on {when} for {owner}. Why: {row['purpose']} If they call back "
             f"about it (\"returning your call\", \"I missed a call\"), carry on with that call. Notes: "
             f"{(row['brief'] or '').strip()}")

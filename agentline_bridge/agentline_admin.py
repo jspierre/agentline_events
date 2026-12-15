@@ -99,7 +99,7 @@ def run(args, env_file: str) -> int:
         return 0 if status < 300 else 1
     if not args.confirm:
         raise SystemExit(f"'{args.action}' changes the live AgentLine configuration; add --confirm "
-                         "(only with John's authorization)")
+                         "(only with the owner's authorization)")
     if args.action == "set":
         status, existing = _api(vals, "GET", "/v1/webhooks" + q)
         print("current webhook config:", status, json.dumps(_redact(existing)))

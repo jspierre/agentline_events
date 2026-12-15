@@ -129,12 +129,9 @@ def _fill(template: str, values: dict) -> str:
     return _PLACEHOLDER.sub(lambda m: str(values.get(m.group(1), m.group(0))), template)
 
 
-def owner_first_name(db: Database) -> str:
-    from . import contacts as C
-    own = C.owner(db)
-    if own and own.get("name"):
-        return own["name"].split()[0]
-    return "the owner"
+def owner_first_name(cfg: Config) -> str:
+    """The owner's name as the assistants say it: the "Your name" setting."""
+    return cfg.owner_name
 
 
 def opening_words(cfg: Config, db: Database, contact: dict | None) -> str:
@@ -146,7 +143,7 @@ def opening_words(cfg: Config, db: Database, contact: dict | None) -> str:
     first = name.split()[0] if name and not name.startswith("+") else ""
     words = _fill(getattr(cfg, "call_intro_" + level), {
         "first_name": first, "name": name if not name.startswith("+") else "", "assistant": cfg.assistant_name,
-        "owner": owner_first_name(db), "voice": cfg.voice_name})
+        "owner": owner_first_name(cfg), "voice": cfg.voice_name})
     # "Hi , this is ..." when the name is unknown
     return re.sub(r"\s+([,.!?])", r"\1", " ".join(words.split()))
 
@@ -156,7 +153,7 @@ def render(cfg: Config, db: Database, script: dict, contact: dict | None, purpos
     """The system_prompt sent to AgentLine for one call."""
     name = ((contact or {}).get("name") or "").strip() or "the person you're calling"
     text = _fill(script["system_prompt"], {
-        "voice": cfg.voice_name, "assistant": cfg.assistant_name, "owner": owner_first_name(db), "contact_name": name,
+        "voice": cfg.voice_name, "assistant": cfg.assistant_name, "owner": owner_first_name(cfg), "contact_name": name,
         "first_name": name.split()[0] if contact and contact.get("name") else name, "purpose": purpose.strip(),
         "brief": brief.strip(), "voice_notes": (voice_notes or "").strip(), "max_minutes": cfg.call_out_max_minutes})
     return re.sub(r"\n{3,}", "\n\n", text).strip()

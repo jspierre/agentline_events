@@ -48,7 +48,7 @@ class Setting:
 
 
 CONTACTS_ACCESS_CHOICES = {
-    "read_write": "Search, read, add and edit (his own agent notes too)",
+    "read_write": "Search, read, add and edit (agent notes too)",
     "read": "Search and read only",
     "off": "No access (contact tools hidden)",
 }
@@ -86,9 +86,13 @@ SETTINGS: list[Setting] = [
     Setting("link_allowlist", "hosts", "My list of sites", optional=True,
             help="Sites {assistant} may link to without approval when the setting above is \"every link not on my "
                  "list\". A site includes its subdomains (example.com covers www.example.com)."),
+    Setting("owner_name", "name", "Your name", help="The person {assistant} and the phone voice work for. Used in "
+                 "{assistant}'s tool descriptions and instructions, the messages {assistant} gets back, the opening "
+                 "words and instructions on calls {assistant} places ({{owner}}), and the standard replies. The "
+                 "Call script for incoming calls has its own wording: change the name there too."),
     Setting("assistant_name", "name", "Chat assistant's name (ChatGPT)", help="The assistant in ChatGPT that texts, reads "
-                 "events and answers the phone voice's questions. Used everywhere the gateway names him: these pages, emails, text notices, alerts and "
-                 "the descriptions his tools give him. The gateway is called \"<name> Gateway\"."),
+                 "events and answers the phone voice's questions. Used everywhere the gateway names the assistant: these pages, emails, text notices, alerts and "
+                 "the descriptions of its tools. The gateway is called \"<name> Gateway\"."),
     # --- Basic ----------------------------------------------------------
     Setting("call_routing", "choice", "Where incoming calls go", choices=CALL_ROUTING_CHOICES,
             help="After AgentLine's voice takes a message, send the transcript to {assistant}, email it to you, or both. "
@@ -98,7 +102,7 @@ SETTINGS: list[Setting] = [
     Setting("call_question_mode", "choice", "When the phone voice needs an answer during a call", choices={"reply": "Give it my standard reply (below) at once",
                      "assistant": "Ask {assistant}, then use my standard reply if there's no answer in time"},
             help="AgentLine's phone voice asks for help when a caller wants something its script doesn't cover "
-                 "(\"does John have time next week?\"). The caller hears \"still looking...\" until an answer "
+                 "(\"does {owner} have time next week?\"). The caller hears \"still looking...\" until an answer "
                  "comes back. Asking {assistant} needs ChatGPT subscribed to phone questions (call.question); "
                  "without it, the standard reply is used at once. Every question is listed on the Calls page."),
     Setting("call_question_reply", "voice", "Standard reply for the phone voice", help="An instruction for the voice, not words it reads out: it says it in its own words. Used for "
@@ -150,11 +154,11 @@ SETTINGS: list[Setting] = [
                  "and on the contact's page. Entries without a label can't be asked for."),
     Setting("private_block", "lines", "Never send", optional=True, private=True,
             help="Same format. A text containing one of these is refused outright, to anyone but you (allowed "
-                 "contacts included), and {assistant} is told which label matched so he can leave it out. {assistant} can "
+                 "contacts included), and {assistant} is told which label matched so it can be left out. {assistant} can "
                  "never ask for these. Card numbers, Social Security numbers, verification codes and "
                  "passwords are always held for approval, whatever is listed here."),
     Setting("dante_private_details", "bool", "{assistant} may look up private details for allowed contacts",
-            help="Gives {assistant} the list of labels and lets him ask for a value when texting a contact you marked "
+            help="Gives {assistant} the list of labels and lets {assistant} ask for a value when texting a contact you marked "
                  "\"may share private details\" (or you). Every request is logged."),
     Setting("trust_hold_outgoing", "bool", "Hold {assistant}'s texts to unknown and low trust contacts",
             help="Each text waits for your approval. Contacts {assistant} creates start at unknown trust."),
@@ -203,7 +207,7 @@ SETTINGS: list[Setting] = [
     Setting("sms_max_attempts", "int", "Attempts for a system text before giving up", advanced=True, min=1, max=20),
     Setting("dante_contacts_access", "choice", "{assistant}'s access to contacts", choices=CONTACTS_ACCESS_CHOICES,
             help="{assistant} never writes your User notes or Instructions, and never changes the owner contact except "
-                 "his own agent notes."),
+                 "{assistant}'s own agent notes."),
     Setting("annotate_sender_contact", "bool", "Tell {assistant} who a text or call is from", help="Adds the matching contact (and whether it is the OWNER) to incoming events. Matched by number "
                  "only, so {assistant} is told it is a hint, not proof."),
     Setting("history_visible", "choice", "Whose past texts and calls {assistant} can read", choices={"active": "Active contacts only (recommended)",
@@ -216,7 +220,7 @@ SETTINGS: list[Setting] = [
                                     "49": "+49 (Germany)", "52": "+52 (Mexico)"}),
     # --- Outgoing calls (John, 2026-12-15) ---------------------------------------------------------------
     Setting("voice_name", "name", "Phone voice's name (AgentLine agent)",
-            help="The AgentLine agent that talks on the phone. It is {voice} in the opening words and the instructions "
+            help="The AgentLine agent that talks on the phone. It is {{voice}} in the opening words and the instructions "
                  "for {assistant}'s calls, and it names the voice's lines in call emails. {assistant} stays the one it "
                  "asks for information. The Call script for incoming calls has its own wording: change the name "
                  "there too if you change it here."),
@@ -256,25 +260,25 @@ SETTINGS: list[Setting] = [
             help="After {assistant}'s call, the phone voice keeps a short note on that number (why it called, and to "
                  "carry on if they call back), so someone returning the call is helped at once. 0: no note. "
                  "Caller ID can be faked: the note holds only what the call itself could say."),
-    Setting("call_intro_full", "greeting", "Opening words: full introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Full. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
-    Setting("call_intro_short", "greeting", "Opening words: short introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Short. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
-    Setting("call_intro_none", "greeting", "Opening words: no introduction needed", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is None. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
-    Setting("call_intro_never", "greeting", "Opening words: introduction set to Never", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Never. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
+    Setting("call_intro_full", "greeting", "Opening words: full introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Full. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}} and {{owner}} (your name).'),
+    Setting("call_intro_short", "greeting", "Opening words: short introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Short. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}} and {{owner}} (your name).'),
+    Setting("call_intro_none", "greeting", "Opening words: no introduction needed", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is None. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}} and {{owner}} (your name).'),
+    Setting("call_intro_never", "greeting", "Opening words: introduction set to Never", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Never. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}} and {{owner}} (your name).'),
     Setting("call_out_question_reply", "voice", "Standard reply for the phone voice on {assistant}'s calls",
             help="An instruction for the voice, not words it reads out. Used on calls {assistant} places when a "
-                 "question can't go to {assistant} or he doesn't answer in time (see Questions during calls)."),
+                 "question can't go to {assistant} or there's no answer in time (see Questions during calls)."),
     Setting("new_contact_may_call", "bool", "New contacts may be called",
             help="Whether \"{assistant} may call them\" starts on for a new contact. Changing it doesn't change "
                  "existing contacts."),
     Setting("introduction_default", "choice", "Introduction for new contacts",
-            choices={"full": "Full (who {assistant} is and who he works for)", "short": "Short (just his name)",
+            choices={"full": "Full (who {assistant} is and who {assistant} works for)", "short": "Short (just the name)",
                      "none": "None (straight to the message)"},
             help="What {assistant} is told a new contact needs until the first text either way. After that "
                  "the gateway works it out from the days below. You can change it on any contact; choose "
                  "Never there to keep a contact (such as yourself) out of it."),
     Setting("introduction_full_days", "int", "Days between full introductions", min=1, max=3650, unit="days",
             help="With no text either way and no call from the person for this long, {assistant} is told to "
-                 "introduce himself fully. Any conversation starts the count again."),
+                 "give a full introduction. Any conversation starts the count again."),
     Setting("introduction_short_days", "int", "Days between short introductions", min=1, max=3650, unit="days",
             help="With no conversation for this long (but less than the full-introduction days), a short "
                  "introduction. Must be fewer days than full introductions."),
@@ -284,7 +288,7 @@ SETTINGS: list[Setting] = [
     # --- Advanced -------------------------------------------------------
     Setting("public_base_url", "url", "Public address of this site", advanced=True,
             help="Used to build the MCP and webhook URLs."),
-    Setting("alerts_enabled", "bool", "Email me when something is wrong", help="The worker or web service stopping, {assistant} not subscribed to texts, events not reaching him, texts "
+    Setting("alerts_enabled", "bool", "Email me when something is wrong", help="The worker or web service stopping, {assistant} not subscribed to texts, events not reaching {assistant}, texts "
                  "failing, bad webhook signatures, a low AgentLine balance, and backups failing. One email when it "
                  "starts, a reminder while it lasts, and one when it's resolved. Also listed on the dashboard."),
     Setting("alert_email_to", "email", "Alert email to", help="Blank: the approval email address, then the call email address."),
@@ -362,7 +366,7 @@ BY_NAME = {s.name: s for s in SETTINGS}
 # them, and the order of every setting. Advanced settings stay in their own section, under "More options".
 LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ("General", [
-        ("Your assistant", ["assistant_name", "voice_name", "timezone", "public_base_url"]),
+        ("Your assistant", ["owner_name", "assistant_name", "voice_name", "timezone", "public_base_url"]),
         ("Alerts", ["alerts_enabled", "alert_email_to", "alert_repeat_h", "alert_no_subscription_min",
                     "alert_delivery_stuck_min", "alert_bad_signatures_per_hour"]),
         ("Backups", ["backup_enabled", "backup_hour", "backup_keep_days"]),

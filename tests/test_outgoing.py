@@ -257,15 +257,29 @@ class AssistantName(TG.Panel):
 
     def test_rename_everywhere(self):
         S.put(self.cfg, self.db, "assistant_name", "Nova", "test")
+        S.put(self.cfg, self.db, "owner_name", "Zed", "test")
+        S.put(self.cfg, self.db, "voice_name", "Rex", "test")
+        self.cfg.outgoing_calls_enabled = True
         from agentline_bridge.mcp import INSTRUCTIONS, _named
-        listed = json.dumps(self.mcp.tools()) + _named(INSTRUCTIONS, self.cfg.assistant_name)
+        listed = (json.dumps(self.mcp.tools()) + _named(INSTRUCTIONS, self.cfg)
+                  + json.dumps(self.mcp.events_list({})))
         self.assertIn("Nova's number", listed)
-        self.assertNotIn("Dante", listed)
-        self.assertNotIn("{assistant}", listed)
+        self.assertIn("Zed's rules", listed)
+        for old in ("Dante", "John", "Damon", "{assistant}", "{owner}", "{voice}"):
+            self.assertNotIn(old, listed)
+        # A refusal written for the assistant names the owner from the setting
+        r = self.mcp.tools_call({"name": "place_call", "arguments": {"to": "+15045550111", "purpose": "x",
+                                                                    "brief": "y", "name": "Pat"}})
+        self.cfg.outgoing_calls_enabled = False
+        r = self.mcp.tools_call({"name": "update_contact", "arguments": {"contact_id": "ct_nope", "fields": {}}})
+        self.assertNotIn("{owner}", json.dumps(r))
         for page in ("/admin/", "/admin/settings", "/admin/contacts", "/admin/approvals", "/admin/texts"):
             html = self.c.get(page).get_data(as_text=True)
             self.assertNotIn("Dante", html.replace('value="dante"', "").replace("default (Dante)", ""), page)
+            html = html.replace("{assistant} and {owner} (your name)", "")  # the placeholder list itself
             self.assertNotIn("{assistant}", html.replace("{assistant} Gateway", ""), page)
+            if page in ("/admin/", "/admin/settings"):  # other pages list the test contact named John
+                self.assertNotIn("John", html.replace("default (John)", ""), page)
         self.assertIn("Nova Gateway", self.c.get("/admin/").get_data(as_text=True))
 
     def test_name_validation(self):

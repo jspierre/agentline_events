@@ -147,17 +147,17 @@ def check_refusals(db: Database, cfg: Config, contact: dict, number: str) -> Non
     now = int(time.time())
     if paused(db, number):
         raise Refused("loop_paused", "texts with this person are paused because it looked like a loop of "
-                                     "automatic replies; John can lift the pause. Don't retry now.")
+                                     "automatic replies; {owner} can lift the pause. Don't retry now.")
     if cfg.loop_texts:
         since = now - cfg.loop_window_min * 60
         n_out, n_in = _texts_to(db, number, since), _texts_from(db, number, since)
         if n_out >= cfg.loop_texts and n_in >= cfg.loop_texts:
             _pause(db, cfg, contact, number, n_out, n_in)
             raise Refused("loop_paused", "too many texts back and forth with this person in a few minutes; "
-                                         "texts with them are paused and John has been told. Don't retry now.")
+                                         "texts with them are paused and {owner} has been told. Don't retry now.")
     if cfg.per_contact_per_day and _texts_to(db, number, now - 86400) >= cfg.per_contact_per_day:
         raise Refused("daily_limit", f"you already sent this person {cfg.per_contact_per_day} texts in the last "
-                                     "24 hours (John's daily limit); try tomorrow or ask John")
+                                     "24 hours ({owner}'s daily limit); try tomorrow or ask {owner}")
 
 
 # -- quiet hours ------------------------------------------------------------------------------------

@@ -152,6 +152,9 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   questions on Dante's calls, and a return-call note on the number at AgentLine (contact fact `recent_call`).
 - Outgoing calls, phase C4 (v0.20.0): dashboard figures (calls and spend against the limits, held, retrying,
   live), the Calls page list with Hang up / Cancel; go-live steps in docs/OPERATIONS.md.
+- Names (v0.21.0): "Your name", "Chat assistant's name (ChatGPT)" and "Phone voice's name (AgentLine agent)" are
+  settings (General > Your assistant). Text for Dante, callers, texts and events uses {owner}, {assistant}
+  and {voice}, filled from the settings; no name is fixed in the code.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

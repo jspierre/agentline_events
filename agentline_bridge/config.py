@@ -7,6 +7,7 @@ Secrets never live in the repository. The installed service reads
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 
 
@@ -30,6 +31,8 @@ def _bool(v: str | None, default: bool = False) -> bool:
         return default
     return v.strip().lower() in ("1", "true", "yes", "on")
 
+
+_NAME_RE = re.compile(r"\{\{(\w+)\}\}|\{(assistant|voice|owner)\}")
 
 @dataclass
 class Config:
@@ -62,9 +65,9 @@ class Config:
     # Questions the phone voice asks mid-call (call_questions.py; John, 2026-12-12)
     call_question_mode: str = "reply"          # reply | assistant
     call_question_reply: str = (
-        "Nothing can be looked up during this call, and John's schedule and personal details aren't available. "
-        "Don't say you're checking. Tell the caller John isn't available right now and offer to take a "
-        "message so he can call back.")
+        "Nothing can be looked up during this call, and {owner}'s schedule and personal details aren't available. "
+        "Don't say you're checking. Tell the caller {owner} isn't available right now and offer to take a "
+        "message so {owner} can call back.")
     call_question_who: str = "active"          # active | everyone
     call_question_wait_s: int = 30
     call_question_private: bool = False
@@ -133,6 +136,7 @@ class Config:
     link_policy: str = "suspicious"
     link_allowlist: list[str] = field(default_factory=list)
     assistant_name: str = "Dante"              # shown everywhere instead of a fixed name
+    owner_name: str = "John"                   # the person the assistants work for: {owner} (John, 2026-12-15)
     optout_notify_email: bool = True
     balance_warn_below: float = 5.0            # dashboard warning (John, 2026-12-12)
     balance_cache_s: int = 300
@@ -281,9 +285,11 @@ class Config:
         return f"{self.assistant_name} Gateway"
 
     def name(self, text: str) -> str:
-        """Put the assistant's name into a text written with {assistant} (John, 2026-12-12: the assistant
-        isn't always called Dante)."""
-        return text.replace("{assistant}", self.assistant_name)
+        """Fill the three names, all settings: {assistant} (the chat assistant), {voice} (the phone voice) and
+        {owner} (the person they work for). John, 2026-12-12 and 2026-12-15: no name is fixed in the code."""
+        names = {"assistant": self.assistant_name, "voice": self.voice_name, "owner": self.owner_name}
+        # {{owner}} shows a placeholder itself, e.g. in help that lists the placeholders
+        return _NAME_RE.sub(lambda m: "{%s}" % m.group(1) if m.group(1) else names[m.group(2)], text)
 
     @property
     def smtp_configured(self) -> bool:
