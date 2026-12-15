@@ -314,12 +314,34 @@ class Assistant(Base):
         self.db.execute("UPDATE call_questions SET deadline_at=?", (int(time.time()) - 1,))
         self.timer.run_once()
         self.assertEqual(self.row()["outcome"], "timeout")
-        self.assertIn("take a", self.al.done()[0][3])
+        # John 2026-12-15: a slow answer means the assistant is still working, so the voice asks again
+        self.assertIn("isn't ready yet", self.al.done()[0][3])
+        self.assertNotIn("take a", self.al.done()[0][3])
         err, res = self.tool(callId="call_abc12345", turnId="turn_q1xxxxxx", answer="Tuesday.")
         self.assertTrue(err)
         self.assertEqual(res["error"], "too_late")
         self.assertIn("too late", res["detail"])
+        self.assertIn("will ask again", res["detail"])
         self.assertEqual(len(self.al.done()), 1)
+
+    def test_slow_reply_is_a_setting(self):
+        S.put(self.cfg, self.db, "call_question_slow_reply", "Ask them to hold; {owner}'s helper is busy.", "test")
+        self.ask()
+        self.db.execute("UPDATE call_questions SET deadline_at=?", (int(time.time()) - 1,))
+        self.timer.run_once()
+        self.assertEqual(self.al.done()[0][3], "Ask them to hold; John's helper is busy.")
+        self.assertIn("call_question_slow_reply", [n for _, groups in S.LAYOUT for _, names in groups for n in names])
+
+    def test_slow_reply_only_once_in_a_row(self):
+        # John 2026-12-15: if the assistant never answers, the caller mustn't be told "one more moment" forever
+        for turn in ("turn_slow0001", "turn_slow0002", "turn_slow0003"):
+            self.ask(turn=turn)
+            self.db.execute("UPDATE call_questions SET deadline_at=? WHERE turn_id=?", (int(time.time()) - 1, turn))
+            self.timer.run_once()
+        said = [self.al.done(t)[0][3] for t in ("turn_slow0001", "turn_slow0002")]
+        self.assertIn("isn't ready yet", said[0])
+        self.assertIn("take a", said[1])  # the standard reply the second time
+        self.assertIn("isn't ready yet", self.al.done("turn_slow0003")[0][3])  # a fresh slow answer is fine again
 
     def test_wait_setting_sets_the_deadline(self):
         S.put(self.cfg, self.db, "call_question_wait_s", 12, "test")

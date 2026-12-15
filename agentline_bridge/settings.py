@@ -107,7 +107,12 @@ SETTINGS: list[Setting] = [
                  "without it, the standard reply is used at once. Every question is listed on the Calls page."),
     Setting("call_question_reply", "voice", "Standard reply for the phone voice", help="An instruction for the voice, not words it reads out: it says it in its own words. Used for "
                  "every question when the setting above is the standard reply, and when {assistant} isn't asked, "
-                 "declines, is too slow, or gives an answer that can't be said on a call."),
+                 "declines, or gives an answer that can't be said on a call."),
+    Setting("call_question_slow_reply", "voice", "Reply when {assistant} is still working",
+            help="An instruction for the voice, not words it reads out. Used instead of the standard replies "
+                 "when {assistant} was asked but didn't answer in time (on any call), so the voice asks again "
+                 "once the caller answers. Only once in a row: if that next question also gets no answer in time, the "
+                 "caller gets the standard reply."),
     Setting("call_question_who", "choice", "Whose questions go to {assistant}", choices={"active": "Only callers whose number belongs to an Active contact (and you)",
                      "everyone": "Every caller"},
             help="Others get the standard reply. Caller ID can be faked, so {assistant}'s answers are checked "
@@ -274,7 +279,7 @@ SETTINGS: list[Setting] = [
     Setting("call_intro_never", "greeting", "Opening words: introduction set to Never", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Never. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}} and {{owner}} (your name).'),
     Setting("call_out_question_reply", "voice", "Standard reply for the phone voice on {assistant}'s calls",
             help="An instruction for the voice, not words it reads out. Used on calls {assistant} places when a "
-                 "question can't go to {assistant} or there's no answer in time (see Questions during calls)."),
+                 "question can't go to {assistant} (see Questions during calls)."),
     Setting("new_contact_may_call", "bool", "New contacts may be called",
             help="Whether \"{assistant} may call them\" starts on for a new contact. Changing it doesn't change "
                  "existing contacts."),
@@ -394,6 +399,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ("Calls", [
         ("Incoming calls", ["call_routing", "call_email_to"]),
         ("Questions during calls", ["call_question_mode", "call_question_reply", "call_out_question_reply",
+                                    "call_question_slow_reply",
                                     "call_question_who", "call_question_wait_s", "call_question_private",
                                     "call_question_max_per_call"]),
         ("Outgoing calls", ["outgoing_calls_enabled", "call_out_routing", "call_out_per_day", "call_out_daily_cap",

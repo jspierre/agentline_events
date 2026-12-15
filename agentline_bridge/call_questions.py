@@ -67,6 +67,15 @@ def fixed_reply(cfg: Config, db: Database | None = None, call_id: str | None = N
     return cfg.name(cfg.call_question_reply or "")[:ANSWER_MAX]
 
 
+LATE_AFTER_TIMEOUT = ("you answered too late; the voice was told you're still working and will ask again "
+                      "when the caller answers, so keep your result ready for that question")
+
+
+def slow_reply(cfg: Config) -> str:
+    """For a question the assistant was asked but hasn't answered in time: hold on and ask again."""
+    return cfg.name(cfg.call_question_slow_reply or cfg.call_question_reply or "")[:ANSWER_MAX]
+
+
 def is_outgoing(db: Database, call_id) -> bool:
     from .outgoing_calls import try_for_call
     return try_for_call(db, call_id) is not None
@@ -386,7 +395,7 @@ def answer(db: Database, cfg: Config, call_id, turn_id, text, decline: bool = Fa
     if not row or row["mode"] != "assistant":
         raise AnswerRefused("no_question", "no open question with that call_id and turn_id")
     if row["status"] != "waiting":
-        heard = {"timeout": "the caller was already given the standard reply (you answered too late)",
+        heard = {"timeout": LATE_AFTER_TIMEOUT,
                  "declined": "you already declined it", "answer": "you already answered it",
                  "refused": "your earlier answer was refused", "call_ended": "the call has ended",
                  "stale": "AgentLine withdrew the question",
@@ -410,7 +419,9 @@ def answer(db: Database, cfg: Config, call_id, turn_id, text, decline: bool = Fa
                    (outcome, text, None if decline else (text if not why else "[refused]"), int(time.time()),
                     row["id"])).rowcount
     if not n:
-        raise AnswerRefused("too_late", "not delivered: the caller was just given the standard reply")
+        o = db.one("SELECT outcome FROM call_questions WHERE id=?", (row["id"],))
+        raise AnswerRefused("too_late", "not delivered: " + (LATE_AFTER_TIMEOUT if o and o["outcome"] == "timeout"
+                                                             else "the caller was just given the standard reply"))
     from .auth import audit
     audit(db, "dante", "call_question." + outcome, {"call_id": call_id, "turn_id": turn_id,
                                                     "contact_id": row["contact_id"], "reasons": why or []}, None)
@@ -503,11 +514,18 @@ class CallQuestionTimer:
     def run_once(self) -> int:
         cfg, db = self.cfg, self.db
         now = int(time.time())
-        db.execute("UPDATE call_questions SET status='ready', outcome='timeout', reply_text=? "
-                   "WHERE status='waiting' AND deadline_at<=? AND call_id IN (SELECT call_id FROM outgoing_call_tries "
-                   "WHERE call_id IS NOT NULL)", (cfg.name(cfg.call_out_question_reply or "")[:ANSWER_MAX], now))
-        db.execute("UPDATE call_questions SET status='ready', outcome='timeout', reply_text=? "
-                   "WHERE status='waiting' AND deadline_at<=?", (fixed_reply(cfg), now))
+        # Only questions sent to the assistant wait, so a timeout means it's still working: tell the voice to
+        # ask again rather than give the standard reply (John, 2026-12-15). Only once in a row: if the voice's
+        # previous question on this call also timed out, the caller gets the standard reply, so nobody is
+        # left holding through question after question.
+        for r in db.query("SELECT id, call_id FROM call_questions WHERE status='waiting' AND deadline_at<=?", (now,)):
+            prev = db.one("SELECT outcome, reply_text FROM call_questions WHERE call_id=? AND id<? "
+                          "ORDER BY id DESC LIMIT 1", (r["call_id"], r["id"]))
+            slow = slow_reply(cfg)
+            again = prev is not None and prev["outcome"] == "timeout" and prev["reply_text"] == slow
+            text = fixed_reply(cfg, db, r["call_id"]) if again else slow
+            db.execute("UPDATE call_questions SET status='ready', outcome='timeout', reply_text=? "
+                       "WHERE id=? AND status='waiting'", (text, r["id"]))
         db.execute("UPDATE call_questions SET status='failed', outcome='expired', settled_at=? "
                    "WHERE status IN ('waiting','ready') AND expires_at<=?", (now, now))
         due = db.query("SELECT id FROM call_questions WHERE status='ready' OR (status='pushing' AND claimed_at<?) "

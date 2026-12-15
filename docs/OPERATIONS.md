@@ -150,6 +150,13 @@ v0.22.2: the Call script page now fills {owner}, {assistant} and {voice} from Se
 AgentLine (versions 8 and 9 had reached AgentLine with the braces left in, 17:06 to 17:12). Version 10 carries the
 same "ask in that same turn" line for incoming calls. After renaming anyone in Settings, publish the Call script
 again; until then the page reports that AgentLine's copy differs.
+Second live booking (outgoing call 6): the voice asked Dante at once this time, but the booking took 41 s and
+missed the 40 s wait (AgentLine itself stops waiting at about 45 s), so the voice got the standard reply ("nothing
+can be looked up") and stalled until the owner asked again. v0.22.3: a question the assistant was asked but didn't
+answer in time gets "Reply when {assistant} is still working" (Settings > Calls > Questions during calls): the
+voice asks the caller to hold and asks again when they answer; the assistant answers that newer question. Only
+once in a row: if the next question also times out, the caller gets the standard reply. Most questions per call
+still applies.
 
 ## Outgoing calls (v0.17.0+)
 

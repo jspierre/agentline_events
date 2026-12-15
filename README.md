@@ -162,6 +162,9 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   (it had said "let me save that" and gone quiet). Published live as version 2 of those instructions.
 - v0.22.2: the Call script page fills {owner}, {assistant} and {voice} with the names in Settings when it
   publishes to AgentLine (versions here keep the placeholders). Publish again after renaming.
+- v0.22.3: when Dante is asked mid-call but doesn't answer in time, the voice is told he's still working and
+  asks again once the caller answers (setting "Reply when Dante is still working"). Only once in a row; then the
+  standard reply. A late answer tells Dante to answer the voice's next question.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens
