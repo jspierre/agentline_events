@@ -345,8 +345,13 @@ to call.outgoing), calls and spend in the last 24 h against the limit and cap, w
 Approvals, where held calls are approved or declined), waiting to try again, on a call now. Calls page: "Calls
 Dante asked for" (last 100: who, why, status and result, tries, cost) with Hang up / Cancel. place_call's
 description names the phone voice from the setting and lists the call.outgoing stages. Go-live steps are in
-OPERATIONS.md, "Outgoing calls". Still to do with John: switch on, connector refresh, Dante's subscription and
-instructions, the live exit test (including whether AgentLine's hang-up ends an outgoing call).
+OPERATIONS.md, "Outgoing calls".
+
+**Live (2026-12-15).** John switched outgoing calls on, refreshed the connector, had Dante subscribe to
+call.outgoing and updated his instructions and the incoming Call script. Exit test: Dante had Damon call John
+(answered, 51 s, a mid-call question went to Dante, result matched from call.completed); John pressed Hang up
+on the Calls page and the call disconnected at once. So AgentLine's hang-up works on outgoing calls, unlike
+the 2026-12-12 tests on incoming calls from Drop contacts. Outgoing calls C0-C4: done.
 
 Install / uninstall: nothing new outside the folder (new tables come from migrations; the uninstall already
 drops the database). Each phase is tested and checked on a scratch install and uninstall as usual.

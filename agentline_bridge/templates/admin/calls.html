@@ -1,7 +1,7 @@
 {% extends "admin/base.html" %}{% block body %}<h1>Calls</h1>
 <h2>Calls {{ assistant }} asked for</h2>
 <p class="muted">Placed by the phone voice for {{ assistant }} (place_call). Held calls are decided on <a href="{{ url_for('admin.approvals') }}">Approvals</a>.
-Hang up asks AgentLine to end a call in progress (best effort).</p>
+Hang up asks AgentLine to end a call in progress; on these calls it disconnects at once (tested 2026-12-15).</p>
 <table><tr><th>Asked</th><th>To</th><th>Why</th><th>Status</th><th>Tries</th><th>Cost</th><th></th></tr>
 {% for o in outgoing %}<tr><td>{{ o.created_at|ts }}</td>
 <td>{% if o.contact_id %}<a href="{{ url_for('admin.contact_page', contact_id=o.contact_id) }}">{{ o.name or o.contact_id }}</a>{% else %}{{ o.contact_name or '' }}{% endif %}<br><span class="muted small">{{ o.to_number|phone }}</span></td>
