@@ -164,7 +164,20 @@ def dashboard(user):
         return redirect(url_for("admin.dashboard"))
     return render_template("admin/dashboard.html", user=user, subs=subs, counts=counts, receipts=receipts,
                            dead=dead, worker_ok=worker_alive(db), cfg=cfg, acct=billing.account(cfg),
-                           alerts=alerts_mod.active(db), backups=backup_mod.list_backups(cfg)[:1])
+                           alerts=alerts_mod.active(db), backups=backup_mod.list_backups(cfg)[:1],
+                           out=_outgoing_summary(cfg, db, now))
+
+
+def _outgoing_summary(cfg, db, now):
+    """Outgoing calls on the dashboard (John, 2026-12-15): use against the limits, waiting work."""
+    from . import outgoing_calls as OC
+    n = {r["status"]: r["c"] for r in db.query("SELECT status, COUNT(*) c FROM outgoing_calls WHERE status IN "
+                                               "('held','retry_wait','in_call','dialling') GROUP BY status")}
+    subscribed = bool(db.one("SELECT id FROM subscriptions WHERE name='call.outgoing' AND status='active' AND "
+                             "(expires_at IS NULL OR expires_at>?)", (now,)))
+    return {"calls": OC.calls_last_day(db, now), "spent": OC.spent_last_day_cents(db, now) / 100,
+            "held": n.get("held", 0), "retrying": n.get("retry_wait", 0),
+            "live": n.get("in_call", 0) + n.get("dialling", 0), "subscribed": subscribed}
 
 
 @admin_bp.get("/subscriptions")
@@ -379,8 +392,24 @@ def calls(user):
     rows = db.query("SELECT * FROM call_hangups ORDER BY id DESC LIMIT 200")
     questions = db.query("SELECT q.*, c.name AS contact_name FROM call_questions q LEFT JOIN contacts c "
                          "ON c.id=q.contact_id ORDER BY q.id DESC LIMIT 100")
+    outgoing = db.query("SELECT o.*, c.name FROM outgoing_calls o LEFT JOIN contacts c ON c.id=o.contact_id "
+                        "ORDER BY o.id DESC LIMIT 100")
     return render_template("admin/calls.html", user=user, rows=rows, questions=questions,
-                           mode=cfg.call_question_mode, subscribed=_subscribed(db, cfg))
+                           mode=cfg.call_question_mode, subscribed=_subscribed(db, cfg), outgoing=outgoing)
+
+
+@admin_bp.post("/calls/outgoing/<int:oc_id>/hangup")
+@login_required
+def outgoing_hangup(user, oc_id):
+    from . import outgoing_calls as OC
+    cfg, db = _ctx()
+    try:
+        r = OC.cancel(db, cfg, oc_id, "admin:" + user["username"])
+        flash("Hang-up requested from AgentLine." if r["status"] == "hangup_requested" else "Cancelled.")
+    except OC.CallRefused as e:
+        flash(f"Nothing to stop: {e}")
+    auth.audit(db, user["username"], "outgoing_call.hangup", {"id": oc_id}, _ip())
+    return redirect(url_for("admin.calls"))
 
 
 @admin_bp.get("/audit")

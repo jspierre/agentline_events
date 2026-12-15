@@ -120,6 +120,27 @@ passed to Dante, and you get one email. The OWNER number is never limited; STOP 
 The patterns catch obvious attempts, not every clever one: they are a safety net beside Dante's own
 instructions.
 
+## Outgoing calls (v0.17.0+)
+
+Dante asks the phone voice to call someone with `place_call`; the call happens on AgentLine and Dante is not on
+the line. Off until switched on (Settings > Calls > Outgoing calls). Who is called without asking you: Active
+contacts with "May call" on, inside calling hours, under the daily limit and spending cap. Everything else is
+held for you (text APPROVED/REJECT with the code, or Approvals). OPT OUT, Reject and Drop are never called.
+Dashboard: use against the limits; Calls page: every call, with Hang up / Cancel.
+
+Go-live:
+1. Settings > Calls > Outgoing calls: switch on. Check the names (General > Your assistant), the opening words,
+   calling hours, tries, and where results go.
+2. ChatGPT > Settings > Connectors: refresh "Dante Bridge" so Dante sees place_call and cancel_call.
+3. Ask Dante to subscribe to `call.outgoing` (the dashboard warns while he isn't).
+4. Add to Dante's instructions: "To have someone phoned, use place_call with a contact_id, a one-line purpose
+   and a brief of what the phone voice may say. Business calls go through Call4Me. Follow results through
+   call.outgoing; answer the phone voice's call.question at once, using outgoingCall for context. If a caller
+   is returning one of your calls (recentOutgoingCalls), give that call's context so the voice carries on."
+5. Optional: in the incoming Call script, tell the voice to ask for help when a caller says they're returning
+   a call it has no note about.
+6. Test: have Dante call you; hang up from the Calls page during the call to check AgentLine's hang-up.
+
 ## Removing the AgentLine plugin from ChatGPT (v0.9.0+)
 
 1. ChatGPT > Settings > Connectors: refresh "Dante Bridge" so Dante sees the new tools (send_sms,

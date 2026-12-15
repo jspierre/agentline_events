@@ -11,6 +11,15 @@
 <div class="stat">{% if backups %}<b class="ok">{{ backups[0].mtime|ts }}</b><span>Last backup ({{ (backups[0].bytes / 1024)|round|int }} KB)</span>{% else %}<b class="{{ 'warn' if cfg.backup_enabled else 'muted' }}">None yet</b><span>Last backup{% if cfg.backup_enabled %} (daily at {{ cfg.backup_hour }}:00){% else %} (off){% endif %}</span>{% endif %}</div>
 <div class="stat"><b class="{{ 'ok' if cfg.agentline_webhook_enabled else 'muted' }}">{{ 'On' if cfg.agentline_webhook_enabled else 'Off' }}</b><span>AgentLine receiver</span></div>
 </div>
+<h2>Outgoing calls <a class="small" href="{{ url_for('admin.calls') }}">Calls</a></h2>
+<div class="grid">
+<div class="stat"><b class="{{ 'ok' if cfg.outgoing_calls_enabled else 'muted' }}">{{ 'On' if cfg.outgoing_calls_enabled else 'Off' }}</b><span>{{ assistant }} may place calls{% if cfg.outgoing_calls_enabled and not out.subscribed %} <span class="warn">(not subscribed to call.outgoing, so results won't reach {{ assistant }})</span>{% endif %}</span></div>
+<div class="stat"><b class="{{ 'warn' if out.calls >= cfg.call_out_per_day }}">{{ out.calls }} / {{ cfg.call_out_per_day }}</b><span>Calls in the last 24 h (retries count)</span></div>
+<div class="stat"><b class="{{ 'warn' if out.spent >= cfg.call_out_daily_cap }}">${{ '%.2f'|format(out.spent) }} / ${{ '%.2f'|format(cfg.call_out_daily_cap) }}</b><span>Spent on calls in the last 24 h (estimate while a call is on)</span></div>
+<div class="stat"><b class="{{ 'warn' if out.held }}"><a href="{{ url_for('admin.approvals') }}">{{ out.held }}</a></b><span>Waiting for your approval</span></div>
+<div class="stat"><b>{{ out.retrying }}</b><span>Waiting to try again</span></div>
+<div class="stat"><b>{{ out.live }}</b><span>On a call now</span></div>
+</div>
 <h2>AgentLine account <a class="small" href="{{ url_for('admin.dashboard', refresh_balance=1) }}">Refresh</a></h2>
 {% if acct.ok %}{% set a = acct.data %}
 <div class="grid">

@@ -340,6 +340,14 @@ phone reach Dante as a question.
 calls with approve / cancel, recent outgoing calls. Then Dante's instructions, a ChatGPT connector refresh,
 and John's live exit test.
 
+**C4 as built (v0.20.0).** Dashboard "Outgoing calls": the switch (with a warning when nobody is subscribed
+to call.outgoing), calls and spend in the last 24 h against the limit and cap, waiting for approval (links to
+Approvals, where held calls are approved or declined), waiting to try again, on a call now. Calls page: "Calls
+Dante asked for" (last 100: who, why, status and result, tries, cost) with Hang up / Cancel. place_call's
+description names the phone voice from the setting and lists the call.outgoing stages. Go-live steps are in
+OPERATIONS.md, "Outgoing calls". Still to do with John: switch on, connector refresh, Dante's subscription and
+instructions, the live exit test (including whether AgentLine's hang-up ends an outgoing call).
+
 Install / uninstall: nothing new outside the folder (new tables come from migrations; the uninstall already
 drops the database). Each phase is tested and checked on a scratch install and uninstall as usual.
 

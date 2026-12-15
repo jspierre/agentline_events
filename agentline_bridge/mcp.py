@@ -258,14 +258,17 @@ OUTGOING_CALL_TOOLS = [  # shown only while John has outgoing calls switched on 
     {
         "name": "place_call",
         "title": "Have the phone voice call someone",
-        "description": "Have AgentLine's phone voice call one of John's contacts for you; you are not on the line. "
+        "description": "Have {voice}, AgentLine's phone voice, call one of John's contacts for you; you are not on the line. "
                        "Give contact_id (preferred; to picks one of its numbers) or to (a number: John must "
                        "approve, and it becomes a contact). purpose: one line, why you are calling. brief: what the "
                        "voice needs to know and may say (it shares only this; private details follow the same "
                        "rules as texts). language: a locale such as es-419 when the person speaks another "
-                       "language. Results: 'dialling' (calling now; the transcript comes as a call.completed "
-                       "event), 'held' (waiting for John's approval: holdReasons say why; you get a call.outgoing "
-                       "event when he decides or it expires). Errors: disabled, opted_out, contact_not_allowed, "
+                       "language. Results: 'dialling' (calling now), 'held' (waiting for John's approval: "
+                       "holdReasons say why). Subscribe to call.outgoing to follow it: approved, declined, expired, "
+                       "retry_scheduled (no answer; {voice} tries again later), completed (the transcript also comes "
+                       "as call.completed with outgoingCallId, if John routes results to you), voicemail_left, "
+                       "no_answer (all tries used). During the call {voice}'s questions reach you as call.question "
+                       "with direction 'outbound'. Errors: disabled, opted_out, contact_not_allowed, "
                        "private_detail (leave that detail out), already_requested (a call to this number is "
                        "waiting or in progress), call_failed, invalid. Business calls go through Call4Me, not "
                        "this tool. Costs money and reaches a real person: call only when John asked for it or "
@@ -354,7 +357,7 @@ class McpHandler:
         return {"events": list(ev.CATALOG.values())}
 
     def tools(self) -> list:
-        return _named(self._tools(), self.cfg.assistant_name)
+        return _named(self._tools(), self.cfg.assistant_name, self.cfg.voice_name)
 
     def _tools(self) -> list:
         access = getattr(self.cfg, "dante_contacts_access", "read_write")
@@ -533,14 +536,14 @@ class McpHandler:
                 "structuredContent": result, "isError": False}
 
 
-def _named(obj, name: str):
-    """Fill {assistant} with the configured assistant name in tool descriptions and instructions."""
+def _named(obj, name: str, voice: str = "the phone voice"):
+    """Fill {assistant} and {voice} with the configured names (both settings) in tool descriptions."""
     if isinstance(obj, str):
-        return obj.replace("{assistant}", name)
+        return obj.replace("{assistant}", name).replace("{voice}", voice)
     if isinstance(obj, list):
-        return [_named(x, name) for x in obj]
+        return [_named(x, name, voice) for x in obj]
     if isinstance(obj, dict):
-        return {k: _named(v, name) for k, v in obj.items()}
+        return {k: _named(v, name, voice) for k, v in obj.items()}
     return obj
 
 

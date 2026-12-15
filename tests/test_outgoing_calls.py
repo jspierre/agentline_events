@@ -618,3 +618,58 @@ class QuestionsOnOurCalls(CallBase):
         self.assertIn("never offer to take a message", q["reply_text"])
         self.assertEqual(Q.fixed_reply(self.cfg, self.db, res["callId"]), q["reply_text"])
         self.assertIn("take a message", Q.fixed_reply(self.cfg))  # incoming calls keep John's reply
+
+
+# --- C4: dashboard and the Calls page ---------------------------------------------------------------------
+
+class Dashboard(TG.Panel):
+    test_approvals_page_and_buttons = test_status_change_in_edit_form_resolves = None
+
+    def test_dashboard_calls_page_and_hangup(self):
+        self.cfg.outgoing_calls_enabled = True
+        dial = FakeDial()
+        for target, attr, fake in ((OC, "agentline_post", dial),
+                                   (billing, "account", lambda cfg, refresh=False: {"ok": False}),
+                                   (CS, "agentline_call", lambda *a, **k: None)):
+            p = mock.patch.object(target, attr, fake)
+            p.start()
+            self.addCleanup(p.stop)
+        page = self.c.get("/admin/").get_data(as_text=True)
+        self.assertIn("0 / 10", page)
+        self.assertIn("$0.00 / $5.00", page)
+        self.assertIn("not subscribed to call.outgoing", page)
+        ann = C.create(self.db, {"name": "Ann Lee", "phones": [ANN], "may_call": True}, "admin:test")
+        res = OC.place_call(self.db, self.cfg, contact_id=ann["id"], purpose="Ask about <i>Friday</i>",
+                            brief="Short.")
+        held = OC.place_call(self.db, self.cfg, to=NEW, name="Pat Doe", purpose="Hello", brief="Hi.")
+        page = self.c.get("/admin/").get_data(as_text=True)
+        self.assertIn("1 / 10", page)
+        calls = self.c.get("/admin/calls").get_data(as_text=True)
+        self.assertIn("Ask about &lt;i&gt;Friday&lt;/i&gt;", calls)
+        self.assertIn("Hang up", calls)
+        self.assertIn("Cancel", calls)
+        self.c.post(f"/admin/calls/outgoing/{res['outgoingCallId']}/hangup",
+                    data={"csrf_token": self.tok("/admin/calls")})
+        self.assertEqual(dial.posts[-1], (f"/v1/calls/{res['callId']}/hangup", None))
+        self.c.post(f"/admin/calls/outgoing/{held['outgoingCallId']}/hangup",
+                    data={"csrf_token": self.tok("/admin/calls")})
+        self.assertEqual(OC.get(self.db, held["outgoingCallId"])["status"], "canceled")
+        self.assertEqual(self.c.post("/admin/calls/outgoing/1/hangup").status_code, 400)  # no CSRF token
+
+
+import tempfile  # noqa: E402
+import unittest  # noqa: E402
+
+from tests.helpers import make_config  # noqa: E402
+
+
+class ToolNames(unittest.TestCase):
+    def test_voice_name_comes_from_the_setting(self):
+        from agentline_bridge.mcp import McpHandler
+        with tempfile.TemporaryDirectory() as d:
+            cfg = make_config(d, outgoing_calls_enabled=True, voice_name="Rex", assistant_name="Max")
+            h = McpHandler(cfg, mock.Mock(), mock.Mock())
+            desc = next(x for x in h.tools() if x["name"] == "place_call")["description"]
+            self.assertIn("Have Rex, AgentLine's phone voice", desc)
+            self.assertNotIn("{voice}", desc)
+            self.assertNotIn("Damon", desc)

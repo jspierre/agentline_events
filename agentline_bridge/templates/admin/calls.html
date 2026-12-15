@@ -1,4 +1,15 @@
 {% extends "admin/base.html" %}{% block body %}<h1>Calls</h1>
+<h2>Calls {{ assistant }} asked for</h2>
+<p class="muted">Placed by the phone voice for {{ assistant }} (place_call). Held calls are decided on <a href="{{ url_for('admin.approvals') }}">Approvals</a>.
+Hang up asks AgentLine to end a call in progress (best effort).</p>
+<table><tr><th>Asked</th><th>To</th><th>Why</th><th>Status</th><th>Tries</th><th>Cost</th><th></th></tr>
+{% for o in outgoing %}<tr><td>{{ o.created_at|ts }}</td>
+<td>{% if o.contact_id %}<a href="{{ url_for('admin.contact_page', contact_id=o.contact_id) }}">{{ o.name or o.contact_id }}</a>{% else %}{{ o.contact_name or '' }}{% endif %}<br><span class="muted small">{{ o.to_number|phone }}</span></td>
+<td class="small">{{ o.purpose }}</td>
+<td>{{ o.status|replace('_',' ') }}{% if o.result %} · {{ o.result|replace('_',' ') }}{% endif %}{% if o.status == 'retry_wait' and o.next_try_at %}<br><span class="muted small">next {{ o.next_try_at|ts }}</span>{% endif %}{% if o.decided_by %}<br><span class="muted small">by {{ o.decided_by.replace('admin:','') }}</span>{% endif %}</td>
+<td>{{ o.tries }}</td><td>${{ '%.2f'|format((o.cost_cents or 0) / 100) }}</td>
+<td>{% if o.status in ('in_call','dialling','retry_wait','held','approved') %}<form class="inline" method="post" action="{{ url_for('admin.outgoing_hangup', oc_id=o.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>{{ 'Hang up' if o.status in ('in_call','dialling') else 'Cancel' }}</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">None yet.</td></tr>{% endfor %}</table>
 <h2>Questions from the phone voice</h2>
 <p class="muted">When a caller asks something the call script doesn't cover, AgentLine's phone voice asks for an answer while the caller waits.
 Now: {% if mode == 'assistant' %}{{ assistant }} is asked first; the standard reply is used if there's no answer in time.
