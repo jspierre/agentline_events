@@ -141,6 +141,11 @@ Dante fetched the instructions (scheduling.rules granted), offered three specifi
 the rules, and noted the time chosen. As asked for a test, he booked nothing, so appointment_booked and
 the owner's notice haven't run live yet. To check them: after a real booking, look for scheduling.booked
 in the audit log and an "appt:" row in the SMS/email outbox.
+Live booking (2026-12-15, outgoing call 5): booked in the owner's calendar; scheduling.booked logged, text and
+email notice sent. But after the owner said yes, the voice said "let me save that" and went quiet for about a
+minute and a half without asking Dante; it asked only when the owner said "did you save it?". v0.22.1 adds a rule
+to the outgoing-call instructions (published as version 2): ask the assistant in the same turn as soon as they agree.
+The incoming Call script needs the same line; the owner adds it there (it is pushed to AgentLine).
 
 ## Outgoing calls (v0.17.0+)
 

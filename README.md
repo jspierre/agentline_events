@@ -158,6 +158,8 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 - Appointments (v0.22.0): "Allow Dante to schedule appointments for me" with private instructions, under
   Settings > Private details. Dante books with his own calendar connector for contacts allowed private
   details; tools get_scheduling_rules and appointment_booked; you're told of each booking.
+- v0.22.1: the outgoing-call instructions tell the phone voice to ask Dante as soon as the person agrees
+  (it had said "let me save that" and gone quiet). Published live as version 2 of those instructions.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

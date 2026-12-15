@@ -134,6 +134,11 @@ class Panel(TG.Panel):
         actions = [r["action"] for r in self.db.query("SELECT action FROM audit_log WHERE action LIKE 'outgoing_script.%'")]
         self.assertEqual(len(actions), 2)
 
+    def test_default_says_to_ask_when_they_agree(self):
+        # John 2026-12-15: the voice said "let me save that" and went quiet instead of asking Dante.
+        self.assertIn("ask {assistant} in that same turn", OS.DEFAULT_PROMPT)
+        self.assertEqual(OS.check(OS.DEFAULT_PROMPT), OS.DEFAULT_PROMPT)
+
     def test_settings_page_and_new_contact_form(self):
         page = self.c.get("/admin/settings").get_data(as_text=True)
         for text in ("Let Dante place calls", "Phone voice&#39;s name (AgentLine agent)", "Chat assistant&#39;s name (ChatGPT)", "Opening words: introduction set to Never", "Calling hours start",
