@@ -256,6 +256,23 @@ lag, the intro, a mid-call question (does `call.utterance` arrive for outbound c
 voicemail behaviour and what `call.completed` reports for voicemail / no answer / busy, hang-up on an
 outgoing call.
 
+**C0 results (2026-12-15).** Three calls placed with the API key and a per-call prompt and greeting:
+- 555 test line: works; AgentLine used our greeting and prompt; `call.completed` reached the gateway (test=true).
+  No "AI assistant calling on behalf of" notice is spoken on API-key calls, so our greeting is the only
+  disclosure.
+- Real call to John (81 s, answered): greeting and brief followed. The voice said goodbye but did not end the
+  call; John ended it. A question it could not answer arrived as `call.utterance` through our webhook, so
+  mid-call questions work on outgoing calls. The gateway gave the standard reply (it could not match the callee
+  yet), and the voice then fell back to the incoming-call wording ("John isn't available ... take a message").
+  Outgoing calls need their own standard reply and must tell the voice it is calling, not answering. Hang-up
+  on an outgoing call was not tested (the call ended first).
+- Voicemail call (not answered): AgentLine reached voicemail and left a message generated from the prompt
+  ("Hi, this is Dante. Sorry I missed you. Please call me back at this number..."; the G6 script's
+  voicemail_message is empty). It reported status `no-answer` and the webhook `call.no-answer` (acknowledged
+  but not forwarded today), with answered_at empty. A voicemail is told apart from a plain no-answer only by an
+  agent turn in the transcript, so C3 reads the transcript to decide "voicemail left, stop" or "retry".
+- Still to test in C3: hang-up of a live outgoing call (for the maximum length), and busy / declined calls.
+
 **C1 - data and settings.** Migration: `outgoing_calls` table (contact or number, purpose, brief, status,
 attempts, next try, call ids, cost, approval link); new contacts default to "may call" off. Settings (new "Outgoing calls" section
 with the nav): master switch, calls per day, spending cap, maximum length, calling-hours checkbox and own
