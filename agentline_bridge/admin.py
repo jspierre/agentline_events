@@ -308,6 +308,69 @@ def call_script_restore(user, version_id):
     return redirect(url_for("admin.call_script"))
 
 
+# --- Outgoing calls: the instructions for calls the assistant places (John, 2026-12-15) ------------------
+
+def _outgoing_preview(cfg, db, text):
+    """A filled-in example so John sees what the voice gets."""
+    from . import outgoing_scripts as OS
+    sample = {"name": "Alex Example", "introduction_needed": "short"}
+    try:
+        prompt = OS.render(cfg, db, {"system_prompt": text}, sample, "Ask whether Saturday at 2 pm still works.",
+                           "Saturday 2 pm at the usual place. If it doesn't work, ask for another time this weekend.")
+    except Exception:
+        prompt = ""
+    return {"greeting": OS.opening_words(cfg, db, sample), "prompt": prompt}
+
+
+@admin_bp.route("/calls/outgoing-script", methods=["GET", "POST"])
+@login_required
+def outgoing_script(user):
+    from . import outgoing_scripts as OS
+    cfg, db = _ctx()
+    error, text = None, None
+    if request.method == "POST":
+        text = request.form.get("system_prompt", "")
+        try:
+            row = OS.publish(db, text, request.form.get("note", ""), "admin:" + user["username"])
+            flash(f"Published as version {row['version']}. It applies from the next call {cfg.assistant_name} places.")
+            return redirect(url_for("admin.outgoing_script"))
+        except OS.ScriptError as e:
+            error = str(e)
+    cur = OS.current(db)
+    shown = text if text is not None else cur["system_prompt"]
+    return render_template("admin/outgoing_script.html", user=user, cur=cur, text=shown, error=error,
+                           versions=OS.versions(db), fields=OS.FIELDS, limit=OS.LIMIT,
+                           preview=_outgoing_preview(cfg, db, cur["system_prompt"]),
+                           enabled=cfg.outgoing_calls_enabled), (400 if error else 200)
+
+
+@admin_bp.get("/calls/outgoing-script/<int:version_id>")
+@login_required
+def outgoing_script_version(user, version_id):
+    from . import outgoing_scripts as OS
+    _, db = _ctx()
+    row = OS.get_version(db, version_id)
+    if not row:
+        abort(404)
+    prev = db.one("SELECT * FROM outgoing_call_scripts WHERE version<? ORDER BY version DESC", (row["version"],))
+    cur = OS.current(db)
+    return render_template("admin/outgoing_script_version.html", user=user, row=row, prev=dict(prev) if prev else None,
+                           lines=OS.diff(dict(prev) if prev else None, row), is_current=cur["id"] == row["id"])
+
+
+@admin_bp.post("/calls/outgoing-script/<int:version_id>/restore")
+@login_required
+def outgoing_script_restore(user, version_id):
+    from . import outgoing_scripts as OS
+    _, db = _ctx()
+    try:
+        row = OS.restore(db, version_id, "admin:" + user["username"])
+        flash(f"Restored: published as version {row['version']}.")
+    except OS.ScriptError as e:
+        flash(f"Not restored: {e}")
+    return redirect(url_for("admin.outgoing_script"))
+
+
 @admin_bp.get("/calls")
 @login_required
 def calls(user):
@@ -600,7 +663,8 @@ def _save_contact(user, contact_id=None):
                 c = gatekeeper.set_status(db, cfg, contact_id, status, actor)  # resolves an open approval
         else:
             c = contacts_mod.create(db, data, actor, country_code=cfg.default_country_code,
-                                    introduction_default=cfg.introduction_default)
+                                    introduction_default=cfg.introduction_default,
+                                    may_call_default=cfg.new_contact_may_call)
     except contacts_mod.ContactError as e:
         form = {**data, "id": contact_id, "phones_text": request.form.get("phones", ""),
                 "emails_text": request.form.get("emails", ""), "tags_text": request.form.get("tags", ""),
@@ -624,7 +688,8 @@ def _save_contact(user, contact_id=None):
 def contact_new(user):
     if request.method == "POST":
         return _save_contact(user)
-    blank = {"preferred_channel": "any", "trust_level": "normal", "may_text": True, "may_call": True,
+    blank = {"preferred_channel": "any", "trust_level": "normal", "may_text": True,
+             "may_call": _ctx()[0].new_contact_may_call,
              "status": "active", "introduction_needed": _ctx()[0].introduction_default}
     return render_template("admin/contact.html", user=user, c=_contact_form_view(blank), existing=None, history=[],
                            fmt=contacts_mod.format_phone, mod=contacts_mod)

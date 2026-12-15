@@ -241,7 +241,7 @@ contacts = Table(
     Column("voice_notes", Text),                           # G6: John's; the phone voice sees them (contact facts)
     Column("voice_notes_error", String(255)),
     Column("may_text", Boolean, nullable=False, server_default="1"),
-    Column("may_call", Boolean, nullable=False, server_default="1"),
+    Column("may_call", Boolean, nullable=False, server_default="0"),   # new contacts: off (John, 2026-12-15)
     Column("may_share_private", Boolean, nullable=False, server_default="0"),
     Column("trust_level", String(8), nullable=False, server_default="normal"),
     Column("is_owner", Boolean, nullable=False, server_default="0"),  # at most one; set by John only
@@ -420,4 +420,61 @@ live_calls = Table(                                          # caller of a call 
     Column("call_id", String(80), primary_key=True),
     Column("from_number", String(20), nullable=False),
     Column("started_at", Ts, nullable=False),
+)
+
+# --- Outgoing calls (John, 2026-12-15; outgoing_calls.py) ------------------------------------------------
+
+outgoing_call_scripts = Table(                               # versions of the instructions for calls Dante places
+    "outgoing_call_scripts", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("version", Integer, nullable=False, unique=True),
+    Column("system_prompt", Text, nullable=False),
+    Column("note", String(255)),
+    Column("source", String(16), nullable=False),          # default | panel | rollback
+    Column("created_at", Ts, nullable=False),
+    Column("created_by", String(64), nullable=False),
+)
+
+outgoing_calls = Table(                                      # one call Dante asked for, with all its tries
+    "outgoing_calls", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32)),                       # NULL until a bare number is approved
+    Column("to_number", String(20), nullable=False),
+    Column("purpose", String(255), nullable=False),
+    Column("brief", Text),
+    Column("language", String(16)),
+    # held | approved | dialling | in_call | retry_wait | done | declined | expired | refused | canceled | failed
+    Column("status", String(16), nullable=False),
+    Column("result", String(16)),                           # answered | voicemail | no_answer | busy | failed
+    Column("hold_reasons", String(255)),                    # comma-separated: approval_needed, unknown_number, ...
+    Column("code", String(8)),                              # John's approval code for this call
+    Column("decided_at", Ts),
+    Column("decided_by", String(80)),
+    Column("tries", Integer, nullable=False, server_default="0"),
+    Column("next_try_at", Ts),
+    Column("expires_at", Ts),                               # held: when the request lapses
+    Column("script_version", Integer),
+    Column("cost_cents", Integer, nullable=False, server_default="0"),
+    Column("created_at", Ts, nullable=False),
+    Column("updated_at", Ts, nullable=False),
+    Index("outgoing_calls_due", "status", "next_try_at"),
+    Index("outgoing_calls_contact", "contact_id", "created_at"),
+    Index("outgoing_calls_created", "created_at"),
+)
+
+outgoing_call_tries = Table(                                 # each dial of an outgoing call
+    "outgoing_call_tries", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("outgoing_call_id", Integer, nullable=False),
+    Column("try_no", Integer, nullable=False),
+    Column("call_id", String(80)),                          # AgentLine's call id
+    Column("started_at", Ts, nullable=False),
+    Column("ended_at", Ts),
+    Column("status", String(16), nullable=False),           # dialling | in_progress | answered | voicemail | no_answer | busy | failed
+    Column("duration_s", Integer),
+    Column("cost_cents", Integer),
+    Column("http_status", Integer),
+    Column("error", String(255)),
+    Index("outgoing_call_tries_call", "outgoing_call_id", "try_no"),
+    Index("outgoing_call_tries_call_id", "call_id"),
 )

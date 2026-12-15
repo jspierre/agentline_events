@@ -25,12 +25,15 @@ from .db import Database
 REFRESH_EVERY_S = 3.0
 _EMAIL_RE = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
+# Placeholders a spoken call introduction may use (outgoing calls, John 2026-12-15).
+GREETING_FIELDS = ("first_name", "name", "voice", "assistant", "owner")
+_PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 
 
 @dataclass(frozen=True)
 class Setting:
     name: str                # Config attribute and database key
-    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url | urls | words | sms | voice
+    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url | urls | words | sms | voice | greeting
     label: str
     help: str = ""
     section: str = ""       # set from LAYOUT below
@@ -210,6 +213,53 @@ SETTINGS: list[Setting] = [
                                 "you need it."),
     Setting("default_country_code", "choice", "Country code for numbers typed without +", advanced=True, choices={"1": "+1 (US and Canada)", "44": "+44 (UK)", "33": "+33 (France)",
                                     "49": "+49 (Germany)", "52": "+52 (Mexico)"}),
+    # --- Outgoing calls (John, 2026-12-15) ---------------------------------------------------------------
+    Setting("voice_name", "name", "The phone voice's name",
+            help="What AgentLine's phone voice calls itself on calls {assistant} places ({voice} in the opening "
+                 "words and instructions). {assistant} stays the one it asks for information. The script for "
+                 "incoming calls (Call script) sets its own wording."),
+    Setting("outgoing_calls_enabled", "bool", "Let {assistant} place calls",
+            help="Off: {assistant}'s call tool refuses every call. On: Active contacts with \"may call\" are called at "
+                 "once; every other call waits for your approval (text or email, as for texts)."),
+    Setting("call_out_routing", "choice", "Where the results of {assistant}'s calls go",
+            choices={"same": "The same as incoming calls", "dante": "Send to {assistant} (ChatGPT)",
+                     "email": "Email to me only", "both": "Both: email me and send to {assistant}"},
+            help="{assistant} is always told when a call is held, approved, declined, retried or left on voicemail."),
+    Setting("call_out_per_day", "int", "Most calls {assistant} places per day", min=0, max=200,
+            help="Counted over the last 24 hours, retries included. A call beyond this waits for your approval."),
+    Setting("call_out_daily_cap", "float", "Daily spending cap for calls", min=0, max=1000, unit="USD",
+            help="Today's call costs plus the most this call could cost (longest call x price a minute). A call "
+                 "that would go over it, or a low AgentLine balance, waits for you to add funds and approve it."),
+    Setting("call_out_rate", "float", "AgentLine's price a minute", min=0, max=10, unit="USD", advanced=True,
+            help="Used only to estimate costs for the cap. AgentLine charges the first minute in full."),
+    Setting("call_out_max_minutes", "int", "Longest call", min=1, max=60, unit="minutes",
+            help="The phone voice is told to wrap up before this, and the gateway asks AgentLine to end the call "
+                 "at the limit."),
+    Setting("call_out_hold_expiry_h", "int", "A call waiting for approval expires after", min=1, max=72,
+            unit="hours", help="{assistant} is told when it expires."),
+    Setting("call_out_follow_quiet_hours", "bool", "Calling hours follow the texting quiet hours",
+            help="On: {assistant} may call outside the texting quiet hours (Texts > Quiet hours). Off: only "
+                 "between the calling hours below. A call outside the hours waits for your approval; you can "
+                 "approve it at any time."),
+    Setting("call_out_start", "time", "Calling hours start", help="24-hour time, e.g. 09:00. Used when calling "
+                                                                  "hours don't follow the texting quiet hours."),
+    Setting("call_out_end", "time", "Calling hours end", help="24-hour time, e.g. 20:00."),
+    Setting("call_out_tries", "int", "Tries in all when nobody answers", min=1, max=10,
+            help="The first call counts as one try. {assistant} is told each time another try is scheduled."),
+    Setting("call_out_retry_gap_min", "int", "Time between tries", min=5, max=1440, unit="minutes",
+            help="A try that would fall outside calling hours waits for the next calling hours."),
+    Setting("call_out_retry_after_voicemail", "bool", "Try again after leaving a voicemail",
+            help="Off: once AgentLine's voice has left a voicemail, there are no more tries."),
+    Setting("call_intro_full", "greeting", "Opening words: full introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Full. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
+    Setting("call_intro_short", "greeting", "Opening words: short introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Short. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
+    Setting("call_intro_none", "greeting", "Opening words: no introduction needed", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is None. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
+    Setting("call_intro_never", "greeting", "Opening words: introduction set to Never", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Never. You can use {first_name}, {name}, {voice} (the phone voice\'s name), {assistant} and {owner} (your first name).'),
+    Setting("call_out_question_reply", "voice", "Standard reply for the phone voice on {assistant}'s calls",
+            help="An instruction for the voice, not words it reads out. Used on calls {assistant} places when a "
+                 "question can't go to {assistant} or he doesn't answer in time (see Questions during calls)."),
+    Setting("new_contact_may_call", "bool", "New contacts may be called",
+            help="Whether \"{assistant} may call them\" starts on for a new contact. Changing it doesn't change "
+                 "existing contacts."),
     Setting("introduction_default", "choice", "Introduction for new contacts",
             choices={"full": "Full (who {assistant} is and who he works for)", "short": "Short (just his name)",
                      "none": "None (straight to the message)"},
@@ -284,7 +334,7 @@ SETTINGS: list[Setting] = [
     Setting("verification_cache_s", "int", "Remember verified callback URLs for", advanced=True, min=0, max=90 * 86400, unit="seconds"),
     Setting("secret_rotation_overlap_s", "int", "Old signing secret stays valid for", advanced=True, min=0, max=7 * 86400, unit="seconds"),
     Setting("event_retention_days", "int", "Keep message text and call transcripts for", min=1, max=3650, unit="days",
-            help="Events sent to {assistant} (texts and call transcripts), texts sent, emails, held messages and "
+            help="Events sent to {assistant} (texts and call transcripts), texts sent, emails, held messages, finished outgoing calls (with {assistant}'s notes for them) and "
                  "AgentLine webhook records older than this are deleted daily. Contacts and the audit log are kept. "
                  "Daily backups hold copies for as long as backups are kept, and AgentLine keeps its own history."),
     Setting("store_raw_webhooks", "bool", "Keep raw AgentLine webhook bodies", advanced=True,
@@ -325,11 +375,17 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ]),
     ("Calls", [
         ("Incoming calls", ["call_routing", "call_email_to"]),
-        ("Questions during calls", ["call_question_mode", "call_question_reply", "call_question_who",
-                                    "call_question_wait_s", "call_question_private", "call_question_max_per_call"]),
+        ("Questions during calls", ["call_question_mode", "call_question_reply", "call_out_question_reply",
+                                    "call_question_who", "call_question_wait_s", "call_question_private",
+                                    "call_question_max_per_call"]),
+        ("Outgoing calls", ["outgoing_calls_enabled", "voice_name", "call_out_routing", "call_out_per_day", "call_out_daily_cap",
+                            "call_out_max_minutes", "call_out_hold_expiry_h", "call_out_rate"]),
+        ("Calling hours", ["call_out_follow_quiet_hours", "call_out_start", "call_out_end"]),
+        ("Tries when nobody answers", ["call_out_tries", "call_out_retry_gap_min", "call_out_retry_after_voicemail"]),
+        ("Opening words on calls", ["call_intro_full", "call_intro_short", "call_intro_none", "call_intro_never"]),
     ]),
     ("People and privacy", [
-        ("Contacts", ["dante_contacts_access", "annotate_sender_contact", "history_visible",
+        ("Contacts", ["dante_contacts_access", "annotate_sender_contact", "history_visible", "new_contact_may_call",
                       "dante_may_edit_permissions", "default_country_code", "contacts_search_limit"]),
         ("Introductions", ["introduction_default", "introduction_full_days", "introduction_short_days"]),
         ("Trust", ["trust_hold_outgoing", "trust_hold_flagged", "trust_raise_on_approve"]),
@@ -450,6 +506,17 @@ def parse(s: Setting, raw: str):
             raise SettingError("keep it to 1000 characters")
         if any((ord(ch) < 32 and ch not in "\r\n") or ord(ch) == 127 for ch in v):
             raise SettingError("contains control characters")
+        return " ".join(v.split())
+    if s.kind == "greeting":
+        if not v:
+            raise SettingError("can't be empty")
+        if len(v) > 300:
+            raise SettingError("keep it to 300 characters")
+        if any((ord(ch) < 32 and ch not in "\r\n\t") or ord(ch) == 127 for ch in v):
+            raise SettingError("contains control characters")
+        unknown = [m for m in _PLACEHOLDER_RE.findall(v) if m not in GREETING_FIELDS]
+        if unknown or v.count("{") != v.count("}"):
+            raise SettingError("use only {first_name}, {name}, {voice}, {assistant} and {owner} in braces")
         return " ".join(v.split())
     if s.kind == "sms":
         if not v:

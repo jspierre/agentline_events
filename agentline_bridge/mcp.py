@@ -453,7 +453,8 @@ class McpHandler:
                 if len(found) > 1:
                     result["otherMatches"] = [C.summary(c) for c in found[1:]]
             elif name == "create_contact":
-                c = C.create(db, args, "dante", introduction_default=cfg.introduction_default, **opts)
+                c = C.create(db, args, "dante", introduction_default=cfg.introduction_default,
+                             may_call_default=cfg.new_contact_may_call, **opts)
                 result = {"created": C.for_dante(c)}
             elif name == "update_contact":
                 fields = {k: v for k, v in args.items() if k != "id"}

@@ -138,6 +138,11 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 - Introductions (v0.16.0): each contact carries `introduction_needed` (full, short, none or never), which
   tells Dante how to introduce himself when he texts them. The gateway works it out from the last text
   either way or call from the person; see docs/OPERATIONS.md, "Introductions".
+- Outgoing calls, phase C1 (v0.17.0, switched off): settings under Settings > Calls (master switch, phone
+  voice's name, limits, calling hours, tries, opening words per introduction level), the instructions for
+  the calls under Outgoing calls in the panel (versions and restore; filled in per call, never stored at
+  AgentLine), the `outgoing_calls` and `outgoing_call_tries` tables, and new contacts start with "may call"
+  off. Dante can't place calls yet (C2). Plan: docs/FUTURE-GATEWAY-PLAN.md, "Outgoing calls design".
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

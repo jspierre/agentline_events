@@ -326,7 +326,8 @@ def ensure_contact(db: Database, cfg: Config, number: str, status: str, actor: s
     try:
         return C.create(db, {"name": (name or C.format_phone(e164))[:120], "phones": [e164], "status": status,
                              "trust_level": "unknown"}, actor if actor != "dante" else SYSTEM,
-                        country_code=cfg.default_country_code, introduction_default=cfg.introduction_default)
+                        country_code=cfg.default_country_code, introduction_default=cfg.introduction_default,
+                        may_call_default=cfg.new_contact_may_call)
     except C.ContactError:
         found = contact_for_number(db, cfg, number)  # created meanwhile by a parallel request
         if found:

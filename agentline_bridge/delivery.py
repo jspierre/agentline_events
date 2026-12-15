@@ -189,6 +189,11 @@ class DeliveryWorker:
             c.execute("DELETE FROM sms_outbox WHERE status<>'pending' AND created_at<?", (cutoff,))
             c.execute("DELETE FROM held_messages WHERE (released_at IS NOT NULL OR discarded_at IS NOT NULL) "
                       "AND created_at<?", (cutoff,))
+            # Outgoing calls hold Dante's notes for the call: finished ones follow the same retention.
+            done = "('done','declined','expired','refused','canceled','failed')"
+            c.execute("DELETE FROM outgoing_call_tries WHERE outgoing_call_id IN (SELECT id FROM outgoing_calls "
+                      f"WHERE status IN {done} AND updated_at<?)", (cutoff,))
+            c.execute(f"DELETE FROM outgoing_calls WHERE status IN {done} AND updated_at<?", (cutoff,))
             c.execute("DELETE FROM oauth_codes WHERE expires_at<?", (now - 3600,))
             c.execute("DELETE FROM oauth_tokens WHERE expires_at<?", (now - 86400,))
             gone = c.execute("DELETE FROM subscriptions WHERE status<>'active' AND refreshed_at<? AND id NOT IN "

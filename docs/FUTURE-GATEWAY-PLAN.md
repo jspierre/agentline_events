@@ -273,7 +273,11 @@ outgoing call.
   agent turn in the transcript, so C3 reads the transcript to decide "voicemail left, stop" or "retry".
 - Still to test in C3: hang-up of a live outgoing call (for the maximum length), and busy / declined calls.
 
-**C1 - data and settings.** Migration: `outgoing_calls` table (contact or number, purpose, brief, status,
+**Names (John, 2026-12-15).** The phone voice is **Damon**; Dante is the assistant he asks for information.
+The opening words and the outgoing instructions use `{voice}` (setting "The phone voice's name", default
+Damon) and `{assistant}` (Dante). The incoming Call script already says "this is Damon".
+
+**C1 - data and settings (done, v0.17.0).** Migration: `outgoing_calls` table (contact or number, purpose, brief, status,
 attempts, next try, call ids, cost, approval link); new contacts default to "may call" off. Settings (new "Outgoing calls" section
 with the nav): master switch, calls per day, spending cap, maximum length, calling-hours checkbox and own
 times, the four intro phrases, retries and gap, held-call expiry, result routing (Dante / email / both, same
@@ -289,6 +293,19 @@ with the per-call prompt and greeting, audit log. `cancel_call`.
 **C3 - during and after.** Mid-call questions for outgoing calls; `call.completed` for outgoing calls
 matched to the request; voicemail / no-answer handling with retries in the worker; introduction reset;
 result routing and email; events to Dante.
+
+**C3 also: return calls (John, 2026-12-15).** Someone may call back after a missed outgoing call ("I'm
+returning your call", "I missed a call from you"). Damon should get the context of the call at once:
+- From a number the gateway called recently (setting, default 7 days): when the incoming call arrives, the
+  gateway pushes the purpose and Dante's notes of that outgoing call to the voice as call context
+  (`POST /v1/calls/{id}/context`), so Damon can pick up the original purpose without waiting on Dante. The
+  same private-detail rules as the original call apply. Note from G1: AgentLine's voice answers before our
+  webhook arrives, so the context lands a moment after the greeting.
+- From any other number (calling back from another phone): the incoming Call script tells Damon that
+  "returning your call" is a question for Dante; it goes through the existing mid-call question path, and the
+  event lists Dante's recent outgoing calls so he can answer quickly.
+- To confirm with John: once Damon knows the context, does he carry on the original purpose of the call
+  (proposed), or only explain why we called and take a message?
 
 **C4 - dashboard and go-live.** Dashboard: calls today against the limit, spend today against the cap, held
 calls with approve / cancel, recent outgoing calls. Then Dante's instructions, a ChatGPT connector refresh,

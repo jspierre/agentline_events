@@ -343,12 +343,12 @@ JSON_FIELDS = {"tags": "tags_json", "addresses": "addresses_json", "dates": "dat
 
 
 def create(db, data: dict, actor: str, *, country_code="1", dante_may_edit_permissions=False,
-           introduction_default="full") -> dict:
+           introduction_default="full", may_call_default=False) -> dict:
     fields = clean_fields(data, country_code)
     _check_actor(fields, actor, dante_may_edit_permissions)
     if not fields.get("name"):
         raise ContactError("name is required")
-    defaults = {"preferred_channel": "any", "may_text": True, "may_call": True, "may_share_private": False,
+    defaults = {"preferred_channel": "any", "may_text": True, "may_call": bool(may_call_default), "may_share_private": False,
                 "trust_level": "unknown" if actor == "dante" else "normal",
                 # A contact Dante adds can't be texted until John approves it (G4).
                 "status": "pending" if actor == "dante" else "active",

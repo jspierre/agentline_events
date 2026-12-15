@@ -13,6 +13,8 @@
     <textarea id="f_{{ s.name }}" name="{{ s.name }}" rows="5" spellcheck="false">{{ v.posted if v.posted is not none else v.value }}</textarea>
   {% elif s.kind == 'voice' %}
     <textarea id="f_{{ s.name }}" name="{{ s.name }}" rows="4" maxlength="1000">{{ v.posted if v.posted is not none else v.value }}</textarea>
+  {% elif s.kind == 'greeting' %}
+    <textarea id="f_{{ s.name }}" name="{{ s.name }}" rows="2" maxlength="300">{{ v.posted if v.posted is not none else v.value }}</textarea>
   {% elif s.kind == 'secret' %}
     <input type="password" id="f_{{ s.name }}" name="{{ s.name }}" autocomplete="new-password" placeholder="{{ 'set (leave blank to keep)' if v.is_set else 'not set' }}">
   {% else %}

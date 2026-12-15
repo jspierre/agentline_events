@@ -69,6 +69,32 @@ class Config:
     call_question_wait_s: int = 30
     call_question_private: bool = False
     call_question_max_per_call: int = 5
+    # Outgoing calls (John, 2026-12-15; docs/FUTURE-GATEWAY-PLAN.md "Outgoing calls design")
+    outgoing_calls_enabled: bool = False       # master switch; nothing is dialled while off
+    call_out_routing: str = "same"             # same | dante | email | both (results of outgoing calls)
+    call_out_per_day: int = 10
+    call_out_daily_cap: float = 5.0            # USD; over it, John is asked to add funds and approve
+    call_out_rate: float = 0.12                # USD a minute, AgentLine's price (cap estimates)
+    call_out_max_minutes: int = 10
+    call_out_hold_expiry_h: int = 4            # held calls John hasn't answered expire
+    call_out_follow_quiet_hours: bool = True   # calling hours = outside the texting quiet hours
+    call_out_start: str = "09:00"              # own calling hours (when not following texting hours)
+    call_out_end: str = "20:00"
+    call_out_tries: int = 3                    # in all, when nobody answers (John: 3 tries, 30 minutes apart)
+    call_out_retry_gap_min: int = 30
+    call_out_retry_after_voicemail: bool = False   # John: stop once a voicemail has been left
+    # The phone voice has its own name (John, 2026-12-15): Damon talks on the phone, Dante is who he asks.
+    voice_name: str = "Damon"
+    call_intro_full: str = ("Hi {first_name}, this is {voice}, {owner}'s AI assistant. I'm calling for "
+                            "{owner}, and this call is transcribed.")
+    call_intro_short: str = "Hi {first_name}, it's {voice}, {owner}'s AI assistant."
+    call_intro_none: str = "Hey {first_name}, it's {voice}."
+    call_intro_never: str = "Hey {first_name}, it's {voice}."
+    call_out_question_reply: str = (
+        "Nothing can be looked up during this call. Don't say you're checking. Say you'll pass the question "
+        "on so it can be answered later, then carry on with the reason for the call. You placed this call: "
+        "never offer to take a message.")
+    new_contact_may_call: bool = False         # John, 2026-12-15: new contacts start with "may call" off
     # OAuth 2.1 for the MCP endpoint (G2)
     oauth_access_ttl_s: int = 3600
     oauth_refresh_ttl_s: int = 30 * 86400
