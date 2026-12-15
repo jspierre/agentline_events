@@ -70,9 +70,8 @@ class Config:
         "message so {owner} can call back.")
     # When the assistant is asked but too slow (John, 2026-12-15: a booking took 41 s and missed the wait)
     call_question_slow_reply: str = (
-        "The answer isn't ready yet; it's still being worked on. Tell them it'll take one more moment and ask "
-        "them to hold on. When they answer, ask again whether it's done. Don't say it's done until you're told "
-        "it is.")
+        "It's still being worked on and will take one more moment. Ask them to hold on briefly. Don't say it's "
+        "done until you're told it is.")
     call_question_who: str = "active"          # active | everyone
     call_question_wait_s: int = 30
     call_question_private: bool = False

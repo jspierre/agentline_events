@@ -307,41 +307,90 @@ class Assistant(Base):
         self.assertEqual(len(self.al.done()), 1)
         self.assertTrue(self.db.one("SELECT 1 FROM audit_log WHERE action='call_question.answer'"))
 
-    def test_timeout_falls_back_then_late_answer_refused(self):
+    def expire(self, turn="turn_q1xxxxxx"):
+        self.db.execute("UPDATE call_questions SET deadline_at=? WHERE turn_id=?", (int(time.time()) - 1, turn))
+        self.timer.run_once()
+
+    def partials(self, turn="turn_q1xxxxxx"):
+        with self.al.lock:
+            return [p for p in self.al.pushes if p[2] == "partial" and p[1] == turn]
+
+    def test_slow_answer_holds_then_is_said_on_the_same_question(self):
+        # John 2026-12-15: a booking took 41 s; the voice must confirm without the caller speaking again
         self.ask()
         self.timer.run_once()
         self.assertEqual(self.al.done(), [])  # still within the wait
-        self.db.execute("UPDATE call_questions SET deadline_at=?", (int(time.time()) - 1,))
-        self.timer.run_once()
+        self.expire()
+        self.assertTrue(self.wait_for(lambda: self.partials()))
+        self.assertIn("still being worked on", self.partials()[0][3])
+        row = self.row()
+        self.assertEqual((row["status"], row["outcome"]), ("waiting", "holding"))
+        self.assertGreater(row["deadline_at"], time.time())  # waits once more
+        err, res = self.tool(callId="call_abc12345", turnId="turn_q1xxxxxx", answer="Booked: Saturday at 7.")
+        self.assertFalse(err, res)
+        self.assertEqual(res["status"], "delivered")
+        self.assertEqual(self.al.done()[0][2:], ("done", "Booked: Saturday at 7."))
+        self.assertEqual(self.row()["outcome"], "answer")
+
+    def test_no_answer_after_the_hold_gives_the_standard_reply_then_late_answer_is_a_fact(self):
+        self.ask()
+        self.expire()
+        self.assertTrue(self.wait_for(lambda: self.partials()))
+        self.expire()  # second deadline
+        self.assertTrue(self.wait_for(lambda: self.al.done()))
         self.assertEqual(self.row()["outcome"], "timeout")
-        # John 2026-12-15: a slow answer means the assistant is still working, so the voice asks again
-        self.assertIn("isn't ready yet", self.al.done()[0][3])
-        self.assertNotIn("take a", self.al.done()[0][3])
+        self.assertIn("take a", self.al.done()[0][3])
+        self.assertEqual(len(self.partials()), 1)  # one hold per question
         err, res = self.tool(callId="call_abc12345", turnId="turn_q1xxxxxx", answer="Tuesday.")
+        self.assertFalse(err, res)
+        self.assertEqual(res["status"], "delivered_late")
+        with self.al.lock:
+            facts = [p for p in self.al.pushes if p[2] == "facts"]
+        self.assertEqual(facts, [("call_abc12345", None, "facts", "Tuesday.")])
+        self.assertEqual(self.row()["outcome"], "late_fact")
+        err, res = self.tool(callId="call_abc12345", turnId="turn_q1xxxxxx", answer="Tuesday again.")
         self.assertTrue(err)
         self.assertEqual(res["error"], "too_late")
-        self.assertIn("too late", res["detail"])
-        self.assertIn("will ask again", res["detail"])
-        self.assertEqual(len(self.al.done()), 1)
+        # the next question on this call gets no hold: the previous one already ran out
+        self.ask(turn="turn_q2xxxxxx")
+        self.expire("turn_q2xxxxxx")
+        self.assertTrue(self.wait_for(lambda: self.al.done("turn_q2xxxxxx")))
+        self.assertEqual(self.partials("turn_q2xxxxxx"), [])
+
+    def test_late_answer_with_private_detail_is_refused(self):
+        self.ask()
+        self.db.execute("UPDATE call_questions SET status='done', outcome='timeout', settled_at=? WHERE turn_id=?",
+                        (int(time.time()), "turn_q1xxxxxx"))
+        err, res = self.tool(callId="call_abc12345", turnId="turn_q1xxxxxx", answer="Card 4111 1111 1111 1111")
+        self.assertTrue(err)
+        self.assertEqual(res["error"], "refused")
+        with self.al.lock:
+            self.assertFalse([p for p in self.al.pushes if p[2] == "facts"])
+
+    def test_hold_refused_by_agentline_gives_the_standard_reply(self):
+        orig = self.al.push
+
+        def push(cfg, call_id, turn_id, disposition, context):
+            if disposition == "partial":
+                with self.al.lock:
+                    self.al.pushes.append((call_id, turn_id, disposition, context))
+                return 500
+            return orig(cfg, call_id, turn_id, disposition, context)
+        with mock.patch.object(Q, "push_context", push):
+            self.ask()
+            self.expire()
+            self.assertTrue(self.wait_for(lambda: self.row()["deadline_at"] <= time.time() and self.partials()))
+            self.timer.run_once()
+            self.assertTrue(self.wait_for(lambda: self.al.done()))
+        self.assertEqual(self.row()["outcome"], "timeout")
 
     def test_slow_reply_is_a_setting(self):
         S.put(self.cfg, self.db, "call_question_slow_reply", "Ask them to hold; {owner}'s helper is busy.", "test")
         self.ask()
-        self.db.execute("UPDATE call_questions SET deadline_at=?", (int(time.time()) - 1,))
-        self.timer.run_once()
-        self.assertEqual(self.al.done()[0][3], "Ask them to hold; John's helper is busy.")
+        self.expire()
+        self.assertTrue(self.wait_for(lambda: self.partials()))
+        self.assertEqual(self.partials()[0][3], "Ask them to hold; John's helper is busy.")
         self.assertIn("call_question_slow_reply", [n for _, groups in S.LAYOUT for _, names in groups for n in names])
-
-    def test_slow_reply_only_once_in_a_row(self):
-        # John 2026-12-15: if the assistant never answers, the caller mustn't be told "one more moment" forever
-        for turn in ("turn_slow0001", "turn_slow0002", "turn_slow0003"):
-            self.ask(turn=turn)
-            self.db.execute("UPDATE call_questions SET deadline_at=? WHERE turn_id=?", (int(time.time()) - 1, turn))
-            self.timer.run_once()
-        said = [self.al.done(t)[0][3] for t in ("turn_slow0001", "turn_slow0002")]
-        self.assertIn("isn't ready yet", said[0])
-        self.assertIn("take a", said[1])  # the standard reply the second time
-        self.assertIn("isn't ready yet", self.al.done("turn_slow0003")[0][3])  # a fresh slow answer is fine again
 
     def test_wait_setting_sets_the_deadline(self):
         S.put(self.cfg, self.db, "call_question_wait_s", 12, "test")

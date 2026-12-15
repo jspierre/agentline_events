@@ -67,13 +67,12 @@ def fixed_reply(cfg: Config, db: Database | None = None, call_id: str | None = N
     return cfg.name(cfg.call_question_reply or "")[:ANSWER_MAX]
 
 
-LATE_AFTER_TIMEOUT = ("you answered too late; the voice was told you're still working and will ask again "
-                      "when the caller answers, so keep your result ready for that question")
+LATE_AFTER_TIMEOUT = "you answered after the caller was given the standard reply"
 
 
 def slow_reply(cfg: Config) -> str:
-    """For a question the assistant was asked but hasn't answered in time: hold on and ask again."""
-    return cfg.name(cfg.call_question_slow_reply or cfg.call_question_reply or "")[:ANSWER_MAX]
+    """Said while the assistant is still working (a 'partial' push: the question stays open)."""
+    return cfg.name(cfg.call_question_slow_reply or "")[:ANSWER_MAX]
 
 
 def is_outgoing(db: Database, call_id) -> bool:
@@ -83,13 +82,15 @@ def is_outgoing(db: Database, call_id) -> bool:
 
 # --- AgentLine -------------------------------------------------------------------------------------------
 
-def push_context(cfg: Config, call_id: str, turn_id: str, disposition: str, context: str | None) -> int | None:
-    """POST /v1/calls/{call_id}/context. Returns the HTTP status (None: no answer). Replaced in tests."""
+def push_context(cfg: Config, call_id: str, turn_id: str | None, disposition: str, context: str | None) -> int | None:
+    """POST /v1/calls/{call_id}/context. Returns the HTTP status (None: no answer). Replaced in tests.
+    turn_id None only with disposition 'facts' (a briefing for the rest of the call)."""
     body = {"disposition": disposition}
     if context is not None:
         body["context"] = context
+    q = ("?" + urllib.parse.urlencode({"turn_id": turn_id})) if turn_id else ""
     req = urllib.request.Request(
-        f"{API}/v1/calls/{urllib.parse.quote(call_id)}/context?" + urllib.parse.urlencode({"turn_id": turn_id}),
+        f"{API}/v1/calls/{urllib.parse.quote(call_id)}/context" + q,
         data=json.dumps(body).encode(), method="POST",
         headers={"Authorization": "Bearer " + cfg.agentline_api_key, "Content-Type": "application/json",
                  "User-Agent": "dante-gateway"})
@@ -353,6 +354,56 @@ def _progress(cfg: Config, db: Database, row_id: int) -> None:
         log.info("call question %s progress note: HTTP %s", row["turn_id"], st)
 
 
+def _ran_out_before(db: Database, row) -> bool:
+    prev = db.one("SELECT outcome FROM call_questions WHERE call_id=? AND id<? ORDER BY id DESC LIMIT 1",
+                  (row["call_id"], row["id"]))
+    return prev is not None and prev["outcome"] in ("timeout", "late_fact")
+
+
+def _hold(cfg: Config, db: Database, row_id: int) -> None:
+    """Say the "still working" reply now and keep the question open ('partial')."""
+    row = db.one("SELECT call_id, turn_id, status, outcome FROM call_questions WHERE id=?", (row_id,))
+    if not row or row["status"] != "waiting":
+        return
+    st = push_context(cfg, row["call_id"], row["turn_id"], "partial", slow_reply(cfg))
+    log.info("call question %s hold (partial): HTTP %s", row["turn_id"], st)
+    if st is not None and 200 <= st < 300:
+        return
+    if st in (409, 410):
+        # 409: AgentLine already closed the question; 'timeout' lets a later answer still reach the voice as a
+        # call fact. 410: the call ended.
+        db.execute("UPDATE call_questions SET status='done', outcome=?, http_status=?, settled_at=? "
+                   "WHERE id=? AND status='waiting' AND outcome='holding'",
+                   ("timeout" if st == 409 else "call_ended", st, int(time.time()), row_id))
+    else:  # AgentLine didn't take the hold: give the standard reply now rather than leave the caller waiting
+        db.execute("UPDATE call_questions SET deadline_at=? WHERE id=? AND status='waiting' AND outcome='holding'",
+                   (int(time.time()), row_id))
+
+
+def _late_fact(db: Database, cfg: Config, row, text: str) -> dict:
+    """An answer that came after the caller got the standard reply: the call may still be on, so give it to
+    the voice as a fact for the rest of the call ('facts' needs no open question). Checked like any answer."""
+    why = check_answer(db, cfg, row, text)
+    if why:
+        raise AnswerRefused("refused", "not said to the caller (" + "; ".join(why) + "). Caller ID can be faked, "
+                                       "so this can't be said on a call.")
+    st = push_context(cfg, row["call_id"], None, "facts", text)
+    if st == 410:
+        raise AnswerRefused("too_late", "not delivered: the call has ended")
+    if st is None or not 200 <= st < 300:
+        raise AnswerRefused("too_late", f"not delivered: {LATE_AFTER_TIMEOUT}, and AgentLine didn't take it "
+                                        f"as a call fact (HTTP {st})")
+    db.execute("UPDATE call_questions SET outcome='late_fact', answer=?, answered_at=? WHERE id=?",
+               (text, int(time.time()), row["id"]))
+    from .auth import audit
+    audit(db, "dante", "call_question.late_fact", {"call_id": row["call_id"], "turn_id": row["turn_id"],
+                                                   "contact_id": row["contact_id"]}, None)
+    log.info("call question %s: late answer given to the voice as a call fact", row["turn_id"])
+    return {"status": "delivered_late",
+            "detail": LATE_AFTER_TIMEOUT + "; it was given to the phone voice as a fact for the rest of the call, "
+                      "so it uses it from its next reply (don't answer again)"}
+
+
 # --- settling a question -----------------------------------------------------------------------------------
 
 def settle(cfg: Config, db: Database, row_id: int) -> str | None:
@@ -394,8 +445,14 @@ def answer(db: Database, cfg: Config, call_id, turn_id, text, decline: bool = Fa
     row = db.one("SELECT * FROM call_questions WHERE call_id=? AND turn_id=?", (call_id, turn_id))
     if not row or row["mode"] != "assistant":
         raise AnswerRefused("no_question", "no open question with that call_id and turn_id")
+    if row["status"] != "waiting" and row["outcome"] == "timeout" and not decline \
+            and isinstance(text, str) and text.strip():
+        clean = " ".join(text.split())
+        if len(clean) > ANSWER_MAX:
+            raise AnswerRefused("invalid", f"answer is longer than {ANSWER_MAX} characters; give short facts")
+        return _late_fact(db, cfg, row, clean)
     if row["status"] != "waiting":
-        heard = {"timeout": LATE_AFTER_TIMEOUT,
+        heard = {"timeout": LATE_AFTER_TIMEOUT, "late_fact": "your late answer was already given to the voice",
                  "declined": "you already declined it", "answer": "you already answered it",
                  "refused": "your earlier answer was refused", "call_ended": "the call has ended",
                  "stale": "AgentLine withdrew the question",
@@ -419,9 +476,10 @@ def answer(db: Database, cfg: Config, call_id, turn_id, text, decline: bool = Fa
                    (outcome, text, None if decline else (text if not why else "[refused]"), int(time.time()),
                     row["id"])).rowcount
     if not n:
-        o = db.one("SELECT outcome FROM call_questions WHERE id=?", (row["id"],))
-        raise AnswerRefused("too_late", "not delivered: " + (LATE_AFTER_TIMEOUT if o and o["outcome"] == "timeout"
-                                                             else "the caller was just given the standard reply"))
+        o = db.one("SELECT * FROM call_questions WHERE id=?", (row["id"],))
+        if o and o["outcome"] == "timeout" and not decline and not why:
+            return _late_fact(db, cfg, o, text)  # the standard reply won the race by a moment
+        raise AnswerRefused("too_late", "not delivered: the caller was just given the standard reply")
     from .auth import audit
     audit(db, "dante", "call_question." + outcome, {"call_id": call_id, "turn_id": turn_id,
                                                     "contact_id": row["contact_id"], "reasons": why or []}, None)
@@ -514,18 +572,23 @@ class CallQuestionTimer:
     def run_once(self) -> int:
         cfg, db = self.cfg, self.db
         now = int(time.time())
-        # Only questions sent to the assistant wait, so a timeout means it's still working: tell the voice to
-        # ask again rather than give the standard reply (John, 2026-12-15). Only once in a row: if the voice's
-        # previous question on this call also timed out, the caller gets the standard reply, so nobody is
-        # left holding through question after question.
-        for r in db.query("SELECT id, call_id FROM call_questions WHERE status='waiting' AND deadline_at<=?", (now,)):
-            prev = db.one("SELECT outcome, reply_text FROM call_questions WHERE call_id=? AND id<? "
-                          "ORDER BY id DESC LIMIT 1", (r["call_id"], r["id"]))
-            slow = slow_reply(cfg)
-            again = prev is not None and prev["outcome"] == "timeout" and prev["reply_text"] == slow
-            text = fixed_reply(cfg, db, r["call_id"]) if again else slow
+        # Only questions sent to the assistant wait, so a timeout means it's still working (John, 2026-12-15:
+        # a booking took 41-50 s). First deadline: hold. The voice says the "still working" reply as a
+        # 'partial' push, which keeps the question open, and waits once more; an answer in that time settles
+        # the same question, so the voice confirms without the caller having to speak. Second deadline, or no
+        # hold possible: the standard reply. One hold per question, none if the call's previous question
+        # already ran out, so nobody holds through question after question.
+        for r in db.query("SELECT id, call_id, outcome, expires_at FROM call_questions WHERE status='waiting' "
+                          "AND deadline_at<=?", (now,)):
+            if r["outcome"] is None and slow_reply(cfg) and not _ran_out_before(db, r):
+                until = min(now + max(5, int(cfg.call_question_wait_s)), r["expires_at"] - 5)
+                if until > now and db.execute(
+                        "UPDATE call_questions SET outcome='holding', deadline_at=? WHERE id=? AND status='waiting' "
+                        "AND outcome IS NULL", (until, r["id"])).rowcount:
+                    _async(_hold, cfg, db, r["id"])
+                    continue
             db.execute("UPDATE call_questions SET status='ready', outcome='timeout', reply_text=? "
-                       "WHERE id=? AND status='waiting'", (text, r["id"]))
+                       "WHERE id=? AND status='waiting'", (fixed_reply(cfg, db, r["call_id"]), r["id"]))
         db.execute("UPDATE call_questions SET status='failed', outcome='expired', settled_at=? "
                    "WHERE status IN ('waiting','ready') AND expires_at<=?", (now, now))
         due = db.query("SELECT id FROM call_questions WHERE status='ready' OR (status='pushing' AND claimed_at<?) "

@@ -277,9 +277,10 @@ CALL_TOOLS = [
                        "can be faked. The gateway refuses an answer containing a card number, code, password or "
                        "one of {owner}'s private details (unless {owner} allows it on calls for this contact) and the "
                        "caller gets the standard reply instead. status 'delivered': the voice has it. Errors: "
-                       "too_late (you missed the wait: the voice says you're still working and asks again with a new "
-                       "turnId once the caller answers, so answer that one; or the call ended), refused, no_question. "
-                       "If an action such as a booking takes time, do it, then answer the newest question. "
+                       "too_late (the call ended or the question is settled), refused, no_question. If you're slow, the "
+                       "voice tells the caller you're still working and keeps waiting; an answer after the standard "
+                       "reply returns status 'delivered_late' (the voice gets it as a fact for the rest of the "
+                       "call). If an action such as a booking takes time, finish it, then answer. "
                        "One answer per turnId.",
         "inputSchema": {"type": "object", "additionalProperties": False, "required": ["callId", "turnId"],
                         "properties": {"callId": {"type": "string"}, "turnId": {"type": "string"},

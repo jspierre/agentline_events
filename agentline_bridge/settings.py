@@ -109,10 +109,11 @@ SETTINGS: list[Setting] = [
                  "every question when the setting above is the standard reply, and when {assistant} isn't asked, "
                  "declines, or gives an answer that can't be said on a call."),
     Setting("call_question_slow_reply", "voice", "Reply when {assistant} is still working",
-            help="An instruction for the voice, not words it reads out. Used instead of the standard replies "
-                 "when {assistant} was asked but didn't answer in time (on any call), so the voice asks again "
-                 "once the caller answers. Only once in a row: if that next question also gets no answer in time, the "
-                 "caller gets the standard reply."),
+            help="An instruction for the voice, not words it reads out. When {assistant} was asked but hasn't "
+                 "answered in time (on any call), the voice says this and keeps waiting the same time again; an "
+                 "answer in that time is said at once. Then the standard reply. Once per question, and not if the "
+                 "call's previous question already ran out. An answer that comes even later is still given to the "
+                 "voice for the rest of the call."),
     Setting("call_question_who", "choice", "Whose questions go to {assistant}", choices={"active": "Only callers whose number belongs to an Active contact (and you)",
                      "everyone": "Every caller"},
             help="Others get the standard reply. Caller ID can be faked, so {assistant}'s answers are checked "

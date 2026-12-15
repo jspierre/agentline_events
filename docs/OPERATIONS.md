@@ -157,6 +157,15 @@ answer in time gets "Reply when {assistant} is still working" (Settings > Calls 
 voice asks the caller to hold and asks again when they answer; the assistant answers that newer question. Only
 once in a row: if the next question also times out, the caller gets the standard reply. Most questions per call
 still applies.
+Third live booking (outgoing call 7): the voice said "hang on just a sec" and waited, but so did the owner: the
+voice only takes a turn when the caller speaks, so "ask again when they answer" can't work. Dante's answer came
+9 s after the timeout and was refused. v0.22.4 (AgentLine's documented dispositions): at the deadline the gateway
+pushes the "still working" reply as 'partial' (spoken now, the turn stays open; AgentLine keeps a turn open up
+to three minutes) and waits call_question_wait_s once more; an answer then settles the same turn ('done'). After
+that the standard reply. An answer that arrives after the standard reply is checked and pushed as 'facts' (no
+turn_id; the voice keeps it for the rest of the call) and Dante gets status delivered_late. One hold per question,
+none if the call's previous question ran out. Unverified until a live call: whether the voice keeps waiting
+after a partial (if AgentLine drops the turn, the push gets 409 and the late answer still arrives as a fact).
 
 ## Outgoing calls (v0.17.0+)
 
