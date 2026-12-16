@@ -394,3 +394,16 @@ class Favicon(unittest.TestCase):
             r.close()
         page = c.get("/admin/login").get_data(as_text=True)
         self.assertIn('rel="icon" href="/favicon.ico"', page)
+
+
+class PasswordManagers(unittest.TestCase):
+    def test_sign_in_forms_allow_autofill(self):
+        # John 2026-12-15: Chrome wouldn't save or fill the login; a form-level autocomplete="off" stops it
+        import os
+        here = os.path.join(os.path.dirname(__file__), "..", "agentline_bridge", "templates", "admin")
+        for name in ("login.html", "totp.html", "account.html"):
+            text = open(os.path.join(here, name)).read()
+            self.assertNotIn('<form method="post" autocomplete="off"', text, name)
+        login = open(os.path.join(here, "login.html")).read()
+        self.assertIn('autocomplete="username"', login)
+        self.assertIn('autocomplete="current-password"', login)

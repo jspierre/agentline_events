@@ -2,8 +2,8 @@
 {% block body %}<div class="login card"><h1>{{ app_name }}</h1>
 {% if next %}<p class="muted">Sign in to connect an app to {{ assistant }}'s gateway.</p>{% endif %}
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
-<form method="post" autocomplete="off"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 <label for="u">Username</label><input type="text" id="u" name="username" required autofocus autocomplete="username">
 <label for="p">Password</label><input type="password" id="p" name="password" required autocomplete="current-password">
-<p><button class="primary">Continue</button></p></form></div>{% endblock %}
+<p><button type="submit" class="primary">Continue</button></p></form></div>{% endblock %}
