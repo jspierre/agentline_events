@@ -183,6 +183,9 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   so every install has them with no extra step.
 - v0.23.3: password managers can save and fill the sign-in: the login, 2-step code and Account forms no
   longer set autocomplete="off" (the fields keep username / current-password / one-time-code / new-password).
+- v0.23.4: the login form has a name and an explicit action, so Chrome computes a new form signature: Google's
+  crowd-sourced predictions for the old one called the password a credit-card field and Chrome filled only the
+  username.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

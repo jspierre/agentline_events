@@ -407,3 +407,4 @@ class PasswordManagers(unittest.TestCase):
         login = open(os.path.join(here, "login.html")).read()
         self.assertIn('autocomplete="username"', login)
         self.assertIn('autocomplete="current-password"', login)
+        self.assertIn('name="signin"', login)  # a fresh form signature (see the template)
