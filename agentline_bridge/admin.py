@@ -277,7 +277,7 @@ def call_script(user):
     changed = CS.drift(db, cfg) if cur else None
     return render_template("admin/call_script.html", user=user, cur=cur, form=form or cur or {}, error=error,
                            versions=CS.versions(db), drift=changed, labels=CS.LABELS, limits=CS.LIMITS,
-                           fields=CS.FIELDS, cfg_owner=cfg.owner_name, cfg_voice=cfg.voice_name), (400 if error and request.method == "POST" else 200)
+                           fields=CS.FIELDS, cfg_owner=cfg.owner_name, cfg_owner_full=cfg.owner_full, cfg_voice=cfg.voice_name), (400 if error and request.method == "POST" else 200)
 
 
 @admin_bp.post("/calls/script/import")

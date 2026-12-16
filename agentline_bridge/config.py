@@ -32,7 +32,7 @@ def _bool(v: str | None, default: bool = False) -> bool:
     return v.strip().lower() in ("1", "true", "yes", "on")
 
 
-_NAME_RE = re.compile(r"\{\{(\w+)\}\}|\{(assistant|voice|owner)\}")
+_NAME_RE = re.compile(r"\{\{(\w+)\}\}|\{(assistant|voice|owner_full|owner)\}")
 
 @dataclass
 class Config:
@@ -141,6 +141,7 @@ class Config:
     link_allowlist: list[str] = field(default_factory=list)
     assistant_name: str = "Dante"              # shown everywhere instead of a fixed name
     owner_name: str = "John"                   # the person the assistants work for: {owner} (John, 2026-12-15)
+    owner_full_name: str = ""                  # {owner_full}; blank: the same as owner_name (John, 2026-12-15)
     # Appointments (John, 2026-12-15): the assistant books in the owner's calendar with its own connector,
     # for contacts allowed private details; it offers times, never the rules; the owner is told of each.
     scheduling_enabled: bool = False
@@ -292,10 +293,15 @@ class Config:
     def app_name(self) -> str:
         return f"{self.assistant_name} Gateway"
 
+    @property
+    def owner_full(self) -> str:
+        return self.owner_full_name or self.owner_name
+
     def name(self, text: str) -> str:
         """Fill the three names, all settings: {assistant} (the chat assistant), {voice} (the phone voice) and
         {owner} (the person they work for). John, 2026-12-12 and 2026-12-15: no name is fixed in the code."""
-        names = {"assistant": self.assistant_name, "voice": self.voice_name, "owner": self.owner_name}
+        names = {"assistant": self.assistant_name, "voice": self.voice_name, "owner": self.owner_name,
+                 "owner_full": self.owner_full}
         # {{owner}} shows a placeholder itself, e.g. in help that lists the placeholders
         return _NAME_RE.sub(lambda m: "{%s}" % m.group(1) if m.group(1) else names[m.group(2)], text)
 

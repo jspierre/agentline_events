@@ -26,7 +26,7 @@ REFRESH_EVERY_S = 3.0
 _EMAIL_RE = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 # Placeholders a spoken call introduction may use (outgoing calls, John 2026-12-15).
-GREETING_FIELDS = ("first_name", "name", "voice", "assistant", "owner")
+GREETING_FIELDS = ("first_name", "name", "voice", "assistant", "owner", "owner_full")
 _PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 
 
@@ -90,6 +90,11 @@ SETTINGS: list[Setting] = [
                  "{assistant}'s tool descriptions and instructions, the messages {assistant} gets back, the opening "
                  "words and instructions on calls {assistant} places ({{owner}}), and the standard replies. The "
                  "Call script for incoming calls has its own wording: change the name there too."),
+    Setting("owner_full_name", "name", "Your full name", optional=True,
+            help="For {{owner_full}}, where you want the phone voice or {assistant} to use your full name; "
+                 "{{owner}} stays the short name above. Spell it the way it should be said (e.g. \"Saint\" "
+                 "for \"St.\"). Blank: the same as your name. Works everywhere {{owner}} does, including the "
+                 "Call script and the instructions for {assistant}'s calls."),
     Setting("assistant_name", "name", "Chat assistant's name (ChatGPT)", help="The assistant in ChatGPT that texts, reads "
                  "events and answers the phone voice's questions. Used everywhere the gateway names the assistant: these pages, emails, text notices, alerts and "
                  "the descriptions of its tools. The gateway is called \"<name> Gateway\"."),
@@ -274,10 +279,10 @@ SETTINGS: list[Setting] = [
             help="After {assistant}'s call, the phone voice keeps a short note on that number (why it called, and to "
                  "carry on if they call back), so someone returning the call is helped at once. 0: no note. "
                  "Caller ID can be faked: the note holds only what the call itself could say."),
-    Setting("call_intro_full", "greeting", "Opening words: full introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Full. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}} and {{owner}} (your name).'),
-    Setting("call_intro_short", "greeting", "Opening words: short introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Short. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}} and {{owner}} (your name).'),
-    Setting("call_intro_none", "greeting", "Opening words: no introduction needed", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is None. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}} and {{owner}} (your name).'),
-    Setting("call_intro_never", "greeting", "Opening words: introduction set to Never", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Never. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}} and {{owner}} (your name).'),
+    Setting("call_intro_full", "greeting", "Opening words: full introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Full. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}}, {{owner}} (your name) and {{owner_full}} (your full name).'),
+    Setting("call_intro_short", "greeting", "Opening words: short introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Short. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}}, {{owner}} (your name) and {{owner_full}} (your full name).'),
+    Setting("call_intro_none", "greeting", "Opening words: no introduction needed", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is None. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}}, {{owner}} (your name) and {{owner_full}} (your full name).'),
+    Setting("call_intro_never", "greeting", "Opening words: introduction set to Never", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Never. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}}, {{owner}} (your name) and {{owner_full}} (your full name).'),
     Setting("call_out_question_reply", "voice", "Standard reply for the phone voice on {assistant}'s calls",
             help="An instruction for the voice, not words it reads out. Used on calls {assistant} places when a "
                  "question can't go to {assistant} (see Questions during calls)."),
@@ -380,7 +385,7 @@ BY_NAME = {s.name: s for s in SETTINGS}
 # them, and the order of every setting. Advanced settings stay in their own section, under "More options".
 LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ("General", [
-        ("Your assistant", ["owner_name", "assistant_name", "voice_name", "timezone", "public_base_url"]),
+        ("Your assistant", ["owner_name", "owner_full_name", "assistant_name", "voice_name", "timezone", "public_base_url"]),
         ("Alerts", ["alerts_enabled", "alert_email_to", "alert_repeat_h", "alert_no_subscription_min",
                     "alert_delivery_stuck_min", "alert_bad_signatures_per_hour"]),
         ("Backups", ["backup_enabled", "backup_hour", "backup_keep_days"]),
@@ -585,6 +590,8 @@ def parse(s: Setting, raw: str):
         return v
     if s.kind == "name":
         v = " ".join(v.split())
+        if not v and s.optional:
+            return ""
         if not re.fullmatch(r"[^\W\d_][\w .'-]{0,39}", v):
             raise SettingError("use 1 to 40 letters (spaces, dots, apostrophes and hyphens allowed)")
         return v

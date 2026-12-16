@@ -276,7 +276,7 @@ class AssistantName(TG.Panel):
         for page in ("/admin/", "/admin/settings", "/admin/contacts", "/admin/approvals", "/admin/texts"):
             html = self.c.get(page).get_data(as_text=True)
             self.assertNotIn("Dante", html.replace('value="dante"', "").replace("default (Dante)", ""), page)
-            html = html.replace("{assistant} and {owner} (your name)", "")  # the placeholder list itself
+            html = html.replace("{assistant}, {owner} (your name)", "")  # the placeholder list itself
             self.assertNotIn("{assistant}", html.replace("{assistant} Gateway", ""), page)
             if page in ("/admin/", "/admin/settings"):  # other pages list the test contact named John
                 self.assertNotIn("John", html.replace("default (John)", ""), page)

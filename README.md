@@ -171,6 +171,9 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 - v0.22.5: split caller lines are joined in the transcript Dante sees, and long transcripts keep the newest
   lines; Dante's scheduling guidance says naming an offered time is agreement and rule conditions are his to
   check in the calendar, never to ask about; both call scripts ask one question at a time.
+- v0.23.0: "Your full name" (Settings > General > Your assistant) for {owner_full}, next to {owner} for the
+  short name. Works in the Call script, the instructions for Dante's calls, the opening words and everywhere
+  {owner} is filled. Blank: the same as {owner}.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

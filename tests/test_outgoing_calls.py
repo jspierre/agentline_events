@@ -702,3 +702,18 @@ class OwnerNameEverywhere(CallBase):
         self.assertIn("Zed never has them called", blob)
         for bad in ("{owner}", "{assistant}", "{voice}", "John"):
             self.assertNotIn(bad, blob)
+
+
+class OwnerFullName(unittest.TestCase):
+    def test_owner_full_placeholder(self):
+        # John 2026-12-15: {owner} for the first name, {owner_full} for the full name, both in Settings
+        cfg = make_config(tempfile.mkdtemp())
+        self.assertEqual(cfg.name("{owner} / {owner_full} / {{owner_full}}"), "John / John / {owner_full}")
+        cfg.owner_full_name = "John Saint Pierre"
+        self.assertEqual(cfg.name("Hi {owner}. This is {owner_full}'s office."),
+                         "Hi John. This is John Saint Pierre's office.")
+        self.assertEqual(OS.check("Call for {owner_full}: {purpose}\n{brief}"), "Call for {owner_full}: {purpose}\n{brief}")
+        from agentline_bridge import settings as S
+        spec = {s.name: s for s in S.SETTINGS}["owner_full_name"]
+        self.assertEqual(S.parse(spec, "  John   Saint Pierre "), "John Saint Pierre")
+        self.assertEqual(S.parse(spec, ""), "")

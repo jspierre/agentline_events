@@ -16,7 +16,7 @@ from .db import Database
 
 LIMIT = 8000
 # {name} placeholders the template may use. purpose and brief must appear: they are the call.
-FIELDS = ("voice", "assistant", "owner", "contact_name", "first_name", "purpose", "brief", "voice_notes", "max_minutes")
+FIELDS = ("voice", "assistant", "owner", "owner_full", "contact_name", "first_name", "purpose", "brief", "voice_notes", "max_minutes")
 REQUIRED = ("purpose", "brief")
 INTRO_LEVELS = ("full", "short", "none", "never")
 _PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
@@ -144,7 +144,7 @@ def opening_words(cfg: Config, db: Database, contact: dict | None) -> str:
     first = name.split()[0] if name and not name.startswith("+") else ""
     words = _fill(getattr(cfg, "call_intro_" + level), {
         "first_name": first, "name": name if not name.startswith("+") else "", "assistant": cfg.assistant_name,
-        "owner": owner_first_name(cfg), "voice": cfg.voice_name})
+        "owner": owner_first_name(cfg), "owner_full": cfg.owner_full, "voice": cfg.voice_name})
     # "Hi , this is ..." when the name is unknown
     return re.sub(r"\s+([,.!?])", r"\1", " ".join(words.split()))
 
@@ -154,7 +154,7 @@ def render(cfg: Config, db: Database, script: dict, contact: dict | None, purpos
     """The system_prompt sent to AgentLine for one call."""
     name = ((contact or {}).get("name") or "").strip() or "the person you're calling"
     text = _fill(script["system_prompt"], {
-        "voice": cfg.voice_name, "assistant": cfg.assistant_name, "owner": owner_first_name(cfg), "contact_name": name,
+        "voice": cfg.voice_name, "assistant": cfg.assistant_name, "owner": owner_first_name(cfg), "owner_full": cfg.owner_full, "contact_name": name,
         "first_name": name.split()[0] if contact and contact.get("name") else name, "purpose": purpose.strip(),
         "brief": brief.strip(), "voice_notes": (voice_notes or "").strip(), "max_minutes": cfg.call_out_max_minutes})
     return re.sub(r"\n{3,}", "\n\n", text).strip()
