@@ -427,7 +427,21 @@ def audit_log(user):
 @login_required
 def account(user):
     cfg, db = _ctx()
-    if request.method == "POST":
+    if request.method == "POST" and request.form.get("action") == "rename":
+        new_name = request.form.get("new_username", "")[:100].strip()
+        if not auth.check_password(cfg, db, user["username"], request.form.get("current", ""), _ip()):
+            flash("Current password is wrong.")
+        else:
+            try:
+                auth.rename_user(db, user["username"], new_name, actor=user["username"], ip=_ip())
+            except auth.AuthError as e:
+                flash(str(e))
+            else:
+                log.info("admin login name changed (user id %s) from %s", user["id"], _ip())
+                session.clear()
+                flash("Login name changed. Please sign in with the new name.")
+                return redirect(url_for("admin.login"))
+    elif request.method == "POST":
         current = request.form.get("current", "")
         new, confirm = request.form.get("new", ""), request.form.get("confirm", "")
         if not auth.check_password(cfg, db, user["username"], current, _ip()):

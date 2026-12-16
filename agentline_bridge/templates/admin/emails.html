@@ -1,5 +1,5 @@
 {% extends "admin/base.html" %}{% block body %}<h1>Email</h1>
-<p class="muted">Call messages and test emails. Email is {{ 'set up' if smtp_ok else 'not set up: see Settings' }}. Message text isn't shown here.</p>
+<p class="muted">Call messages and test emails. Email is {{ 'set up' if smtp_ok else 'not set up: see System settings' }}. Message text isn't shown here.</p>
 <table><tr><th>#</th><th>Kind</th><th>To</th><th>Subject</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Queued</th><th>Sent</th><th></th></tr>
 {% for m in rows %}<tr><td>{{ m.id }}</td><td><code>{{ m.kind }}</code></td><td>{{ m.to_addr }}</td><td>{{ m.subject }}</td>
 <td><span class="pill {{ {'sent':'ok','dead':'bad','pending':'warn'}.get(m.status,'') }}">{{ m.status }}</span></td>

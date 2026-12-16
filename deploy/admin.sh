@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manage admin panel users as the service user, with the installed venv and config.
-# Usage: sudo deploy/admin.sh [--instance NAME] create|reset-totp|set-password|disable|enable|list [username]
+# Usage: sudo deploy/admin.sh [--instance NAME] create|reset-totp|set-password|disable|enable|list [username] | rename OLD NEW
 set -euo pipefail
 INSTANCE=dante-gateway
 if [[ "${1:-}" == "--instance" ]]; then INSTANCE="$2"; shift 2; fi

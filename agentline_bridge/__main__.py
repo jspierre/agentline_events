@@ -35,8 +35,10 @@ def main(argv=None) -> int:
     sp.add_parser("gen-secret", help="print a new random secret (BRIDGE_SECRET_KEY)")
     sp.add_parser("gen-data-key", help="print a new data encryption key (BRIDGE_DATA_KEY)")
     ad = sp.add_parser("admin", help="manage admin panel users")
-    ad.add_argument("action", choices=["create", "reset-totp", "set-password", "disable", "enable", "list"])
+    ad.add_argument("action", choices=["create", "reset-totp", "set-password", "rename", "disable",
+                                           "enable", "list"])
     ad.add_argument("username", nargs="?")
+    ad.add_argument("new_username", nargs="?", help="for rename: the new login name")
     st = sp.add_parser("settings", help="show or change admin panel settings (secrets read from stdin)")
     st.add_argument("action", choices=["list", "set", "unset"])
     st.add_argument("name", nargs="?")
@@ -221,6 +223,13 @@ def _admin(args, cfg, db) -> int:
         print("username required", file=sys.stderr)
         return 2
     try:
+        if args.action == "rename":
+            if not args.new_username:
+                print("usage: admin rename OLD_NAME NEW_NAME", file=sys.stderr)
+                return 2
+            auth.rename_user(db, args.username, args.new_username)
+            print(f"renamed {args.username} to {args.new_username.strip()}; existing sessions signed out")
+            return 0
         if args.action in ("create", "set-password"):
             pw = getpass.getpass("New password (12+ characters): ")
             if pw != getpass.getpass("Repeat: "):

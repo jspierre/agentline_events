@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 
 import pyotp
@@ -88,6 +89,26 @@ def set_password(db: Database, username: str, password: str, actor: str = "cli",
     if not n:
         raise AuthError("no such user")
     audit(db, actor, "admin.set_password", {"username": username}, ip)
+
+
+USERNAME_RE = re.compile(r"[A-Za-z0-9._-]{3,64}")
+
+
+def rename_user(db: Database, old: str, new: str, actor: str = "cli", ip: str | None = None) -> None:
+    """Change a login name (v0.24.0). Signs the user out everywhere; audit entries keep the old name."""
+    new = (new or "").strip()
+    if not USERNAME_RE.fullmatch(new):
+        raise AuthError("A login name is 3 to 64 characters: letters, digits, dot, underscore or hyphen.")
+    row = db.one("SELECT id FROM admin_users WHERE username=?", (old,))
+    if not row:
+        raise AuthError("no such user")
+    if new == old:
+        raise AuthError("That is already the login name.")
+    # Case-insensitive, so "John" can't sit beside "john" (MySQL compares names that way anyway).
+    if db.one("SELECT id FROM admin_users WHERE LOWER(username)=LOWER(?) AND id<>?", (new, row["id"])):
+        raise AuthError("That login name is taken.")
+    db.execute("UPDATE admin_users SET username=?, session_version=session_version+1 WHERE id=?", (new, row["id"]))
+    audit(db, actor, "admin.rename", {"old": old, "new": new}, ip)
 
 
 def set_disabled(db: Database, username: str, disabled: bool) -> None:

@@ -186,6 +186,13 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 - v0.23.4: the login form has a name and an explicit action, so Chrome computes a new form signature: Google's
   crowd-sourced predictions for the old one called the password a credit-card field and Chrome filled only the
   username.
+- v0.24.0: the top bar is grouped. Dashboard, Contacts and Approvals stay at the top; **Logs** holds Texts sent,
+  Calls, Email, Deliveries, AgentLine webhooks and the Audit log; **Settings** holds the Incoming call script,
+  Outgoing call script, Connected apps, App subscriptions and System settings (the old Settings page);
+  **Account** (right) holds Account and Sign out, and the login name is no longer shown in the bar. The menus
+  are CSS only (the CSP allows no scripts): hover, click/tap or Tab opens one. Page addresses are unchanged.
+  The owner can change their login name on the Account page (current password required; signs out everywhere;
+  recorded as `admin.rename`), or from the server with `deploy/admin.sh rename OLD NEW`.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

@@ -1,6 +1,19 @@
-{% extends "admin/base.html" %}{% block body %}<h1>Account</h1>
+{% extends "admin/base.html" %}{% block title %}Account · {{ app_name }}{% endblock %}{% block body %}<h1>Account</h1>
+<div class="card narrow"><h2>Change login name</h2>
+<p>Current login name: <b>{{ user.username }}</b></p>
+<p class="muted small">Pick a name that isn't easy to guess, such as something other than your first name. You'll be
+signed out everywhere and sign in again with the new name. Your authenticator app keeps working; its entry still
+shows the old name until two-factor is reset.</p>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="rename">
+<label for="new_username">New login name (3 to 64 characters: letters, digits, dot, underscore, hyphen)</label>
+<input type="text" id="new_username" name="new_username" required minlength="3" maxlength="64" pattern="[A-Za-z0-9._\-]{3,64}"
+  autocomplete="username" autocapitalize="none" spellcheck="false">
+<label for="rename_current">Current password</label><input type="password" id="rename_current" name="current" required autocomplete="current-password">
+<p><button type="submit" class="primary">Change login name</button></p></form></div>
 <div class="card narrow"><h2>Change password</h2>
 <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="password">
 <input type="text" name="username" value="{{ user.username }}" autocomplete="username" hidden>
 <label>Current password</label><input type="password" name="current" required autocomplete="current-password">
 <label>New password (at least 12 characters)</label><input type="password" name="new" required minlength="12" autocomplete="new-password">

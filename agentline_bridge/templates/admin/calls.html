@@ -14,7 +14,7 @@ Hang up asks AgentLine to end a call in progress; on these calls it disconnects 
 <p class="muted">When a caller asks something the call script doesn't cover, AgentLine's phone voice asks for an answer while the caller waits.
 Now: {% if mode == 'assistant' %}{{ assistant }} is asked first; the standard reply is used if there's no answer in time.
 {% if not subscribed %}<span class="bad">ChatGPT isn't subscribed to phone questions (call.question), so every caller gets the standard reply.</span>{% endif %}
-{% else %}every question gets the standard reply at once.{% endif %} <a href="{{ url_for('admin.settings_page') }}">Change in Settings</a></p>
+{% else %}every question gets the standard reply at once.{% endif %} <a href="{{ url_for('admin.settings_page') }}">Change in System settings</a></p>
 <table><tr><th>Asked</th><th>Caller</th><th>Question</th><th>Sent to</th><th>Outcome</th><th>What the voice was given</th><th>Answer time</th></tr>
 {% for q in questions %}<tr>
 <td>{{ q.created_at|ts }}</td>

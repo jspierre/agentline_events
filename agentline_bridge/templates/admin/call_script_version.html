@@ -1,4 +1,4 @@
-{% extends "admin/base.html" %}{% block title %}Call script version {{ row.version }} · {{ app_name }}{% endblock %}{% block body %}
+{% extends "admin/base.html" %}{% block title %}Incoming call script version {{ row.version }} · {{ app_name }}{% endblock %}{% block body %}
 <p><a href="{{ url_for('admin.call_script') }}">&larr; Call script</a></p>
 <h1>Version {{ row.version }}{% if is_current %} <span class="pill ok">current</span>{% endif %}</h1>
 <p class="muted">{{ row.created_at|ts }} by {{ row.created_by.replace('admin:', '') }}{% if row.note %}: {{ row.note }}{% endif %}</p>

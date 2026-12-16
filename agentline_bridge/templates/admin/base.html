@@ -7,26 +7,39 @@
 <body>
 {% if user %}
 <header><span class="brand">{{ app_name }}</span>
-<nav>
-{% set ep = request.endpoint %}
+{% set ep = request.endpoint or '' %}
+{% set logs_on = ep in ('admin.texts','admin.calls','admin.emails','admin.deliveries','admin.receipts','admin.receipt_raw','admin.audit_log') %}
+{% set settings_on = ep.startswith('admin.call_script') or ep.startswith('admin.outgoing_script') or ep in ('admin.apps','admin.subscriptions','admin.settings_page') %}
+<nav aria-label="Main">
 <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if ep=='admin.dashboard' }}">Dashboard</a>
-<a href="{{ url_for('admin.contacts_list') }}" class="{{ 'on' if ep and ep.startswith('admin.contact') }}">Contacts</a>
+<a href="{{ url_for('admin.contacts_list') }}" class="{{ 'on' if ep.startswith('admin.contact') }}">Contacts</a>
 <a href="{{ url_for('admin.approvals') }}" class="{{ 'on' if ep=='admin.approvals' }}">Approvals</a>
-<a href="{{ url_for('admin.texts') }}" class="{{ 'on' if ep=='admin.texts' }}">Texts</a>
-<a href="{{ url_for('admin.subscriptions') }}" class="{{ 'on' if ep=='admin.subscriptions' }}">Subscriptions</a>
-<a href="{{ url_for('admin.deliveries') }}" class="{{ 'on' if ep=='admin.deliveries' }}">Deliveries</a>
-<a href="{{ url_for('admin.receipts') }}" class="{{ 'on' if ep in ('admin.receipts','admin.receipt_raw') }}">AgentLine</a>
+<div class="menu"><span class="menu-btn{{ ' on' if logs_on }}" tabindex="0" aria-haspopup="true">Logs &#9662;</span>
+<div class="menu-list">
+<a href="{{ url_for('admin.texts') }}" class="{{ 'on' if ep=='admin.texts' }}">Texts sent</a>
 <a href="{{ url_for('admin.calls') }}" class="{{ 'on' if ep=='admin.calls' }}">Calls</a>
-<a href="{{ url_for('admin.call_script') }}" class="{{ 'on' if ep and ep.startswith('admin.call_script') }}">Call script</a>
-<a href="{{ url_for('admin.outgoing_script') }}" class="{{ 'on' if ep and ep.startswith('admin.outgoing_script') }}">Outgoing calls</a>
-<a href="{{ url_for('admin.apps') }}" class="{{ 'on' if ep=='admin.apps' }}">Connected apps</a>
 <a href="{{ url_for('admin.emails') }}" class="{{ 'on' if ep=='admin.emails' }}">Email</a>
-<a href="{{ url_for('admin.settings_page') }}" class="{{ 'on' if ep=='admin.settings_page' }}">Settings</a>
+<hr>
+<a href="{{ url_for('admin.deliveries') }}" class="{{ 'on' if ep=='admin.deliveries' }}">Deliveries</a>
+<a href="{{ url_for('admin.receipts') }}" class="{{ 'on' if ep in ('admin.receipts','admin.receipt_raw') }}">AgentLine webhooks</a>
 <a href="{{ url_for('admin.audit_log') }}" class="{{ 'on' if ep=='admin.audit_log' }}">Audit log</a>
-<a href="{{ url_for('admin.account') }}" class="{{ 'on' if ep=='admin.account' }}">Account</a>
+</div></div>
+<div class="menu"><span class="menu-btn{{ ' on' if settings_on }}" tabindex="0" aria-haspopup="true">Settings &#9662;</span>
+<div class="menu-list">
+<a href="{{ url_for('admin.call_script') }}" class="{{ 'on' if ep.startswith('admin.call_script') }}">Incoming call script</a>
+<a href="{{ url_for('admin.outgoing_script') }}" class="{{ 'on' if ep.startswith('admin.outgoing_script') }}">Outgoing call script</a>
+<a href="{{ url_for('admin.apps') }}" class="{{ 'on' if ep=='admin.apps' }}">Connected apps</a>
+<a href="{{ url_for('admin.subscriptions') }}" class="{{ 'on' if ep=='admin.subscriptions' }}">App subscriptions</a>
+<hr>
+<a href="{{ url_for('admin.settings_page') }}" class="{{ 'on' if ep=='admin.settings_page' }}">System settings</a>
+</div></div>
 </nav>
+<div class="menu menu-right"><span class="menu-btn{{ ' on' if ep=='admin.account' }}" tabindex="0" aria-haspopup="true">Account &#9662;</span>
+<div class="menu-list">
+<a href="{{ url_for('admin.account') }}" class="{{ 'on' if ep=='admin.account' }}">Account</a>
 <form method="post" action="{{ url_for('admin.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<span class="muted">{{ user.username }}</span> <button class="link">Sign out</button></form>
+<button class="link">Sign out</button></form>
+</div></div>
 </header>
 {% endif %}
 <main>

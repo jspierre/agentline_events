@@ -105,6 +105,57 @@ class AdminTests(unittest.TestCase):
         auth.set_password(self.db, "john", "another long password")  # e.g. from the CLI
         self.assertEqual(self.c.get("/admin/").status_code, 302)
 
+    def test_top_bar_menus(self):
+        self.login()
+        html = self.c.get("/admin/texts").get_data(as_text=True)
+        header = html[html.index("<header>"):html.index("</header>")]
+        for label in ("Logs", "Settings", "Account", "Texts sent", "AgentLine webhooks", "Audit log",
+                      "Incoming call script", "Outgoing call script", "App subscriptions", "System settings",
+                      "Sign out"):
+            self.assertIn(label, header)
+        self.assertNotIn("john", header)  # the login name isn't shown in the top bar
+        self.assertIn('class="menu-btn on"', header)  # Logs is highlighted on a log page
+        self.assertNotIn("<script", html)
+
+    def _rename(self, new, pw=PW):
+        tok = csrf(self.c.get("/admin/account").get_data(as_text=True))
+        return self.c.post("/admin/account", data={"csrf_token": tok, "action": "rename",
+                                                   "new_username": new, "current": pw})
+
+    def test_rename_from_account_page(self):
+        self.login()
+        self.assertIn("john", self.c.get("/admin/account").get_data(as_text=True))
+        r = self._rename("q7.harbor")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("/admin/login", r.headers["Location"])
+        self.assertEqual(self.c.get("/admin/").status_code, 302)  # signed out
+        self.assertEqual(self.login_password().status_code, 401)  # old name no longer works
+        self.db.execute("UPDATE admin_users SET totp_last_step=? WHERE username='q7.harbor'",
+                        (int(time.time() // 30) - 2,))
+        self.assertEqual(self.login_password(user="q7.harbor").status_code, 302)
+        self.assertEqual(self.login_totp().status_code, 302)  # same authenticator secret
+        row = self.db.one("SELECT actor, detail FROM audit_log WHERE action='admin.rename'")
+        self.assertEqual(row["actor"], "john")
+        self.assertIn("q7.harbor", row["detail"])
+
+    def test_rename_refusals(self):
+        auth.create_user(self.cfg, self.db, "dana", PW)
+        self.login()
+        for bad in ("ab", "has space", "x" * 65, "john", "Dana", "dana"):
+            self.assertEqual(self._rename(bad).status_code, 200, bad)
+        self.assertEqual(self._rename("q7.harbor", pw="wrong password!!").status_code, 200)
+        self.assertIsNotNone(self.db.one("SELECT id FROM admin_users WHERE username='john'"))
+        self.assertIsNone(self.db.one("SELECT id FROM admin_users WHERE username='q7.harbor'"))
+        self.assertEqual(self.c.get("/admin/").status_code, 200)  # still signed in
+
+    def test_rename_cli_function(self):
+        self.login()
+        auth.rename_user(self.db, "john", "  q7.harbor ")
+        self.assertEqual(self.c.get("/admin/").status_code, 302)  # sessions signed out
+        self.assertIsNotNone(self.db.one("SELECT id FROM admin_users WHERE username='q7.harbor'"))
+        with self.assertRaises(auth.AuthError):
+            auth.rename_user(self.db, "nobody", "someone")
+
     def test_disabled_user(self):
         auth.set_disabled(self.db, "john", True)
         self.assertEqual(self.login_password().status_code, 401)

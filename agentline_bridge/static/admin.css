@@ -1,8 +1,23 @@
 :root{--fg:#1d2330;--muted:#5b6475;--line:#d9dee7;--bg:#f6f7f9;--card:#fff;--accent:#2357c6;--bad:#b42318;--ok:#067647;--warn:#b54708}
 *{box-sizing:border-box}body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:var(--bg)}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
-header .brand{font-weight:600;margin-right:10px}header nav a{color:var(--muted);text-decoration:none;margin-right:14px}
-header nav a.on,header nav a:hover{color:var(--fg)}header form{margin-left:auto}
+header .brand{font-weight:600;margin-right:10px}
+/* top bar with Logs / Settings / Account menus (v0.24.0): CSS only, the CSP allows no scripts.
+   A menu opens on hover, or on focus (click, tap or Tab) and closes when focus leaves it. */
+header nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px 22px}
+header nav>a,.menu-btn{color:var(--muted);text-decoration:none;cursor:pointer;user-select:none}
+header nav>a.on,header nav>a:hover,.menu-btn.on,.menu:hover .menu-btn,.menu:focus-within .menu-btn{color:var(--fg)}
+.menu-btn.on{font-weight:600}header nav>a.on{font-weight:600}
+.menu{position:relative}.menu-right{margin-left:auto}
+.menu-btn{-webkit-tap-highlight-color:transparent;outline:none;border-radius:4px}.menu-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.menu-list{display:none;position:absolute;left:-12px;top:100%;z-index:20;min-width:200px;padding:6px 0;margin-top:6px;
+  background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(20,30,50,.12)}
+.menu-list::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
+.menu-right .menu-list{left:auto;right:-12px;min-width:150px}
+.menu:hover .menu-list,.menu:focus-within .menu-list{display:block}
+.menu-list a,.menu-list button.link{display:block;width:100%;text-align:left;padding:6px 14px;color:var(--fg);text-decoration:none;font:inherit}
+.menu-list a:hover,.menu-list button.link:hover{background:#eef1f5}.menu-list a.on{font-weight:600;color:var(--accent)}
+.menu-list hr{border:0;border-top:1px solid var(--line);margin:6px 0}.menu-list form{margin:0}
 main{max-width:1150px;margin:22px auto;padding:0 20px}h1{font-size:20px;margin:0 0 14px}h2{font-size:16px;margin:24px 0 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}

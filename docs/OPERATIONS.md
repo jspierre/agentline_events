@@ -250,7 +250,11 @@ registration on/off are under Settings > Connections > ChatGPT connection > More
 ```bash
 deploy/admin.sh list
 deploy/admin.sh create|set-password|reset-totp|disable|enable <username>
+deploy/admin.sh rename <old-name> <new-name>   # also on the panel's Account page
 ```
+
+Renaming signs that user out everywhere. Audit entries keep the name used at the time; the authenticator
+app keeps working (its entry shows the old name until `reset-totp`).
 
 Five failed logins from one IP in 15 minutes block that IP in the app; fail2ban (`dante-gateway-admin`)
 bans it for an hour. Unban: `fail2ban-client set dante-gateway-admin unbanip <ip>`.
