@@ -172,6 +172,10 @@ Fourth live booking (outgoing call 8): all answers came within the wait, so the 
 same side are joined and long transcripts keep the newest lines; get_scheduling_rules' note says naming an
 offered time is agreement and rule conditions are checked in the calendar, never asked; outgoing instructions
 version 4 and Call script version 11 add "one question at a time, short confirmations".
+Fifth live booking (outgoing call 9, 2026-12-15 18:05): the hold worked. Dante took 50 s to book; at 40 s the
+gateway pushed the partial (HTTP 200), the voice said "give me just one more second, still working on it" and kept
+waiting, and the answer settled the same turn at 50 s; the voice confirmed without the owner speaking. Confirmed:
+AgentLine's voice keeps waiting after a partial. Dante booked on the owner's first "Yes".
 
 ## Outgoing calls (v0.17.0+)
 
