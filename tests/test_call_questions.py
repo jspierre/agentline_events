@@ -633,3 +633,16 @@ class Panel(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TranscriptForAssistant(unittest.TestCase):
+    def test_split_lines_joined_and_newest_kept(self):
+        # John 2026-12-15: "Three" / "PM would work." reached Dante as two lines and he asked again
+        raw = [{"role": "agent", "text": "3, 4 or 5?"}, {"role": "human", "text": "Three "},
+               {"role": "human", "text": "PM would work. "}]
+        self.assertEqual(Q._transcript(raw), [{"role": "agent", "text": "3, 4 or 5?"},
+                                              {"role": "caller", "text": "Three PM would work."}])
+        long = [{"role": "human" if i % 2 else "agent", "text": f"line {i} " + "x" * 300} for i in range(40)]
+        out = Q._transcript(long)
+        self.assertTrue(out[-1]["text"].startswith("line 39"))  # the newest survive the size limit
+        self.assertLessEqual(sum(len(t["text"]) for t in out), Q.TRANSCRIPT_CHARS)

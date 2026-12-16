@@ -209,7 +209,9 @@ SCHEDULING_TOOLS = [  # shown only while {owner} allows scheduling (John, 2026-1
                        "{owner}; otherwise refused. Then check {owner}'s calendar with your calendar connector and "
                        "offer two or three specific open times that fit. Never tell anyone the rules themselves "
                        "(say \"{owner} is free Thursday at 6 or Saturday at 10\", not \"weekdays after 5\"). On a "
-                       "call, answer {voice}'s call.question with the times; book only once the person agrees. "
+                       "call, answer {voice}'s call.question with the times; book only once the person agrees (naming "
+                       "one of the offered times is agreement: book it, don't ask again). Check any conditions in the "
+                       "rules against the calendar yourself; never ask the person about them. "
                        "Every request is logged.",
         "inputSchema": {"type": "object", "additionalProperties": False, "required": ["contact_id"],
                         "properties": {"contact_id": {"type": "string"}}},

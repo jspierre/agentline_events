@@ -166,6 +166,12 @@ that the standard reply. An answer that arrives after the standard reply is chec
 turn_id; the voice keeps it for the rest of the call) and Dante gets status delivered_late. One hold per question,
 none if the call's previous question ran out. Unverified until a live call: whether the voice keeps waiting
 after a partial (if AgentLine drops the turn, the push gets 409 and the late answer still arrives as a fact).
+Fourth live booking (outgoing call 8): all answers came within the wait, so the hold wasn't used. The owner's
+"Three PM would work" reached Dante split into two lines; Dante judged it unclear, and also turned the
+"out of town: no appointments" rule into a question about being in town. v0.22.5: back-to-back lines from the
+same side are joined and long transcripts keep the newest lines; get_scheduling_rules' note says naming an
+offered time is agreement and rule conditions are checked in the calendar, never asked; outgoing instructions
+version 4 and Call script version 11 add "one question at a time, short confirmations".
 
 ## Outgoing calls (v0.17.0+)
 

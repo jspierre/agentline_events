@@ -293,17 +293,28 @@ def _amend(db: Database, cfg: Config, row, f: dict) -> str:
 
 
 def _transcript(raw) -> list[dict]:
-    out, total = [], 0
-    for t in (raw if isinstance(raw, list) else [])[-TRANSCRIPT_TURNS:]:
+    """The call so far for the assistant. AgentLine sometimes splits one sentence into several lines ("Three",
+    "PM would work."; John, 2026-12-15), so back-to-back lines from the same side are joined. Over the size
+    limit, the oldest lines go: the newest are the ones that matter."""
+    merged = []
+    for t in (raw if isinstance(raw, list) else []):
         if not isinstance(t, dict):
             continue
         role = "agent" if str(t.get("role") or "").lower() in ("agent", "assistant", "ai", "bot") else "caller"
-        text = str(t.get("text") or "")[:1000]
-        total += len(text)
+        text = " ".join(str(t.get("text") or "").split())
+        if not text:
+            continue
+        if merged and merged[-1]["role"] == role:
+            merged[-1]["text"] = (merged[-1]["text"] + " " + text)[:1000]
+        else:
+            merged.append({"role": role, "text": text[:1000]})
+    out, total = [], 0
+    for t in reversed(merged[-TRANSCRIPT_TURNS:]):
+        total += len(t["text"])
         if total > TRANSCRIPT_CHARS:
             break
-        out.append({"role": role, "text": text})
-    return out
+        out.append(t)
+    return out[::-1]
 
 
 def _send_to_assistant(db: Database, cfg: Config, row, f: dict, number, flags) -> str:

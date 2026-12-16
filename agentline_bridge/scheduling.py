@@ -54,7 +54,12 @@ def rules_for(db: Database, cfg: Config, contact_id) -> dict:
             "timezone": cfg.timezone,
             "note": "Check {owner}'s calendar and offer two or three specific open times that fit these rules. "
                     "Never tell anyone the rules themselves. Book only a time the person agreed to, then call "
-                    "appointment_booked once."}
+                    "appointment_booked once. Naming one of the times you offered (\"3 PM works\", "
+                    "\"let's do Saturday at 6\") is agreement: book it without asking again. Phone transcripts "
+                    "can split or garble words, so read the lines together. Ask again only if it's truly unclear "
+                    "which time they picked, and don't add conditions that aren't in the rules. Conditions in the "
+                    "rules (holidays, being out of town and the like) are for you to check in the calendar before "
+                    "you offer a time, never to ask the person about: offer only times that already pass them."}
 
 
 def _clean(v, field: str, limit: int, required: bool = False) -> str:
