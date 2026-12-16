@@ -391,6 +391,10 @@ class Assistant(Base):
         self.assertTrue(self.wait_for(lambda: self.partials()))
         self.assertEqual(self.partials()[0][3], "Ask them to hold; John's helper is busy.")
         self.assertIn("call_question_slow_reply", [n for _, groups in S.LAYOUT for _, names in groups for n in names])
+        sections = {g: names for _, groups in S.LAYOUT for g, names in groups}
+        # John 2026-12-15: the two private-details switches sit together
+        i = sections["Private details"].index("dante_private_details")
+        self.assertEqual(sections["Private details"][i + 1], "call_question_private")
 
     def test_wait_setting_sets_the_deadline(self):
         S.put(self.cfg, self.db, "call_question_wait_s", 12, "test")

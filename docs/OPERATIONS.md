@@ -86,7 +86,7 @@ Every text Dante sends (except to the OWNER contact) is checked before it goes o
   offered), and `get_private_detail(label, contact_id)` gives one value, only for an Active contact marked
   "may share private details" or the OWNER. Every request, given or refused, is in the audit log
   (label and contact, never the value) and on the contact's page. "Never send" now applies to allowed
-  contacts too. Setting: "Dante may look up private details for allowed contacts".
+  contacts too. Setting: "Dante may look up your private details" (Private details), with "...and may say them on phone calls" right below it.
 - **Safety core** (always on, every contact but the OWNER): card numbers (checksum-valid), Social Security
   numbers, verification codes or PINs, and passwords are held for approval.
 - **Trust level** per contact: *unknown* and *low*: Dante's texts to them wait for approval, and their

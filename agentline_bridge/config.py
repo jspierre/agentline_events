@@ -93,9 +93,8 @@ class Config:
     call_out_return_days: int = 7              # return calls: the voice knows why we called for this long
     # The phone voice has its own name (John, 2026-12-15): Damon talks on the phone, Dante is who he asks.
     voice_name: str = "Damon"
-    call_intro_full: str = ("Hi {first_name}, this is {voice}, {owner}'s AI assistant. I'm calling for "
-                            "{owner}, and this call is transcribed.")
-    call_intro_short: str = "Hi {first_name}, it's {voice}, {owner}'s AI assistant."
+    call_intro_full: str = "Hi {first_name}, this is {voice}, {owner_full}'s AI assistant. I'm calling for {owner}, and this call is transcribed."
+    call_intro_short: str = "Hi {first_name}, it's {voice}, {owner_full}'s AI assistant."
     call_intro_none: str = "Hey {first_name}, it's {voice}."
     call_intro_never: str = "Hey {first_name}, it's {voice}."
     call_out_question_reply: str = (

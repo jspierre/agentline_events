@@ -324,7 +324,7 @@ class SettingsLayout(TG.Panel):
         calls = calls[:calls.index("</section>")]
         self.assertIn('for="f_call_question_mode"', calls)
         more = calls[calls.index('<details class="more"'):]
-        self.assertIn('id="f_call_question_private"', more)
+        self.assertIn('id="f_call_question_max_per_call"', more)
         self.assertNotIn('for="f_call_question_mode"', more)
 
     def test_moved_settings(self):

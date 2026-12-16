@@ -127,11 +127,11 @@ SETTINGS: list[Setting] = [
             unit="seconds",
             help="Then the caller gets the standard reply. The caller hears \"still looking...\" meanwhile. "
                  "AgentLine itself stops waiting after about 45 seconds, so keep this below that (40 works)."),
-    Setting("call_question_private", "bool", "Let {assistant} give your private details on calls",
-            advanced=True,
-            help="Off: an answer containing one of your 'Hold for my approval' private details is never said on "
-                 "a call (caller ID is easy to fake). On: allowed for contacts marked \"may share your private "
-                 "details\". 'Never send' details, card numbers, codes and passwords are never said."),
+    Setting("call_question_private", "bool", "...and may say them on phone calls",
+            help="Off: an answer from {assistant} containing one of your 'Hold for my approval' details is never "
+                 "said on a call, even to an allowed contact, because caller ID is easy to fake; the caller gets "
+                 "the standard reply. On: allowed on calls with contacts marked \"may share private details\" "
+                 "(and you). 'Never send' details, card numbers, codes and passwords are never said."),
     Setting("call_question_max_per_call", "int", "Most questions sent to {assistant} per call", advanced=True, min=1, max=50, help="Further questions on that call get the standard reply."),
     Setting("smtp_host", "str", "SMTP server", help="Outgoing mail server, e.g. smtp.example.com. Leave empty to turn email off."),
     Setting("smtp_port", "int", "SMTP port", min=1, max=65535,
@@ -168,9 +168,10 @@ SETTINGS: list[Setting] = [
                  "contacts included), and {assistant} is told which label matched so it can be left out. {assistant} can "
                  "never ask for these. Card numbers, Social Security numbers, verification codes and "
                  "passwords are always held for approval, whatever is listed here."),
-    Setting("dante_private_details", "bool", "{assistant} may look up private details for allowed contacts",
-            help="Gives {assistant} the list of labels and lets {assistant} ask for a value when texting a contact you marked "
-                 "\"may share private details\" (or you). Every request is logged."),
+    Setting("dante_private_details", "bool", "{assistant} may look up your private details",
+            help="For contacts marked \"may share private details\" (and you): gives {assistant} the list of "
+                 "labels and lets {assistant} ask for a value. Every request is logged. Texts follow your rules "
+                 "above; whether they may be said on phone calls is the next setting."),
     Setting("scheduling_enabled", "bool", "Allow {assistant} to schedule appointments for me",
             help="{assistant} books appointments in your calendar (with the calendar connector in ChatGPT) for "
                  "contacts you marked \"may share private details\", and for you. {assistant} offers specific open "
@@ -406,7 +407,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("Incoming calls", ["call_routing", "call_email_to"]),
         ("Questions during calls", ["call_question_mode", "call_question_reply", "call_out_question_reply",
                                     "call_question_slow_reply",
-                                    "call_question_who", "call_question_wait_s", "call_question_private",
+                                    "call_question_who", "call_question_wait_s",
                                     "call_question_max_per_call"]),
         ("Outgoing calls", ["outgoing_calls_enabled", "call_out_routing", "call_out_per_day", "call_out_daily_cap",
                             "call_out_max_minutes", "call_out_hold_expiry_h", "call_out_rate"]),
@@ -420,7 +421,8 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
                       "dante_may_edit_permissions", "default_country_code", "contacts_search_limit"]),
         ("Introductions", ["introduction_default", "introduction_full_days", "introduction_short_days"]),
         ("Trust", ["trust_hold_outgoing", "trust_hold_flagged", "trust_raise_on_approve"]),
-        ("Private details", ["private_hold", "private_block", "dante_private_details", "scheduling_enabled",
+        ("Private details", ["private_hold", "private_block", "dante_private_details", "call_question_private",
+                             "scheduling_enabled",
                              "scheduling_rules"]),
     ]),
     ("Connections", [

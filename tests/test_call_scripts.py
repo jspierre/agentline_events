@@ -99,6 +99,20 @@ class Script(Base):
         self.assertEqual(CS.drift(self.db, self.cfg), ["initial_greeting", "system_prompt"])
 
 
+    def test_builtin_default_loads_into_the_form_only(self):
+        # John 2026-12-15: his script (placeholders only) is the default for new installs
+        import re
+        for v in CS.DEFAULT.values():
+            self.assertFalse(re.search(r"\b(John|Saint|Pierre|Dante|Damon)\b", v), v)
+        self.assertIn("{owner_full}", CS.DEFAULT["initial_greeting"])
+        CS.import_live(self.db, self.cfg, "admin:john")
+        page = self.c.get("/admin/calls/script?default=1").get_data(as_text=True)
+        self.assertIn("Nothing has changed", page)
+        self.assertIn("if you are asked to do more than simply take a message", page)
+        self.assertEqual(CS.current(self.db)["version"], 1)  # nothing published
+        self.assertEqual(self.fake.agent["system_prompt"], "Take a message.")
+
+
 class VoiceNotes(Base):
     def test_notes_follow_contact(self):
         ann = C.create(self.db, {"name": "Ann", "phones": [ANN]}, "admin:john")

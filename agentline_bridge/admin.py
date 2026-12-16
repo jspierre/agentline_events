@@ -274,6 +274,9 @@ def call_script(user):
         except CS.ScriptError as e:
             error = f"Couldn't read the current script from AgentLine: {e}"
     cur = CS.current(db)
+    if request.method == "GET" and request.args.get("default") == "1":
+        form = dict(CS.DEFAULT)  # only fills the form; nothing changes until Publish
+        flash("The built-in script is in the form below. Nothing has changed: press Publish to use it.")
     changed = CS.drift(db, cfg) if cur else None
     return render_template("admin/call_script.html", user=user, cur=cur, form=form or cur or {}, error=error,
                            versions=CS.versions(db), drift=changed, labels=CS.LABELS, limits=CS.LIMITS,
