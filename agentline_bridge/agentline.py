@@ -175,7 +175,7 @@ def route_call(db: Database, cfg: Config, env: dict, etype: str, eid: str, data:
         p = env.get("payload") if isinstance(env.get("payload"), dict) else {}
         transcript = _transcript({**env, **p}.get("transcript"), EMAIL_MAX_TURNS, EMAIL_MAX_CHARS)
         subject, body = build_call_email(etype, data, transcript, cfg)
-        emailed = queue(db, dedup_key=f"call:{eid}", kind=etype, to_addr=cfg.call_email_to,
+        emailed = queue(db, dedup_key=f"call:{eid}", kind=etype, to_addr=cfg.call_to,
                         subject=subject, body=body)
         if emailed:
             log.info("call email queued type=%s from=%s", etype, mask_phone(str(data.get("from") or "")))

@@ -33,7 +33,7 @@ _PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 @dataclass(frozen=True)
 class Setting:
     name: str                # Config attribute and database key
-    kind: str                # str | int | float | bool | choice | secret | email | hosts | timezone | url | urls | words | sms | voice | greeting | notes
+    kind: str                # str | int | float | bool | choice | secret | email | recipient | hosts | timezone | url | urls | words | sms | voice | greeting | notes
     label: str
     help: str = ""
     section: str = ""       # set from LAYOUT below
@@ -103,7 +103,7 @@ SETTINGS: list[Setting] = [
             help="After AgentLine's voice takes a message, send the transcript to {assistant}, email it to you, or both. "
                  "Missed calls follow the same choice. If email is chosen but not set up, calls go to {assistant} so "
                  "nothing is lost."),
-    Setting("call_email_to", "email", "Email calls to", help="The address that receives call messages."),
+    Setting("call_email_to", "recipient", "Email calls to", help="Call messages and missed calls."),
     Setting("call_question_mode", "choice", "When the phone voice needs an answer during a call", choices={"reply": "Give it my standard reply (below) at once",
                      "assistant": "Ask {assistant}, then use my standard reply if there's no answer in time"},
             help="AgentLine's phone voice asks for help when a caller wants something its script doesn't cover "
@@ -147,7 +147,7 @@ SETTINGS: list[Setting] = [
                      "email": "Email only (with a link to the contact)"},
             help="With text on, reply APPROVED 1234, REJECT 1234 or DROP 1234 (the code is in the notice) from "
                  "the OWNER number. If a text can't be sent (no OWNER contact, or it fails), you get the email."),
-    Setting("approval_email_to", "email", "Approval email to", help="Blank: the call email address. Opt-out emails go here too."),
+    Setting("approval_email_to", "recipient", "Email approvals to", help="Contacts waiting for approval, held texts and calls, bookings and opt-outs."),
     Setting("optout_notify_email", "bool", "Email me on Opt Out", help="When someone texts STOP (or another opt-out word), or AgentLine reports they did. They get no "
                  "confirmation text: AgentLine blocks all texts to them after STOP."),
     Setting("msg_optout_confirm", "sms", "Reply to an opt-out keyword", advanced=True),
@@ -311,7 +311,7 @@ SETTINGS: list[Setting] = [
     Setting("alerts_enabled", "bool", "Email me when something is wrong", help="The worker or web service stopping, {assistant} not subscribed to texts, events not reaching {assistant}, texts "
                  "failing, bad webhook signatures, a low AgentLine balance, and backups failing. One email when it "
                  "starts, a reminder while it lasts, and one when it's resolved. Also listed on the dashboard."),
-    Setting("alert_email_to", "email", "Alert email to", help="Blank: the approval email address, then the call email address."),
+    Setting("alert_email_to", "recipient", "Email alerts to"),
     Setting("alert_repeat_h", "int", "Remind me while a problem lasts, every", min=1, max=168, unit="hours"),
     Setting("alert_no_subscription_min", "int", "Alert when {assistant} has had no text subscription for",
             advanced=True, min=5, max=1440, unit="minutes"),
@@ -487,7 +487,7 @@ def parse(s: Setting, raw: str):
         if v not in s.choices:
             raise SettingError("not one of the choices")
         return v
-    if s.kind == "email":
+    if s.kind in ("email", "recipient"):  # recipient: blank means the account email (v0.25.0)
         if v and not _EMAIL_RE.match(v):
             raise SettingError("not an email address")
         return v
@@ -700,8 +700,63 @@ def errors(cfg: Config) -> dict:
         return dict(_st(cfg)["errors"])
 
 
+def notify_change(db: Database, actor: str) -> None:
+    """Make every process reload settings and the account email within REFRESH_EVERY_S."""
+    with db.transaction() as c:
+        _bump(c, actor)
+
+
+def owner_row(db: Database):
+    """The owner's admin user: the first enabled one. Its email is the account email."""
+    return db.one("SELECT id, username, email FROM admin_users WHERE disabled=? ORDER BY id LIMIT 1", (False,))
+
+
+RECIPIENTS = ("call_email_to", "approval_email_to", "alert_email_to")
+
+
+def adopt_account_email(cfg: Config, db: Database) -> bool:
+    """One time, when the owner has no account email yet (an upgrade to v0.25.0, or a new install whose
+    installer asked for the call address): the call address becomes the account email, and each
+    notification setting that resolved to it is set to "use the account email". Where mail went is
+    unchanged."""
+    row = owner_row(db)
+    if not row or row["email"]:
+        return False
+    call, appr, alert = cfg.call_email_to, cfg.approval_email_to, cfg.alert_email_to
+    addr = call or appr or alert
+    if not addr:
+        return False
+    before = {"call_email_to": call, "approval_email_to": appr or call, "alert_email_to": alert or appr or call}
+    now = int(time.time())
+    with db.transaction() as c:
+        if not c.execute("UPDATE admin_users SET email=?, email_verified_at=? WHERE id=? AND email IS NULL",
+                         (addr, now, row["id"])).rowcount:
+            return False
+        for name in RECIPIENTS:
+            stored = "" if before[name].lower() == addr.lower() else before[name]
+            if not c.execute("UPDATE settings SET value=?, updated_at=?, updated_by=? WHERE name=?",
+                             (stored, now, "upgrade", name)).rowcount:
+                c.execute("INSERT INTO settings(name, value, updated_at, updated_by) VALUES (?,?,?,?)",
+                          (name, stored, now, "upgrade"))
+        _bump(c, "upgrade")
+    from .auth import audit
+    audit(db, "upgrade", "admin.email_adopted", {"username": row["username"], "email": addr})
+    refresh(cfg, db, force=True)
+    return True
+
+
 def refresh(cfg: Config, db: Database, force: bool = False) -> bool:
     """Apply saved settings to cfg. Cheap when nothing changed; returns True if values were (re)applied."""
+    applied = _refresh(cfg, db, force)
+    if applied and not cfg.account_email and (cfg.call_email_to or cfg.approval_email_to or cfg.alert_email_to):
+        try:
+            adopt_account_email(cfg, db)
+        except Exception:  # e.g. admin_users not migrated yet; try again on the next change
+            pass
+    return applied
+
+
+def _refresh(cfg: Config, db: Database, force: bool) -> bool:
     now = time.monotonic()
     with _lock:
         st = _st(cfg)
@@ -725,5 +780,10 @@ def refresh(cfg: Config, db: Database, force: bool = False) -> bool:
                 except Exception as e:  # bad stored value or wrong data key: fall back to the default
                     errs[s.name] = str(e)
             setattr(cfg, s.name, value)
+        try:
+            row = owner_row(db)
+            cfg.account_email = (row["email"] or "") if row else ""
+        except Exception:  # admin_users not migrated yet
+            pass
         st["sig"], st["errors"], st["applied"] = sig, errs, True
         return True

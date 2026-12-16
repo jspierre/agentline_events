@@ -1,0 +1,9 @@
+{% extends "admin/base.html" %}{% block title %}Confirm account email · {{ app_name }}{% endblock %}{% block body %}
+<div class="card narrow"><h1>Confirm account email</h1>
+{% if error %}<p class="bad">{{ error }}</p>
+<p><a href="{{ url_for('admin.account') }}">Go to the Account page</a></p>
+{% else %}<p>Make <b>{{ row.email_pending }}</b> the account email for {{ app_name }}?</p>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<p><button type="submit" class="primary">Confirm</button></p></form>
+<p class="muted small">If you didn't ask for this, close this page. Nothing changes unless you press Confirm.</p>{% endif %}
+</div>{% endblock %}

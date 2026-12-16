@@ -35,10 +35,10 @@ def main(argv=None) -> int:
     sp.add_parser("gen-secret", help="print a new random secret (BRIDGE_SECRET_KEY)")
     sp.add_parser("gen-data-key", help="print a new data encryption key (BRIDGE_DATA_KEY)")
     ad = sp.add_parser("admin", help="manage admin panel users")
-    ad.add_argument("action", choices=["create", "reset-totp", "set-password", "rename", "disable",
-                                           "enable", "list"])
+    ad.add_argument("action", choices=["create", "reset-totp", "set-password", "rename", "set-email",
+                                           "disable", "enable", "list"])
     ad.add_argument("username", nargs="?")
-    ad.add_argument("new_username", nargs="?", help="for rename: the new login name")
+    ad.add_argument("new_username", nargs="?", help="for rename: the new login name; for set-email: the address")
     st = sp.add_parser("settings", help="show or change admin panel settings (secrets read from stdin)")
     st.add_argument("action", choices=["list", "set", "unset"])
     st.add_argument("name", nargs="?")
@@ -215,8 +215,8 @@ def _admin(args, cfg, db) -> int:
     import getpass
     from . import auth
     if args.action == "list":
-        for u in db.query("SELECT username, created_at, last_login_at, totp_confirmed, disabled FROM admin_users"):
-            print(f"{u['username']}  created={_fmt(u['created_at'])} last_login={_fmt(u['last_login_at'])} "
+        for u in db.query("SELECT username, email, created_at, last_login_at, totp_confirmed, disabled FROM admin_users"):
+            print(f"{u['username']}  email={u['email'] or '-'}  created={_fmt(u['created_at'])} last_login={_fmt(u['last_login_at'])} "
                   f"totp_confirmed={bool(u['totp_confirmed'])} disabled={bool(u['disabled'])}")
         return 0
     if not args.username:
@@ -229,6 +229,13 @@ def _admin(args, cfg, db) -> int:
                 return 2
             auth.rename_user(db, args.username, args.new_username)
             print(f"renamed {args.username} to {args.new_username.strip()}; existing sessions signed out")
+            return 0
+        if args.action == "set-email":
+            if not args.new_username:
+                print("usage: admin set-email LOGIN_NAME ADDRESS", file=sys.stderr)
+                return 2
+            auth.set_email(cfg, db, args.username, args.new_username)
+            print(f"account email for {args.username} set to {args.new_username.strip()} (no confirmation link)")
             return 0
         if args.action in ("create", "set-password"):
             pw = getpass.getpass("New password (12+ characters): ")

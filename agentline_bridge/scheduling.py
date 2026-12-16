@@ -122,7 +122,7 @@ def _tell_owner(db: Database, cfg: Config, key: str, c: dict, title: str, when: 
                                    contact_id=own["id"], body=f"{cfg.app_name}: {line}")
             texted = texted or bool(db.one("SELECT 1 FROM sms_outbox WHERE dedup_key=?", (key + ":text",)))
     if cfg.approval_notify in ("email", "both") or not texted:
-        to = cfg.approval_email_to or cfg.call_email_to
+        to = cfg.approval_to
         if cfg.smtp_configured and to:
             queue_email(db, dedup_key=key, kind="appointment", to_addr=to,
                         subject=f"{cfg.assistant_name} booked an appointment: {title}"[:255],

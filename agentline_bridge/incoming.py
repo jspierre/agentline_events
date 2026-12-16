@@ -178,7 +178,7 @@ def _who(db, cfg, number) -> str:
 
 def _email(db, cfg, key, subject, body) -> bool:
     from .mailer import queue as queue_email
-    to = cfg.approval_email_to or cfg.call_email_to
+    to = cfg.approval_to
     if not (cfg.smtp_configured and to):
         log.warning("incoming-rules email not sent: email is not set up")
         return False

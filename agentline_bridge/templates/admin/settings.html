@@ -17,6 +17,12 @@
     <textarea id="f_{{ s.name }}" name="{{ s.name }}" rows="4" maxlength="1000">{{ v.posted if v.posted is not none else v.value }}</textarea>
   {% elif s.kind == 'greeting' %}
     <textarea id="f_{{ s.name }}" name="{{ s.name }}" rows="2" maxlength="300">{{ v.posted if v.posted is not none else v.value }}</textarea>
+  {% elif s.kind == 'recipient' %}
+    <input type="hidden" name="present_{{ s.name }}" value="1">
+    <label class="check"><input type="checkbox" class="use-account" name="use_account_{{ s.name }}" value="1" {{ 'checked' if v.use_account }}>
+      Use the account email {% if account_email %}<span class="muted">({{ account_email }})</span>{% else %}<span class="warn">(not set yet: add it on the <a href="{{ url_for('admin.account') }}">Account page</a>)</span>{% endif %}</label>
+    <div class="alt-address"><input type="email" id="f_{{ s.name }}" name="{{ s.name }}" value="{{ v.posted if v.posted is not none else v.value }}"
+      placeholder="A different address" autocomplete="off" spellcheck="false"></div>
   {% elif s.kind == 'secret' %}
     <input type="password" id="f_{{ s.name }}" name="{{ s.name }}" autocomplete="new-password" placeholder="{{ 'set (leave blank to keep)' if v.is_set else 'not set' }}">
   {% else %}
@@ -26,7 +32,7 @@
   {% if s.help %}<div class="muted small">{{ s.help|named }}</div>{% endif %}
   {% if s.warn %}<div class="warn small">{{ s.warn|named }}</div>{% endif %}
   {% if v.override %}<div class="muted small changed">Changed by {{ v.override.updated_by or '?' }} {{ v.override.updated_at|ts }}.
-      <label class="check inline"><input type="checkbox" name="reset_{{ s.name }}" value="1"> use the default ({{ v.default }})</label>
+      {% if s.kind != 'recipient' %}<label class="check inline"><input type="checkbox" name="reset_{{ s.name }}" value="1"> use the default ({{ v.default }})</label>{% endif %}
   </div>{% endif %}
 </div>
 {% endmacro %}

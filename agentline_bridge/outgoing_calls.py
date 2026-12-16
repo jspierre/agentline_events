@@ -333,7 +333,7 @@ def _notify(db: Database, cfg: Config, row: dict, contact: dict | None, why: lis
                                         f"{purpose} Held because {'; '.join(why)}.{topup} Reply APPROVED {code} to "
                                         f"call now or REJECT {code} to decline.")
     if cfg.approval_notify in ("email", "both") or not texted:
-        to = cfg.approval_email_to or cfg.call_email_to
+        to = cfg.approval_to
         if not (cfg.smtp_configured and to):
             log.warning("held-call email not sent: email is not set up")
             return
@@ -670,7 +670,7 @@ def _deliver_result(db: Database, cfg: Config, row: dict, contact: dict | None, 
     if email_ok:
         from .mailer import build_outgoing_call_email, queue
         subject, body = build_outgoing_call_email(cfg, row, contact, result, turns, src)
-        queue(db, dedup_key=f"outcall:{row['id']}:{row['tries']}", kind="call.outgoing", to_addr=cfg.call_email_to,
+        queue(db, dedup_key=f"outcall:{row['id']}:{row['tries']}", kind="call.outgoing", to_addr=cfg.call_to,
               subject=subject, body=body)
 
 

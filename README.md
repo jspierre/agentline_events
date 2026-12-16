@@ -56,6 +56,13 @@ the database and sent by the worker with retries; the Email page shows each one,
 A call email has the caller, time, length and the full transcript; missed calls send a short notice.
 If email is chosen but not set up, calls go to Dante so nothing is lost.
 
+**Where email goes** (v0.25.0): the owner's **account email** (Account page) is the default for every
+notification address. In System settings, "Email calls to", "Email approvals to" and "Email alerts to" each
+have "Use the account email" ticked; untick it to show a box for a different address. Changing the account
+email sends a confirmation link (valid 24 hours, single use) to the new address and a notice to the old
+one; the change happens only when the link is opened and Confirm is pressed. Password and login-name changes
+also send a notice there. From the server: `deploy/admin.sh set-email <login name> <address>` (no link).
+
 From the server: `python -m agentline_bridge settings list|set|unset` (secrets are read from stdin).
 
 ## Configuration
@@ -193,6 +200,10 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   are CSS only (the CSP allows no scripts): hover, click/tap or Tab opens one. Page addresses are unchanged.
   The owner can change their login name on the Account page (current password required; signs out everywhere;
   recorded as `admin.rename`), or from the server with `deploy/admin.sh rename OLD NEW`.
+- v0.25.0: account email on the Account page, changed by a confirmation link with notices to the old address
+  (see "Where email goes"). The three notification addresses in System settings default to "Use the account
+  email". On upgrade, the call address becomes the account email and the settings that used it are ticked;
+  where each email went is unchanged. A restore drill clears the account email too.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

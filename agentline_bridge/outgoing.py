@@ -209,7 +209,7 @@ def _notify(db, cfg, held, contact, body, why):
                                    body=f"{cfg.app_name}: {cfg.assistant_name} wants to text {contact['name']}, held because it "
                                         f"{reasons}. Reply APPROVED {code} to send it or REJECT {code} to cancel.")
     if cfg.approval_notify in ("email", "both") or not texted:
-        to = cfg.approval_email_to or cfg.call_email_to
+        to = cfg.approval_to
         if not (cfg.smtp_configured and to):
             log.warning("held-text email not sent: email is not set up")
             return

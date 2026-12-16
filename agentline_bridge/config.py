@@ -58,7 +58,9 @@ class Config:
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_from_name: str = "{assistant} Gateway"  # {assistant} becomes the assistant's name
-    call_email_to: str = ""
+    call_email_to: str = ""                    # blank: the account email (v0.25.0)
+    # The owner's account email, read from admin_users by settings.refresh (not a setting itself).
+    account_email: str = ""
     timezone: str = "America/Chicago"
     # Where incoming calls go: dante | email | both (admin panel setting)
     call_routing: str = "dante"
@@ -149,7 +151,7 @@ class Config:
     balance_warn_below: float = 5.0            # dashboard warning (John, 2026-12-12)
     balance_cache_s: int = 300
     alerts_enabled: bool = True                # G8
-    alert_email_to: str = ""                   # blank: approval email, then call email
+    alert_email_to: str = ""                   # blank: the account email
     alert_repeat_h: int = 24
     alert_no_subscription_min: int = 30
     alert_delivery_stuck_min: int = 15
@@ -164,7 +166,7 @@ class Config:
     trust_hold_outgoing: bool = True           # texts to unknown/low trust contacts need John's approval
     trust_hold_flagged: bool = True            # flagged texts from unknown/low trust contacts are always held
     trust_raise_on_approve: bool = True        # approving a contact raises trust unknown -> normal           # John, 2026-12-12
-    approval_email_to: str = ""                # blank: the call email address
+    approval_email_to: str = ""                # blank: the account email
     optout_keywords: list[str] = field(default_factory=lambda: [
         "STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "OPT OUT", "REVOKE"])
     optin_keywords: list[str] = field(default_factory=lambda: [
@@ -304,12 +306,31 @@ class Config:
         # {{owner}} shows a placeholder itself, e.g. in help that lists the placeholders
         return _NAME_RE.sub(lambda m: "{%s}" % m.group(1) if m.group(1) else names[m.group(2)], text)
 
+    # Where each kind of email goes (v0.25.0): the address set in System settings, else the account
+    # email. The older fallbacks after that only matter on an install with no account email yet.
     @property
-    def smtp_configured(self) -> bool:
+    def call_to(self) -> str:
+        return self.call_email_to or self.account_email
+
+    @property
+    def approval_to(self) -> str:
+        return self.approval_email_to or self.account_email or self.call_email_to
+
+    @property
+    def alert_to(self) -> str:
+        return self.alert_email_to or self.account_email or self.approval_email_to or self.call_email_to
+
+    @property
+    def smtp_ready(self) -> bool:
+        """Mail can be sent (to any address)."""
         # A username without a readable password would only fail to log in, and repeated failures get this
         # server banned by the mail server's fail2ban (happened 2026-12-12 with a restored copy).
-        return bool(self.smtp_host and self.smtp_from and self.call_email_to
-                    and not (self.smtp_user and not self.smtp_password))
+        return bool(self.smtp_host and self.smtp_from and not (self.smtp_user and not self.smtp_password))
+
+    @property
+    def smtp_configured(self) -> bool:
+        """Mail can be sent and there is somewhere to send call messages."""
+        return self.smtp_ready and bool(self.call_to)
 
     def validate_for_serving(self) -> list[str]:
         problems = []

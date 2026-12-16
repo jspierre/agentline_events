@@ -58,7 +58,7 @@ on the database type: a MySQL backup restores into a SQLite scratch install.
 
 ## Alerts (v0.12.0+)
 
-Emailed to the alert address (blank: the approval email, then the call email), shown on the dashboard,
+Emailed to the alert address (default: the account email), shown on the dashboard,
 repeated every 24 hours while they last, and followed by a "Resolved" email:
 worker stopped (from the web process's watchdog, sent directly), web service not answering (3 minutes),
 Dante with no sms.received subscription (30 minutes), events for Dante still retrying after 15 minutes or
@@ -251,6 +251,7 @@ registration on/off are under Settings > Connections > ChatGPT connection > More
 deploy/admin.sh list
 deploy/admin.sh create|set-password|reset-totp|disable|enable <username>
 deploy/admin.sh rename <old-name> <new-name>   # also on the panel's Account page
+deploy/admin.sh set-email <name> <address>     # account email, no confirmation link (the panel sends one)
 ```
 
 Renaming signs that user out everywhere. Audit entries keep the name used at the time; the authenticator

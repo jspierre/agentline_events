@@ -117,6 +117,14 @@ admin_users = Table(
     Column("created_at", Ts, nullable=False),
     Column("last_login_at", Ts),
     Column("disabled", Boolean, nullable=False, server_default="0"),
+    # Account email (v0.25.0). The owner's (first enabled admin's) is the default for every
+    # notification address in System settings. A change is confirmed by a link sent to the new address.
+    Column("email", String(254)),
+    Column("email_verified_at", Ts),
+    Column("email_pending", String(254)),
+    Column("email_token_hash", String(64)),     # sha256 of the link token; the token itself isn't stored
+    Column("email_token_expires", Ts),
+    Column("email_token_sent_at", Ts),
 )
 
 login_attempts = Table(

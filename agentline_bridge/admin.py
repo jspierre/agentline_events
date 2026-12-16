@@ -427,7 +427,24 @@ def audit_log(user):
 @login_required
 def account(user):
     cfg, db = _ctx()
-    if request.method == "POST" and request.form.get("action") == "rename":
+    action = request.form.get("action") if request.method == "POST" else None
+    if action == "email":
+        if not auth.check_password(cfg, db, user["username"], request.form.get("current", ""), _ip()):
+            flash("Current password is wrong.")
+        else:
+            try:
+                auth.request_email_change(cfg, db, user["id"], request.form.get("new_email", "")[:300], ip=_ip())
+            except auth.AuthError as e:
+                flash(str(e))
+            else:
+                flash("Confirmation link sent to the new address. The change happens when you open it and press "
+                      "Confirm (within 24 hours).")
+                return redirect(url_for("admin.account"))
+    elif action == "cancel_email":
+        auth.cancel_email_change(db, user["id"], user["username"], _ip())
+        flash("Email change cancelled. The link already sent no longer works.")
+        return redirect(url_for("admin.account"))
+    elif action == "rename":
         new_name = request.form.get("new_username", "")[:100].strip()
         if not auth.check_password(cfg, db, user["username"], request.form.get("current", ""), _ip()):
             flash("Current password is wrong.")
@@ -438,10 +455,11 @@ def account(user):
                 flash(str(e))
             else:
                 log.info("admin login name changed (user id %s) from %s", user["id"], _ip())
+                auth.notify_account_change(cfg, db, user["id"], "login name", _ip())
                 session.clear()
                 flash("Login name changed. Please sign in with the new name.")
                 return redirect(url_for("admin.login"))
-    elif request.method == "POST":
+    elif action == "password":
         current = request.form.get("current", "")
         new, confirm = request.form.get("new", ""), request.form.get("confirm", "")
         if not auth.check_password(cfg, db, user["username"], current, _ip()):
@@ -454,10 +472,38 @@ def account(user):
             except auth.AuthError as e:
                 flash(str(e))
             else:
+                auth.notify_account_change(cfg, db, user["id"], "password", _ip())
                 session.clear()
                 flash("Password changed. Please sign in again.")
                 return redirect(url_for("admin.login"))
-    return render_template("admin/account.html", user=user)
+    acct = db.one("SELECT email, email_verified_at, email_pending, email_token_expires FROM admin_users WHERE id=?",
+                  (user["id"],))
+    from .settings import owner_row
+    owner = owner_row(db)
+    return render_template("admin/account.html", user=user, acct=acct, smtp_ready=cfg.smtp_ready,
+                           is_owner=bool(owner and owner["id"] == user["id"]),
+                           pending_live=bool(acct["email_pending"] and (acct["email_token_expires"] or 0) > time.time()))
+
+
+@admin_bp.route("/confirm-email/<token>", methods=["GET", "POST"])
+def confirm_email(token):
+    """The link in the confirmation email. No sign-in needed: the token is random, single-use and expires,
+    and only a signed-in user can ask for one. GET only shows a button, so mail scanners that open
+    links don't confirm it."""
+    cfg, db = _ctx()
+    if request.method == "POST":
+        try:
+            done = auth.confirm_email_change(cfg, db, token, ip=_ip())
+        except auth.AuthError as e:
+            return render_template("admin/confirm_email.html", user=current_user(), error=str(e)), 400
+        log.info("account email confirmed from %s", _ip())
+        flash(f"Account email changed to {done['new']}.")
+        return redirect(url_for("admin.account") if current_user() else url_for("admin.login"))
+    row = auth.pending_email_change(db, token)
+    return render_template("admin/confirm_email.html", user=current_user(), row=row,
+                           error=None if row else "This link isn't valid any more: it was used, replaced by a "
+                           "newer request, or is over 24 hours old. Ask for a new one on the Account page."), \
+        (200 if row else 400)
 
 
 # --- settings (design rule: every option is editable here) -------------------
@@ -484,6 +530,13 @@ def settings_page(user):
                 if f"present_{s.name}" not in request.form:
                     continue
                 raw = "true" if request.form.get(s.name) else "false"
+            elif s.kind == "recipient":  # "Use the account email" ticked = stored blank (v0.25.0)
+                if f"present_{s.name}" not in request.form:
+                    continue
+                raw = "" if request.form.get(f"use_account_{s.name}") else request.form.get(s.name, "")
+                if not raw.strip() and not request.form.get(f"use_account_{s.name}"):
+                    errs[s.name] = "enter an address, or tick \"Use the account email\""
+                    continue
             else:
                 if s.name not in request.form:
                     continue
@@ -502,8 +555,9 @@ def settings_page(user):
             for op, s, value in pending:
                 future[s.name] = base[s.name] if op == "reset" else value
             if future["call_routing"] in ("email", "both") and not (
-                    future["smtp_host"] and future["smtp_from"] and future["call_email_to"]):
-                errs["call_routing"] = "set the SMTP server, From address and 'Email calls to' first"
+                    future["smtp_host"] and future["smtp_from"] and (future["call_email_to"] or cfg.account_email)):
+                errs["call_routing"] = ("set the SMTP server and From address first, and an account email "
+                                        "(Account page) or an 'Email calls to' address")
             if future["introduction_short_days"] >= future["introduction_full_days"]:
                 errs["introduction_short_days"] = "must be fewer days than full introductions"
         if not errs:
@@ -532,7 +586,9 @@ def settings_page(user):
                 "default": "(hidden)" if s.kind == "secret" else (S.to_text(s, base[s.name]) or "(empty)"),
                 "override": rows.get(s.name),
                 "error": errs.get(s.name) or stored_errors.get(s.name),
-                "posted": request.form.get(s.name) if request.method == "POST" and s.kind != "secret" else None}
+                "posted": request.form.get(s.name) if request.method == "POST" and s.kind != "secret" else None,
+                "use_account": (bool(request.form.get(f"use_account_{s.name}")) if request.method == "POST"
+                                else not cur) if s.kind == "recipient" else None}
 
     groups = []
     for group, sections in S.LAYOUT:
@@ -546,7 +602,7 @@ def settings_page(user):
                          "changed": sum(1 for v in views if v["override"])})
         groups.append({"title": group, "id": S.slug(group), "sections": secs,
                        "error": any(x["error"] for x in secs)})
-    return render_template("admin/settings.html", user=user, groups=groups,
+    return render_template("admin/settings.html", user=user, groups=groups, account_email=cfg.account_email,
                            smtp_ok=cfg.smtp_configured, has_errors=bool(errs)), (400 if errs else 200)
 
 
@@ -556,9 +612,9 @@ def test_email(user):
     from .mailer import queue
     cfg, db = _ctx()
     if not cfg.smtp_configured:
-        flash("Set the SMTP server, From address and 'Email calls to' first.")
+        flash("Set the SMTP server and From address first, and an account email (Account page).")
         return redirect(url_for("admin.settings_page"))
-    queue(db, dedup_key=f"test:{time.time_ns()}", kind="test", to_addr=cfg.call_email_to,
+    queue(db, dedup_key=f"test:{time.time_ns()}", kind="test", to_addr=cfg.call_to,
           subject=f"{cfg.app_name}: test email",
           body=f"This is a test from the {cfg.app_name} admin panel. Email for calls is working.\n")
     auth.audit(db, user["username"], "email.test", {}, _ip())

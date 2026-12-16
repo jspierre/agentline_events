@@ -279,7 +279,7 @@ def notify_optout(db: Database, cfg: Config, contact: dict, how: str, dedup: str
     if not cfg.optout_notify_email:
         return
     from .mailer import queue as queue_email
-    to = cfg.approval_email_to or cfg.call_email_to
+    to = cfg.approval_to
     if not (cfg.smtp_configured and to):
         log.warning("opt-out email not sent: email is not set up")
         return
@@ -411,7 +411,7 @@ def notify_john(db: Database, cfg: Config, req: dict, contact: dict) -> None:
             if texted:
                 db.execute("UPDATE approval_requests SET notified_text_at=? WHERE id=?", (now, req["id"]))
     if cfg.approval_notify in ("email", "both") or not texted:
-        to = cfg.approval_email_to or cfg.call_email_to
+        to = cfg.approval_to
         if not (cfg.smtp_configured and to):
             log.warning("approval email not sent: email is not set up")
             return

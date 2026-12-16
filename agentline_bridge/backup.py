@@ -89,6 +89,7 @@ def neutralize(db: Database, cfg: Config) -> None:
     secrets anyway; with the mail username but no password it tried to log in and got this server banned
     by the mail server, 2026-12-12.)"""
     from . import settings as S
+    db.execute("UPDATE admin_users SET email=NULL, email_pending=NULL, email_token_hash=NULL")  # no account email
     for name, value in (("smtp_host", ""), ("smtp_user", ""), ("call_email_to", ""), ("approval_email_to", ""),
                         ("alert_email_to", ""), ("alerts_enabled", False), ("agentline_webhook_enabled", False)):
         if name in S.BY_NAME:

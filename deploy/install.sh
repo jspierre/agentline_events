@@ -223,7 +223,7 @@ if [[ "$SMTP_ASK" != no && -t 0 ]]; then
       if [[ -n "$S_USER" ]]; then read -r -s -p "  Password: " S_PASS; echo; fi
       read -r -p "  From name [Dante Gateway]: " S_FROM_NAME; S_FROM_NAME="${S_FROM_NAME:-Dante Gateway}"
       read -r -p "  From address: " S_FROM
-      read -r -p "  Send call messages to: " S_TO
+      read -r -p "  Your email address (the account email: call messages, approvals and alerts go here): " S_TO
       for kv in "smtp_host=$S_HOST" "smtp_port=$S_PORT" "smtp_security=$S_SEC" "smtp_user=$S_USER" \
                 "smtp_from_name=$S_FROM_NAME" "smtp_from=$S_FROM" "call_email_to=$S_TO"; do
         k="${kv%%=*}"; v="${kv#*=}"

@@ -31,7 +31,7 @@ TITLES = {
 
 
 def recipient(cfg: Config) -> str:
-    return cfg.alert_email_to or cfg.approval_email_to or cfg.call_email_to
+    return cfg.alert_to
 
 
 def active(db: Database) -> list:

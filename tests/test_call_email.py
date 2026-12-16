@@ -179,6 +179,9 @@ class SettingsPanel(unittest.TestCase):
 
     def save(self, **form):
         page = self.c.get("/admin/settings").get_data(as_text=True)
+        for name in S.RECIPIENTS:  # an address typed in = "Use the account email" unticked
+            if name in form:
+                form[f"present_{name}"] = "1"
         return self.c.post("/admin/settings", data={"csrf_token": self.tok(page), **form})
 
     def test_page_lists_every_setting(self):
@@ -216,7 +219,7 @@ class SettingsPanel(unittest.TestCase):
         self.save(callback_timeout_s="4", call_email_to="j@example.com")
         S._st(other)["at"] = 0  # skip the 3 s throttle
         S.refresh(other, self.db)
-        self.assertEqual((other.callback_timeout_s, other.call_email_to), (4, "j@example.com"))
+        self.assertEqual((other.callback_timeout_s, other.call_to), (4, "j@example.com"))
 
     def test_test_email_and_email_page(self):
         self.save(smtp_host="smtp.test", smtp_from="d@example.com", call_email_to="j@example.com")

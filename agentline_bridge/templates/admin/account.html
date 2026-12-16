@@ -1,4 +1,22 @@
 {% extends "admin/base.html" %}{% block title %}Account · {{ app_name }}{% endblock %}{% block body %}<h1>Account</h1>
+<div class="card narrow"><h2>Account email</h2>
+{% if acct.email %}<p>Account email: <b>{{ acct.email }}</b></p>{% else %}<p class="warn">No account email yet.</p>{% endif %}
+<p class="muted small">{% if is_owner %}Every notification address in System settings uses this address unless you
+set a different one there.{% else %}Notices about this sign-in (password or login name changed) go here.{% endif %}
+Changing it sends a confirmation link to the new address, and a notice to the current one. The change happens
+only when the link is opened.</p>
+{% if pending_live %}<div class="flash">Waiting for confirmation: a link was sent to <b>{{ acct.email_pending }}</b>
+(valid until {{ acct.email_token_expires|ts }}).
+<form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="cancel_email"><button type="submit" class="link">Cancel this change</button></form></div>{% endif %}
+{% if not smtp_ready %}<p class="warn small">Email isn't set up yet (System settings &gt; Connections &gt; Email (SMTP)), so a
+confirmation link can't be sent. From the server: <code>deploy/admin.sh set-email &lt;login name&gt; &lt;address&gt;</code>.</p>{% endif %}
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="email">
+<label for="new_email">{{ 'New account email' if acct.email else 'Account email' }}</label>
+<input type="email" id="new_email" name="new_email" required maxlength="254" autocomplete="email" spellcheck="false">
+<label for="email_current">Current password</label><input type="password" id="email_current" name="current" required autocomplete="current-password">
+<p><button type="submit" class="primary" {{ 'disabled' if not smtp_ready }}>Send confirmation link</button></p></form></div>
 <div class="card narrow"><h2>Change login name</h2>
 <p>Current login name: <b>{{ user.username }}</b></p>
 <p class="muted small">Pick a name that isn't easy to guess, such as something other than your first name. You'll be
@@ -19,4 +37,5 @@ shows the old name until two-factor is reset.</p>
 <label>New password (at least 12 characters)</label><input type="password" name="new" required minlength="12" autocomplete="new-password">
 <label>Confirm new password</label><input type="password" name="confirm" required minlength="12" autocomplete="new-password">
 <p><button type="submit" class="primary">Change password</button></p></form>
-<p class="muted">Two-factor setup is reset from the server: <code>python3 -m agentline_bridge admin reset-totp</code>.</p></div>{% endblock %}
+<p class="muted">Two-factor setup is reset from the server: <code>python3 -m agentline_bridge admin reset-totp</code>.
+Changing the password or login name sends a notice to the account email.</p></div>{% endblock %}
