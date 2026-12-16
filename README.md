@@ -178,6 +178,9 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   your private details" / "...and may say them on phone calls"). New installs get John's Call script (version 13),
   outgoing-call instructions and opening words as defaults, placeholders only; the Call script page can load
   the built-in script into the form.
+- v0.23.2: site icon (a phone call inside a chat bubble). `agentline_bridge/static/favicon.svg` is the source;
+  favicon.ico, apple-touch-icon.png and icon-192.png are rendered from it. The app serves them at the site root,
+  so every install has them with no extra step.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

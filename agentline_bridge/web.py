@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 import threading
 import time
 from collections import defaultdict, deque
 
-from flask import Flask, Response, abort, g, jsonify, request
+from flask import Flask, Response, abort, g, jsonify, request, send_from_directory
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -157,6 +158,19 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
                         "assistant. There is nothing to see here.\n", mimetype="text/plain")
 
     app.add_url_rule("/index.html", view_func=root)
+
+    # The site's icon (John, 2026-12-15): a phone call inside a chat bubble. Browsers ask for /favicon.ico at the
+    # root; the files live with the app, so every install has them.
+    icons_dir = os.path.join(os.path.dirname(__file__), "static")
+    icons = {"favicon.ico": "image/x-icon", "favicon.svg": "image/svg+xml",
+             "apple-touch-icon.png": "image/png", "icon-192.png": "image/png"}
+
+    def icon(name):
+        return send_from_directory(icons_dir, name, mimetype=icons[name], max_age=7 * 86400)
+
+    for _name in icons:
+        app.add_url_rule("/" + _name, endpoint="icon_" + _name.replace(".", "_").replace("-", "_"),
+                         view_func=lambda _n=_name: icon(_n))
 
     @app.get("/health")
     def health():

@@ -375,3 +375,22 @@ class SettingsLayout(TG.Panel):
         finally:
             S.LAYOUT[0][1][0] = saved
             S._apply_layout()
+
+
+class Favicon(unittest.TestCase):
+    def test_icons_served_and_linked(self):
+        # John 2026-12-15: the site has an icon, shipped with the app
+        import tempfile
+        from agentline_bridge.web import create_app
+        from tests.helpers import make_config
+        app = create_app(make_config(tempfile.mkdtemp()))
+        c = app.test_client()
+        for path, kind in (("/favicon.ico", "image/x-icon"), ("/favicon.svg", "image/svg+xml"),
+                           ("/apple-touch-icon.png", "image/png"), ("/icon-192.png", "image/png")):
+            r = c.get(path)
+            self.assertEqual(r.status_code, 200, path)
+            self.assertTrue(r.content_type.startswith(kind), (path, r.content_type))
+            self.assertGreater(len(r.data), 100, path)
+            r.close()
+        page = c.get("/admin/login").get_data(as_text=True)
+        self.assertIn('rel="icon" href="/favicon.ico"', page)
