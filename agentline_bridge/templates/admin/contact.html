@@ -25,32 +25,43 @@
 {% for f in flagged %}<tr><td>{{ f.created_at|ts }}<br><span class="muted small">{{ f.kind }}</span></td><td class="small">{{ f.flags|join('; ') }}</td>
 <td class="small" style="white-space:pre-wrap">{{ f.body[:1500] }}</td><td>{% for act, label in [('release','Release'),('discard','Discard')] %}<form class="inline" method="post" action="{{ url_for('admin.flagged_action', contact_id=existing.id, held_id=f.id, action=act) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>{{ label }}</button></form> {% endfor %}</td></tr>{% endfor %}</table></div>{% endif %}
 <form method="post" class="contact"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% macro label_select(name, kind, current, blank=True) %}<select name="{{ name }}" id="{{ name }}" aria-label="Label">
+{% if blank %}<option value="" {{ 'selected' if not current }}>—</option>{% endif %}
+{% for l in mod.LABELS[kind] %}<option value="{{ l }}" {{ 'selected' if current == l }}>{{ mod.label_text(l) }}</option>{% endfor %}
+</select>{% endmacro %}
 <div class="card"><h2>Details</h2><div class="cols">
 <div><label for="name">Name</label><input type="text" id="name" name="name" value="{{ c.name or '' }}" required maxlength="120"></div>
-<div><label for="nickname">Nickname</label><input type="text" id="nickname" name="nickname" value="{{ c.nickname or '' }}" maxlength="80"></div>
+<div><label for="nickname">{{ voice }} should address as</label><input type="text" id="nickname" name="nickname" value="{{ c.nickname or '' }}" maxlength="80"></div>
 <div><label for="relationship">Relationship</label><input type="text" id="relationship" name="relationship" value="{{ c.relationship or '' }}" maxlength="80"></div>
-<div><label for="organisation">Organisation</label><input type="text" id="organisation" name="organisation" value="{{ c.organisation or '' }}" maxlength="120"></div>
-<div><label for="phones">Phones, one per line: <span class="mono">number | label</span></label><textarea id="phones" name="phones" rows="3">{{ c.phones_text or '' }}</textarea></div>
-<div><label for="emails">Emails, one per line: <span class="mono">address | label</span></label><textarea id="emails" name="emails" rows="3">{{ c.emails_text or '' }}</textarea></div>
-<div><label for="tags">Tags, comma-separated</label><input type="text" id="tags" name="tags" value="{{ c.tags_text or '' }}"></div>
+<div><label for="organisation">Organization</label><input type="text" id="organisation" name="organisation" value="{{ c.organisation or '' }}" maxlength="120"></div>
 <div><label for="preferred_channel">Preferred channel</label><select id="preferred_channel" name="preferred_channel">
 {% for ch in mod.CHANNELS %}<option value="{{ ch }}" {{ 'selected' if c.preferred_channel==ch }}>{{ ch }}</option>{% endfor %}</select></div>
 </div></div>
+
+<div class="card"><h2>Phones and emails</h2><div class="cols">
+<div>{% for r in c.phone_rows %}<div class="point"><input type="tel" name="phone{{ loop.index0 }}_value" value="{{ r.value }}"
+  aria-label="Phone {{ loop.index }}" placeholder="Phone {{ loop.index }}" autocomplete="off">
+{{ label_select('phone' ~ loop.index0 ~ '_label', 'phone', r.label if r.value else 'mobile') }}</div>{% endfor %}</div>
+<div>{% for r in c.email_rows %}<div class="point"><input type="email" name="email{{ loop.index0 }}_value" value="{{ r.value }}"
+  aria-label="Email {{ loop.index }}" placeholder="Email {{ loop.index }}" autocomplete="off" spellcheck="false">
+{{ label_select('email' ~ loop.index0 ~ '_label', 'email', r.label if r.value else 'home') }}</div>{% endfor %}</div>
+</div><p class="muted small">Up to four of each. Clear a box to remove that number or address.</p></div>
 
 <div class="card"><h2>Addresses</h2>
 {% set addrs = (c.addresses or []) %}
 {% for i in range(mod.MAX_ADDRESSES) %}{% set a = addrs[i] if i < addrs|length else {} %}
 {% if i < addrs|length + 1 %}<div class="cols addr">
 {% for k in mod.ADDRESS_KEYS %}<div><label for="addr{{i}}_{{k}}">{{ k.replace('_',' ')|capitalize }}</label>
-<input type="text" id="addr{{i}}_{{k}}" name="addr{{i}}_{{k}}" value="{{ a.get(k) or '' }}"></div>{% endfor %}</div>
+{% if k == 'label' %}{{ label_select('addr' ~ i ~ '_label', 'address', a.get('label') if a else 'home') }}
+{% else %}<input type="text" id="addr{{i}}_{{k}}" name="addr{{i}}_{{k}}" value="{{ a.get(k) or '' }}">{% endif %}</div>{% endfor %}</div>
 {% endif %}{% endfor %}<p class="muted small">Save to get another empty address row. Clear every field to remove one.</p></div>
 
 <div class="card"><h2>Dates</h2>
-{% set ds = (c.dates or []) %}
+{% set ds = (c.date_rows or []) %}
 {% for i in range(mod.MAX_DATES) %}{% set d = ds[i] if i < ds|length else {} %}
 {% if i < ds|length + 2 %}<div class="cols three">
-<div><label for="date{{i}}_label">Label</label><input type="text" id="date{{i}}_label" name="date{{i}}_label" value="{{ d.get('label') or ('birthday' if i == 0 and not ds else '') }}"></div>
-<div><label for="date{{i}}_date">Date (YYYY-MM-DD, or --MM-DD)</label><input type="text" id="date{{i}}_date" name="date{{i}}_date" value="{{ d.get('date') or '' }}"></div>
+<div><label for="date{{i}}_label">Label</label>{{ label_select('date' ~ i ~ '_label', 'date', d.get('label') or ('birthday' if i == 0 else 'other'), blank=False) }}</div>
+<div><label for="date{{i}}_date">Date (MM-DD-YYYY, or MM-DD if the year is unknown)</label><input type="text" id="date{{i}}_date" name="date{{i}}_date" value="{{ d.get('date') or '' }}" placeholder="MM-DD-YYYY" inputmode="numeric"></div>
 <div><label for="date{{i}}_note">Note</label><input type="text" id="date{{i}}_note" name="date{{i}}_note" value="{{ d.get('note') or '' }}"></div></div>
 {% endif %}{% endfor %}</div>
 
@@ -104,6 +115,6 @@ Any text either way, or a call from them, sets it to None; it then becomes Short
 <h2>History</h2>
 <table><tr><th>When</th><th>Who</th><th>What</th><th>Changes</th></tr>
 {% for h in history %}<tr><td>{{ h.at|ts }}</td><td>{{ assistant if h.actor=='dante' else h.actor.replace('admin:','') }}</td><td>{{ h.action }}</td>
-<td class="small">{% for f, ba in h.changes.items() %}<div><b>{{ f }}</b>: {% if h.action != 'create' %}<span class="muted">{{ ba[0] if ba[0] is not none else '—' }}</span> → {% endif %}{{ ba[1] if ba[1] is not none else '—' }}</div>{% endfor %}</td></tr>
+<td class="small">{% for f, ba in h.changes.items() %}<div><b>{{ {'nickname': voice ~ ' should address as', 'organisation': 'organization'}.get(f, f) }}</b>: {% if h.action != 'create' %}<span class="muted">{{ ba[0] if ba[0] is not none else '—' }}</span> → {% endif %}{{ ba[1] if ba[1] is not none else '—' }}</div>{% endfor %}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">No changes recorded.</td></tr>{% endfor %}</table>{% endif %}
 {% endblock %}

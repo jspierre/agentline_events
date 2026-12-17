@@ -34,7 +34,50 @@ JOHN_ONLY_FIELDS = ("user_notes", "instructions", "status", "voice_notes", "intr
 TEXT_LIMITS = {"name": 120, "nickname": 80, "organisation": 120, "relationship": 80,
                "user_notes": 20000, "agent_notes": 20000, "instructions": 5000,
                "voice_notes": 400}
-MAX_POINTS, MAX_TAGS, MAX_ADDRESSES, MAX_DATES = 10, 20, 5, 10
+MAX_POINTS, MAX_TAGS, MAX_ADDRESSES, MAX_DATES = 4, 20, 5, 10  # 4 phones and 4 emails (John, 2026-12-17)
+
+# Labels come from fixed lists (John, 2026-12-17): the panel shows them as drop-downs. Labels from {assistant}
+# or older data are mapped onto the list (cell -> mobile, personal -> home ...); anything else becomes "other".
+# Stored in lower case; the panel shows them capitalised.
+LABELS = {
+    "phone": ("mobile", "home", "work", "fax", "other"),
+    "email": ("home", "work", "secondary", "other"),
+    "address": ("home", "work", "deliveries", "other"),
+    "date": ("birthday", "anniversary", "spouse birthday", "other"),
+}
+_LABEL_ALIASES = {
+    "phone": {"cell": "mobile", "cellphone": "mobile", "cell phone": "mobile", "iphone": "mobile", "mobile phone": "mobile",
+              "landline": "home", "house": "home", "office": "work", "business": "work", "work phone": "work",
+              "facsimile": "fax"},
+    "email": {"personal": "home", "primary": "home", "main": "home", "office": "work", "business": "work",
+              "alternate": "secondary", "alt": "secondary", "backup": "secondary", "second": "secondary"},
+    "address": {"house": "home", "residence": "home", "office": "work", "business": "work",
+                "delivery": "deliveries", "shipping": "deliveries", "packages": "deliveries"},
+    "date": {"bday": "birthday", "birth date": "birthday", "birthdate": "birthday", "date of birth": "birthday",
+             "dob": "birthday", "wedding anniversary": "anniversary", "spouse's birthday": "spouse birthday",
+             "spouse_birthday": "spouse birthday", "wife's birthday": "spouse birthday",
+             "husband's birthday": "spouse birthday", "partner's birthday": "spouse birthday"},
+}
+
+
+def normalize_label(kind: str, raw) -> str | None:
+    """Map a label onto the fixed list for `kind`. Blank stays blank (None)."""
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ContactError(f"{kind} label must be text")
+    v = " ".join(raw.strip().lower().replace("_", " ").split())
+    if not v:
+        return None
+    if v in LABELS[kind]:
+        return v
+    v = _LABEL_ALIASES[kind].get(v, v)
+    return v if v in LABELS[kind] else "other"
+
+
+def label_text(label: str | None) -> str:
+    """How the panel shows a stored label: "spouse birthday" -> "Spouse Birthday"."""
+    return (label or "").title()
 ADDRESS_KEYS = ("label", "street", "city", "region", "postal_code", "country")
 EMAIL_RE = re.compile(r"^[^@\s<>\"',;]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,}$")
 DATE_RE = re.compile(r"^(?:(\d{4})-|--)(\d{2})-(\d{2})$")
@@ -93,7 +136,7 @@ def _points(value, kind, country_code):
     if value is None:
         return []
     if not isinstance(value, list) or len(value) > MAX_POINTS:
-        raise ContactError(f"{kind}s must be a list of at most {MAX_POINTS}")
+        raise ContactError(f"a contact can have at most {MAX_POINTS} {kind}s")
     out, seen = [], set()
     for item in value:
         if isinstance(item, str):
@@ -107,7 +150,7 @@ def _points(value, kind, country_code):
             v = str(raw).strip().lower()
             if not EMAIL_RE.match(v):
                 raise ContactError(f"{raw!r} is not an email address")
-        label = _clean_text(item.get("label"), f"{kind} label", 40)
+        label = normalize_label(kind, item.get("label"))
         if v not in seen:
             seen.add(v)
             out.append({"value": v, "label": label})
@@ -143,6 +186,7 @@ def _addresses(value):
             raise ContactError(f"unknown address field(s): {', '.join(sorted(unknown))}")
         clean = {k: _clean_text(a.get(k), f"address {k}", 40 if k == "label" else 200, multiline=(k == "street"))
                  for k in ADDRESS_KEYS}
+        clean["label"] = normalize_label("address", clean["label"])
         if any(v for k, v in clean.items() if k != "label"):
             out.append(clean)
     return out
@@ -157,7 +201,7 @@ def _dates(value):
     for d in value:
         if not isinstance(d, dict):
             raise ContactError("each date must be an object {label, date, note}")
-        label = _clean_text(d.get("label"), "date label", 40) or "date"
+        label = normalize_label("date", d.get("label")) or "other"
         when = str(d.get("date") or "").strip()
         m = DATE_RE.match(when)
         if not m:
@@ -168,6 +212,40 @@ def _dates(value):
             raise ContactError(f"{when!r} is not a real date") from None
         out.append({"label": label, "date": when, "note": _clean_text(d.get("note"), "date note", 200)})
     return out
+
+
+def parse_us_date(raw: str, today: date | None = None) -> str:
+    """The panel's date box (John, 2026-12-17): MM-DD-YYYY, MM-DD-YY or MM-DD ("/" works too) -> the stored
+    form, YYYY-MM-DD or --MM-DD. A two-digit year is the most recent one not in the future (birthdays)."""
+    s = (raw or "").strip()
+    if DATE_RE.match(s):  # already stored form (YYYY-MM-DD or --MM-DD)
+        return s
+    m = re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2}|\d{4}))?", s)
+    if not m:
+        raise ContactError(f"{s!r}: use MM-DD-YYYY, MM-DD-YY, or MM-DD when the year is unknown")
+    mm, dd, yy = int(m.group(1)), int(m.group(2)), m.group(3)
+    if yy is None:
+        year = None
+    elif len(yy) == 4:
+        year = int(yy)
+    else:
+        today = today or date.today()
+        year = 2000 + int(yy)
+        if year > today.year:
+            year -= 100
+    try:
+        date(year or 2000, mm, dd)
+    except ValueError:
+        raise ContactError(f"{s!r} is not a real date") from None
+    return f"{year:04d}-{mm:02d}-{dd:02d}" if year else f"--{mm:02d}-{dd:02d}"
+
+
+def format_us_date(stored: str) -> str:
+    """YYYY-MM-DD -> MM-DD-YYYY; --MM-DD -> MM-DD."""
+    m = DATE_RE.match(stored or "")
+    if not m:
+        return stored or ""
+    return f"{m.group(2)}-{m.group(3)}-{m.group(1)}" if m.group(1) else f"{m.group(2)}-{m.group(3)}"
 
 
 def _bool(value, field):

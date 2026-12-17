@@ -204,6 +204,14 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   (see "Where email goes"). The three notification addresses in System settings default to "Use the account
   email". On upgrade, the call address becomes the account email and the settings that used it are ticked;
   where each email went is unchanged. A restore drill clears the account email too.
+- v0.26.0: the contact page has four phone boxes and four email boxes, each with a label drop-down (phones:
+  Mobile, Home, Work, Fax, Other; emails: Home, Work, Secondary, Other), in place of the "one per line | label"
+  text. Address labels (Home, Work, Deliveries, Other) and date labels (Birthday, Anniversary, Spouse Birthday,
+  Other) are drop-downs too, and dates are typed and shown as MM-DD-YYYY, MM-DD-YY or MM-DD (stored as before).
+  Tags are off the form (kept in the database and still usable by Dante). "Organization"; "Nickname" is
+  now "<phone voice's name> should address as". The same label lists and the 4-number / 4-email limit apply to
+  Dante's contact tools: other labels are mapped (cell -> mobile, personal -> home ...) or become "other".
+  Migration 0019 mapped the stored labels.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

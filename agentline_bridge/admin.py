@@ -681,32 +681,42 @@ def revoke_app(user, client_id):
 
 # --- contacts (G3) -----------------------------------------------------------------
 
-def _contact_form_data(form) -> dict:
-    """Turn the panel form into contacts.clean_fields input."""
-    def lines(name):
-        out = []
-        for line in (form.get(name) or "").splitlines():
-            if line.strip():
-                value, _, label = line.partition("|")
-                out.append({"value": value.strip(), "label": label.strip() or None})
-        return out
-    addresses = []
+_CONTACT_TEXT = ("name", "nickname", "organisation", "relationship", "user_notes", "agent_notes", "instructions",
+                 "voice_notes")
+
+
+def _point_rows(form, kind):
+    """The four phone or email boxes (v0.26.0), each with its label drop-down."""
+    return [{"value": (form.get(f"{kind}{i}_value") or "").strip(), "label": form.get(f"{kind}{i}_label") or ""}
+            for i in range(contacts_mod.MAX_POINTS)]
+
+
+def _posted_addresses(form):
+    out = []
     for i in range(contacts_mod.MAX_ADDRESSES):
         a = {k: form.get(f"addr{i}_{k}", "") for k in contacts_mod.ADDRESS_KEYS}
         if any(v.strip() for k, v in a.items() if k != "label"):
-            addresses.append(a)
-    dates = []
-    for i in range(contacts_mod.MAX_DATES):
-        if form.get(f"date{i}_date", "").strip():
-            dates.append({"label": form.get(f"date{i}_label", ""), "date": form.get(f"date{i}_date", "").strip(),
-                          "note": form.get(f"date{i}_note", "")})
-    data = {f: form.get(f, "") for f in ("name", "nickname", "organisation", "relationship", "user_notes",
-                                         "agent_notes", "instructions", "voice_notes")}
+            out.append(a)
+    return out
+
+
+def _posted_dates(form):
+    return [{"label": form.get(f"date{i}_label", ""), "date": form.get(f"date{i}_date", "").strip(),
+             "note": form.get(f"date{i}_note", "")}
+            for i in range(contacts_mod.MAX_DATES) if form.get(f"date{i}_date", "").strip()]
+
+
+def _contact_form_data(form) -> dict:
+    """Turn the panel form into contacts.clean_fields input. Raises ContactError for a date it can't read.
+    Tags aren't on the form any more (John, 2026-12-17), so a save leaves them as they are."""
+    dates = [{**d, "date": contacts_mod.parse_us_date(d["date"])} for d in _posted_dates(form)]
+    data = {f: form.get(f, "") for f in _CONTACT_TEXT}
     data.update(preferred_channel=form.get("preferred_channel", "any"), trust_level=form.get("trust_level", "normal"),
                 status=form.get("status", "active"),
-                tags=[t for t in (form.get("tags") or "").split(",")], phones=lines("phones"), emails=lines("emails"),
-                addresses=addresses, dates=dates, may_text="may_text" in form, may_call="may_call" in form,
-                may_share_private="may_share_private" in form)
+                phones=[{"value": r["value"], "label": r["label"] or None} for r in _point_rows(form, "phone") if r["value"]],
+                emails=[{"value": r["value"], "label": r["label"] or None} for r in _point_rows(form, "email") if r["value"]],
+                addresses=_posted_addresses(form), dates=dates, may_text="may_text" in form,
+                may_call="may_call" in form, may_share_private="may_share_private" in form)
     # Only a level John actually changed counts as set by hand: the form re-sends the level it showed,
     # which the gateway may have moved on since the page was opened.
     intro = form.get("introduction_needed")
@@ -715,12 +725,28 @@ def _contact_form_data(form) -> dict:
     return data
 
 
+def _pad(rows, n):
+    return (rows + [{"value": "", "label": ""}] * n)[:n]
+
+
 def _contact_form_view(c: dict | None) -> dict:
     """Values for the form fields from a stored contact (or blanks)."""
     c = c or {}
-    fmt = lambda pts: "\n".join(p["value"] + (f" | {p['label']}" if p.get("label") else "") for p in pts or [])
-    return {**c, "phones_text": fmt(c.get("phones")), "emails_text": fmt(c.get("emails")),
-            "tags_text": ", ".join(c.get("tags") or [])}
+    phones = [{"value": contacts_mod.format_phone(p["value"]), "label": p.get("label") or ""} for p in c.get("phones") or []]
+    emails = [{"value": p["value"], "label": p.get("label") or ""} for p in c.get("emails") or []]
+    return {**c, "phone_rows": _pad(phones, contacts_mod.MAX_POINTS), "email_rows": _pad(emails, contacts_mod.MAX_POINTS),
+            "date_rows": [{**d, "date": contacts_mod.format_us_date(d.get("date"))} for d in c.get("dates") or []]}
+
+
+def _posted_view(form, contact_id) -> dict:
+    """The form as John filled it in, to show again with an error."""
+    return {**{f: form.get(f, "") for f in _CONTACT_TEXT}, "id": contact_id,
+            "preferred_channel": form.get("preferred_channel"), "trust_level": form.get("trust_level"),
+            "status": form.get("status"), "may_text": "may_text" in form, "may_call": "may_call" in form,
+            "may_share_private": "may_share_private" in form,
+            "phone_rows": _point_rows(form, "phone"), "email_rows": _point_rows(form, "email"),
+            "addresses": _posted_addresses(form), "date_rows": _posted_dates(form),
+            "introduction_needed": form.get("introduction_needed"), "introduction_was": form.get("introduction_was")}
 
 
 @admin_bp.get("/contacts")
@@ -754,10 +780,10 @@ def _sync_voice_notes(db, cfg, c: dict, before: dict | None):
 
 def _save_contact(user, contact_id=None):
     cfg, db = _ctx()
-    data = _contact_form_data(request.form)
     actor = "admin:" + user["username"]
     before = contacts_mod.get(db, contact_id, include_archived=True) if contact_id else None
     try:
+        data = _contact_form_data(request.form)
         if contact_id:
             status = data.pop("status")
             c = contacts_mod.update(db, contact_id, data, actor, country_code=cfg.default_country_code)
@@ -768,10 +794,7 @@ def _save_contact(user, contact_id=None):
                                     introduction_default=cfg.introduction_default,
                                     may_call_default=cfg.new_contact_may_call)
     except contacts_mod.ContactError as e:
-        form = {**data, "id": contact_id, "phones_text": request.form.get("phones", ""),
-                "emails_text": request.form.get("emails", ""), "tags_text": request.form.get("tags", ""),
-                "introduction_needed": request.form.get("introduction_needed"),
-                "introduction_was": request.form.get("introduction_was")}
+        form = _posted_view(request.form, contact_id)
         existing = contacts_mod.get(db, contact_id, include_archived=True) if contact_id else None
         return render_template("admin/contact.html", user=user, c=form, existing=existing, error=str(e),
                                history=contacts_mod.history(db, contact_id) if contact_id else [],

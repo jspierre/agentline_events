@@ -118,7 +118,7 @@ class VoiceNotes(Base):
         ann = C.create(self.db, {"name": "Ann", "phones": [ANN]}, "admin:john")
         page = self.c.get(f"/admin/contacts/{ann['id']}").get_data(as_text=True)
         self.assertIn("Notes for the phone voice", page)
-        form = {"csrf_token": self.tok(f"/admin/contacts/{ann['id']}"), "name": "Ann", "phones": ANN,
+        form = {"csrf_token": self.tok(f"/admin/contacts/{ann['id']}"), "name": "Ann", "phone0_value": ANN,
                 "status": "active", "trust_level": "normal", "preferred_channel": "any", "may_text": "1",
                 "voice_notes": "Prefers Annie. John expects her call."}
         self.c.post(f"/admin/contacts/{ann['id']}", data=form)
@@ -130,7 +130,7 @@ class VoiceNotes(Base):
         self.assertIn((ANN, "notes"), self.fake.facts)
         # A changed number moves them.
         new = "+15045550199"
-        self.c.post(f"/admin/contacts/{ann['id']}", data={**form, "phones": new,
+        self.c.post(f"/admin/contacts/{ann['id']}", data={**form, "phone0_value": new,
                                                           "csrf_token": self.tok(f"/admin/contacts/{ann['id']}")})
         self.assertEqual(set(self.fake.facts), {(new, "notes")})
         # Archived: removed.
@@ -147,7 +147,7 @@ class VoiceNotes(Base):
     def test_failure_shown_and_retried(self):
         ann = C.create(self.db, {"name": "Ann", "phones": [ANN]}, "admin:john")
         self.fake.fail = True
-        form = {"csrf_token": self.tok(f"/admin/contacts/{ann['id']}"), "name": "Ann", "phones": ANN,
+        form = {"csrf_token": self.tok(f"/admin/contacts/{ann['id']}"), "name": "Ann", "phone0_value": ANN,
                 "status": "active", "trust_level": "normal", "preferred_channel": "any", "voice_notes": "hello"}
         self.c.post(f"/admin/contacts/{ann['id']}", data=form)
         self.assertIn("Last update to AgentLine failed", self.c.get(f"/admin/contacts/{ann['id']}").get_data(as_text=True))

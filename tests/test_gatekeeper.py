@@ -458,7 +458,7 @@ class Panel(Base):
         cid = self.contact(STRANGER)["id"]
         page = self.c.get(f"/admin/contacts/{cid}").get_data(as_text=True)
         form = {"csrf_token": re.search(r'name="csrf_token" value="([^"]+)"', page).group(1), "name": "Stranger",
-                "phones": STRANGER, "emails": "", "tags": "", "preferred_channel": "any", "trust_level": "normal",
+                "phone0_value": STRANGER, "preferred_channel": "any", "trust_level": "normal",
                 "status": "reject", "may_text": "on", "user_notes": "", "agent_notes": "", "instructions": ""}
         self.assertEqual(self.c.post(f"/admin/contacts/{cid}", data=form).status_code, 302)
         self.assertEqual(self.contact(STRANGER)["status"], "reject")

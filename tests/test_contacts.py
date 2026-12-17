@@ -4,6 +4,7 @@ import re
 import tempfile
 import time
 import unittest
+from datetime import date
 
 import pyotp
 
@@ -66,6 +67,27 @@ class Normalize(unittest.TestCase):
         ok = C.clean_fields({"name": " Ann ", "dates": [{"label": "birthday", "date": "--03-14"}],
                              "tags": "family, Family, golf"})
         self.assertEqual((ok["name"], ok["tags"]), ("Ann", ["family", "golf"]))
+
+    def test_labels_and_limits(self):
+        ok = C.clean_fields({"name": "X", "phones": [{"value": "504-555-0101", "label": "Cell"},
+                                                     {"value": "504-555-0102", "label": "pager"},
+                                                     {"value": "504-555-0103"}],
+                             "emails": [{"value": "a@example.com", "label": "personal"}],
+                             "addresses": [{"label": "Shipping", "street": "1 Main"}],
+                             "dates": [{"date": "1980-01-02"}, {"label": "Spouse's birthday", "date": "--05-06"}]})
+        self.assertEqual([p["label"] for p in ok["phones"]], ["mobile", "other", None])
+        self.assertEqual(ok["emails"][0]["label"], "home")
+        self.assertEqual(ok["addresses"][0]["label"], "deliveries")
+        self.assertEqual([d["label"] for d in ok["dates"]], ["other", "spouse birthday"])
+        with self.assertRaises(C.ContactError):
+            C.clean_fields({"name": "X", "phones": [f"504-555-01{i:02d}" for i in range(5)]})
+        self.assertEqual(C.parse_us_date("3/14/80", date(2026, 12, 17)), "1980-03-14")
+        self.assertEqual(C.parse_us_date("12-25-26", date(2026, 12, 17)), "2026-12-25")
+        self.assertEqual(C.parse_us_date("03-14"), "--03-14")
+        self.assertEqual((C.format_us_date("1980-03-14"), C.format_us_date("--03-14")), ("03-14-1980", "03-14"))
+        for bad in ("14-03-1980", "02-30-2000", "March 14"):
+            with self.assertRaises(C.ContactError):
+                C.parse_us_date(bad)
 
 
 class DanteTools(Base):
@@ -213,13 +235,50 @@ class Panel(Base):
 
     def form(self, **kw):
         page = self.c.get("/admin/contacts/new").get_data(as_text=True)
-        data = {"csrf_token": csrf(page), "name": "Ann Lee", "phones": "504-555-0123 | mobile\n", "emails": "",
-                "tags": "family, golf", "preferred_channel": "sms", "trust_level": "high", "may_text": "on",
+        data = {"csrf_token": csrf(page), "name": "Ann Lee", "phone0_value": "504-555-0123",
+                "phone0_label": "mobile", "preferred_channel": "sms", "trust_level": "high", "may_text": "on",
                 "user_notes": "Allergic to cats", "instructions": "Be brief", "agent_notes": "",
                 "addr0_street": "1 Main St", "addr0_city": "New Orleans", "date0_label": "birthday",
-                "date0_date": "--03-14"}
+                "date0_date": "03-14"}
         data.update(kw)
         return data
+
+    def test_four_phones_and_emails_with_labels(self):
+        form = self.form(phone1_value="504-555-0124", phone1_label="work", phone2_value="504-555-0125",
+                         phone2_label="fax", phone3_value="504-555-0126", phone3_label="home",
+                         email0_value="Ann@Example.com", email0_label="work", email3_value="ann2@example.com",
+                         email3_label="secondary", addr0_label="deliveries", date0_label="spouse birthday",
+                         date0_date="3/14/80", date1_label="anniversary", date1_date="06-20-2005")
+        r = self.c.post("/admin/contacts/new", data=form)
+        self.assertEqual(r.status_code, 302)
+        c = C.get(self.db, r.headers["Location"].rsplit("/", 1)[1])
+        self.assertEqual([(p["value"][-4:], p["label"]) for p in c["phones"]],
+                         [("0123", "mobile"), ("0124", "work"), ("0125", "fax"), ("0126", "home")])
+        self.assertEqual([(e["value"], e["label"]) for e in c["emails"]],
+                         [("ann@example.com", "work"), ("ann2@example.com", "secondary")])
+        self.assertEqual(c["addresses"][0]["label"], "deliveries")
+        self.assertEqual([(d["label"], d["date"]) for d in c["dates"]],
+                         [("spouse birthday", "1980-03-14"), ("anniversary", "2005-06-20")])
+        page = self.c.get(f"/admin/contacts/{c['id']}").get_data(as_text=True)
+        self.assertIn('value="03-14-1980"', page)  # shown the American way
+        self.assertIn('<option value="spouse birthday" selected>Spouse Birthday</option>', page)
+        for gone in ('name="tags"', 'name="phones"', "Organisation", "Nickname", "one per line"):
+            self.assertNotIn(gone, page)
+        self.assertIn("Organization", page)
+        self.assertIn(" should address as", page)
+        self.assertEqual(page.count('name="phone'), 8)  # four numbers, four labels: no more
+        self.assertEqual(page.count('name="email'), 8)
+
+    def test_bad_date_and_tags_kept(self):
+        c = C.create(self.db, {"name": "Ann", "tags": ["golf"]}, "admin:john")
+        r = self.c.post(f"/admin/contacts/{c['id']}", data=self.form(date0_date="14-03-1980"))
+        self.assertEqual(r.status_code, 400)
+        page = r.get_data(as_text=True)
+        self.assertIn("is not a real date", page)
+        self.assertIn('value="14-03-1980"', page)  # typed values kept
+        self.assertIn('value="504-555-0123"', page)
+        self.assertEqual(self.c.post(f"/admin/contacts/{c['id']}", data=self.form()).status_code, 302)
+        self.assertEqual(C.get(self.db, c["id"])["tags"], ["golf"])  # the form no longer touches tags
 
     def test_create_edit_owner_archive(self):
         r = self.c.post("/admin/contacts/new", data=self.form())
@@ -234,7 +293,7 @@ class Panel(Base):
         # John edits Dante's notes; bad input re-renders with the error and keeps the typed values.
         r = self.c.post(f"/admin/contacts/{cid}", data=self.form(agent_notes="edited by John"))
         self.assertEqual(C.get(self.db, cid)["agent_notes"], "edited by John")
-        r = self.c.post(f"/admin/contacts/{cid}", data=self.form(phones="12"))
+        r = self.c.post(f"/admin/contacts/{cid}", data=self.form(phone0_value="12"))
         self.assertEqual(r.status_code, 400)
         self.assertIn("is not a phone number", r.get_data(as_text=True))
         tok = csrf(self.c.get(f"/admin/contacts/{cid}").get_data(as_text=True))

@@ -32,7 +32,7 @@ tr:last-child td{border-bottom:0}code,.mono{font-family:ui-monospace,SFMono-Regu
 button,.btn{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.link{border:0;background:none;color:var(--accent);padding:0}
 form.inline{display:inline}label{display:block;margin:10px 0 4px;color:var(--muted);font-size:13px}
-input[type=text],input[type=password],input[type=email]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font:inherit}
+input[type=text],input[type=password],input[type=email],input[type=tel]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font:inherit}
 .login{max-width:360px;margin:80px auto}.flash{background:#fef0c7;border:1px solid #fedf89;padding:8px 12px;border-radius:6px;margin-bottom:14px}
 .error{background:#fee4e2;border:1px solid #fecdca;padding:8px 12px;border-radius:6px;margin-bottom:12px}
 pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:8px;overflow:auto;font-size:13px}
@@ -72,3 +72,5 @@ details.more{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}de
 .settings-nav .group{margin:0}}
 /* "Use the account email" hides the address box (v0.25.0) */
 .setting:has(.use-account:checked) .alt-address{display:none}.alt-address{margin-top:6px}
+/* contact page: four phone / email boxes, each with a label drop-down (v0.26.0) */
+.point{display:flex;gap:8px;align-items:center;margin-bottom:6px}.point input{flex:1;min-width:0}.point select{flex:none}

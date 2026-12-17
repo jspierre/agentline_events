@@ -51,25 +51,28 @@ INSTRUCTIONS = (
     "needs no introduction."
 )
 
-_POINT = {"anyOf": [{"type": "string"}, {"type": "object", "properties": {
-    "value": {"type": "string"}, "label": {"type": "string", "description": "e.g. mobile, work, home"}},
-    "required": ["value"], "additionalProperties": False}]}
+def _point(labels: str) -> dict:
+    return {"anyOf": [{"type": "string"}, {"type": "object", "properties": {
+        "value": {"type": "string"}, "label": {"type": "string", "description": f"One of: {labels}."}},
+        "required": ["value"], "additionalProperties": False}]}
 _CONTACT_FIELDS = {
     "name": {"type": "string", "description": "Full name (required when creating)."},
-    "nickname": {"type": "string"},
+    "nickname": {"type": "string", "description": "What to call the person when talking to them, e.g. Bob."},
     "organisation": {"type": "string"},
     "relationship": {"type": "string", "description": "How the person relates to {owner}, e.g. brother, dentist."},
     "preferred_channel": {"type": "string", "enum": ["any", "sms", "call", "email", "none"]},
     "tags": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
-    "phones": {"type": "array", "items": _POINT, "maxItems": 10,
-               "description": "Replaces the whole list. E.164 (+15045550123); 10-digit numbers get +1."},
-    "emails": {"type": "array", "items": _POINT, "maxItems": 10, "description": "Replaces the whole list."},
+    "phones": {"type": "array", "items": _point("mobile, home, work, fax, other"), "maxItems": 4,
+               "description": "Replaces the whole list (at most 4). E.164 (+15045550123); 10-digit numbers get +1."},
+    "emails": {"type": "array", "items": _point("home, work, secondary, other"), "maxItems": 4,
+               "description": "Replaces the whole list (at most 4)."},
     "addresses": {"type": "array", "maxItems": 5, "description": "Replaces the whole list.", "items": {
         "type": "object", "additionalProperties": False, "properties": {
-            k: {"type": "string"} for k in ("label", "street", "city", "region", "postal_code", "country")}}},
+            k: {"type": "string", **({"description": "One of: home, work, deliveries, other."} if k == "label" else {})}
+            for k in ("label", "street", "city", "region", "postal_code", "country")}}},
     "dates": {"type": "array", "maxItems": 10, "description": "Replaces the whole list. Birthdays, anniversaries.",
               "items": {"type": "object", "additionalProperties": False, "required": ["date"], "properties": {
-                  "label": {"type": "string", "description": "e.g. birthday"},
+                  "label": {"type": "string", "description": "One of: birthday, anniversary, spouse birthday, other."},
                   "date": {"type": "string", "description": "YYYY-MM-DD, or --MM-DD when the year is unknown"},
                   "note": {"type": "string"}}}},
     "agent_notes": {"type": "string", "description": "Your own notes about this person (replaces them all; "
