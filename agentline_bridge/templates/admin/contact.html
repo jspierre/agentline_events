@@ -31,7 +31,7 @@
 </select>{% endmacro %}
 <div class="card"><h2>Details</h2><div class="cols">
 <div><label for="name">Name</label><input type="text" id="name" name="name" value="{{ c.name or '' }}" required maxlength="120"></div>
-<div><label for="nickname">Nickname (for internal use - not used by {{ voice }})</label><input type="text" id="nickname" name="nickname" value="{{ c.nickname or '' }}" maxlength="80"></div>
+<div><label for="nickname">Nickname (may be used by {{ assistant }})</label><input type="text" id="nickname" name="nickname" value="{{ c.nickname or '' }}" maxlength="80"></div>
 <div><label for="relationship">Relationship</label><input type="text" id="relationship" name="relationship" value="{{ c.relationship or '' }}" maxlength="80"></div>
 <div><label for="organisation">Organization</label><input type="text" id="organisation" name="organisation" value="{{ c.organisation or '' }}" maxlength="120"></div>
 <div><label for="preferred_channel">Preferred channel</label><select id="preferred_channel" name="preferred_channel">

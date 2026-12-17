@@ -265,7 +265,7 @@ class Panel(Base):
         for gone in ('name="tags"', 'name="phones"', "Organisation", "should address as", "one per line"):
             self.assertNotIn(gone, page)
         self.assertIn("Organization", page)
-        self.assertIn("Nickname (for internal use - not used by ", page)
+        self.assertIn("Nickname (may be used by Dante)", page)
         self.assertEqual(page.count('name="phone'), 8)  # four numbers, four labels: no more
         self.assertEqual(page.count('name="email'), 8)
 
