@@ -216,6 +216,8 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   what it is: the phone voice doesn't receive it.
 - v0.26.2: relabelled again to "Nickname (may be used by <chat assistant's name>)": Dante uses it in texts and
   when he sets up the calls he places.
+- v0.26.3: the date box label is shortened to "Date (MM-DD-YYYY or MM-DD)" so it no longer wraps and pushes the
+  box out of line; on narrow screens, where a label still wraps, the boxes in that row stay aligned.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

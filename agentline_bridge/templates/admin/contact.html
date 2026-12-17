@@ -61,7 +61,7 @@
 {% for i in range(mod.MAX_DATES) %}{% set d = ds[i] if i < ds|length else {} %}
 {% if i < ds|length + 2 %}<div class="cols three">
 <div><label for="date{{i}}_label">Label</label>{{ label_select('date' ~ i ~ '_label', 'date', d.get('label') or ('birthday' if i == 0 else 'other'), blank=False) }}</div>
-<div><label for="date{{i}}_date">Date (MM-DD-YYYY, or MM-DD if the year is unknown)</label><input type="text" id="date{{i}}_date" name="date{{i}}_date" value="{{ d.get('date') or '' }}" placeholder="MM-DD-YYYY" inputmode="numeric"></div>
+<div><label for="date{{i}}_date">Date <span class="nowrap">(MM-DD-YYYY or MM-DD)</span></label><input type="text" id="date{{i}}_date" name="date{{i}}_date" value="{{ d.get('date') or '' }}" placeholder="MM-DD-YYYY" inputmode="numeric"></div>
 <div><label for="date{{i}}_note">Note</label><input type="text" id="date{{i}}_note" name="date{{i}}_note" value="{{ d.get('note') or '' }}"></div></div>
 {% endif %}{% endfor %}</div>
 

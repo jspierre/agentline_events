@@ -47,7 +47,7 @@ button[disabled]{opacity:.5;cursor:not-allowed}
 .login.wide{max-width:520px}
 textarea,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff}
 select{width:auto}.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 16px}
-.cols.three{grid-template-columns:1fr 1fr 2fr}.cols.addr{border-bottom:1px dashed var(--line);padding-bottom:10px;margin-bottom:6px}
+.cols.three{grid-template-columns:1fr 1fr 2fr;align-items:end}.cols.addr{border-bottom:1px dashed var(--line);padding-bottom:10px;margin-bottom:6px}
 .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px}.toolbar input[type=text]{max-width:320px}
 .card.pending{border-color:#fedf89;background:#fffcf0}.filters a.on{font-weight:600;color:var(--fg)}
 
@@ -74,3 +74,4 @@ details.more{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}de
 .setting:has(.use-account:checked) .alt-address{display:none}.alt-address{margin-top:6px}
 /* contact page: four phone / email boxes, each with a label drop-down (v0.26.0) */
 .point{display:flex;gap:8px;align-items:center;margin-bottom:6px}.point input{flex:1;min-width:0}.point select{flex:none}
+.nowrap{white-space:nowrap}
