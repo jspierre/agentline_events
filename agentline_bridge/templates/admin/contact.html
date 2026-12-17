@@ -31,7 +31,7 @@
 </select>{% endmacro %}
 <div class="card"><h2>Details</h2><div class="cols">
 <div><label for="name">Name</label><input type="text" id="name" name="name" value="{{ c.name or '' }}" required maxlength="120"></div>
-<div><label for="nickname">{{ voice }} should address as</label><input type="text" id="nickname" name="nickname" value="{{ c.nickname or '' }}" maxlength="80"></div>
+<div><label for="nickname">Nickname (for internal use - not used by {{ voice }})</label><input type="text" id="nickname" name="nickname" value="{{ c.nickname or '' }}" maxlength="80"></div>
 <div><label for="relationship">Relationship</label><input type="text" id="relationship" name="relationship" value="{{ c.relationship or '' }}" maxlength="80"></div>
 <div><label for="organisation">Organization</label><input type="text" id="organisation" name="organisation" value="{{ c.organisation or '' }}" maxlength="120"></div>
 <div><label for="preferred_channel">Preferred channel</label><select id="preferred_channel" name="preferred_channel">
@@ -115,6 +115,6 @@ Any text either way, or a call from them, sets it to None; it then becomes Short
 <h2>History</h2>
 <table><tr><th>When</th><th>Who</th><th>What</th><th>Changes</th></tr>
 {% for h in history %}<tr><td>{{ h.at|ts }}</td><td>{{ assistant if h.actor=='dante' else h.actor.replace('admin:','') }}</td><td>{{ h.action }}</td>
-<td class="small">{% for f, ba in h.changes.items() %}<div><b>{{ {'nickname': voice ~ ' should address as', 'organisation': 'organization'}.get(f, f) }}</b>: {% if h.action != 'create' %}<span class="muted">{{ ba[0] if ba[0] is not none else '—' }}</span> → {% endif %}{{ ba[1] if ba[1] is not none else '—' }}</div>{% endfor %}</td></tr>
+<td class="small">{% for f, ba in h.changes.items() %}<div><b>{{ {'organisation': 'organization'}.get(f, f) }}</b>: {% if h.action != 'create' %}<span class="muted">{{ ba[0] if ba[0] is not none else '—' }}</span> → {% endif %}{{ ba[1] if ba[1] is not none else '—' }}</div>{% endfor %}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">No changes recorded.</td></tr>{% endfor %}</table>{% endif %}
 {% endblock %}

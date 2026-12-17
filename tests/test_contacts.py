@@ -262,10 +262,10 @@ class Panel(Base):
         page = self.c.get(f"/admin/contacts/{c['id']}").get_data(as_text=True)
         self.assertIn('value="03-14-1980"', page)  # shown the American way
         self.assertIn('<option value="spouse birthday" selected>Spouse Birthday</option>', page)
-        for gone in ('name="tags"', 'name="phones"', "Organisation", "Nickname", "one per line"):
+        for gone in ('name="tags"', 'name="phones"', "Organisation", "should address as", "one per line"):
             self.assertNotIn(gone, page)
         self.assertIn("Organization", page)
-        self.assertIn(" should address as", page)
+        self.assertIn("Nickname (for internal use - not used by ", page)
         self.assertEqual(page.count('name="phone'), 8)  # four numbers, four labels: no more
         self.assertEqual(page.count('name="email'), 8)
 
