@@ -100,7 +100,8 @@ email; the admin login with a QR code (and a code check); the owner's mobile num
 (checked), a funds check (the free trial can't buy a number), the agent (new or existing), the phone number
 by area code (asks before buying; tries another area code when one has none); the webhook with a signed test
 and call wake off; the built-in phone script published with the new names; then the ChatGPT steps, also
-saved to `/var/lib/<instance>/setup-summary.txt`. Nothing secret is printed or saved there.
+saved to `/var/lib/<instance>/setup-summary.txt` and (if email is set up, after asking) emailed to the owner's
+address. Nothing secret is printed, saved or emailed.
 
 `.htaccess` is per site and not in the repository (until v0.28.0 it was, and a second copy's port showed
 as a local change). `upgrade.sh` keeps each site's own file through the switch.
@@ -265,6 +266,8 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   ChatGPT steps. Safe to run again. New `deploy/upgrade.sh`. The uninstall can release the number and delete
   the agent. `.htaccess` leaves the repository (guard written on a fresh checkout); the example config no
   longer carries one install's address, agent and number. No migration.
+- v0.28.1: the guided setup offers to email the next steps and the suggested instructions for the chat assistant
+  to the owner's email address (when email is set up), instead of leaving them only in the terminal.
   Call4Me is no longer referenced (dropped from the lineup).
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and

@@ -66,6 +66,8 @@ What happens:
    7. **Phone greeting**: shows what callers will hear and publishes the built-in phone script with the new
       names.
    8. **What to do next**: the ChatGPT steps below, also saved to `/var/lib/<instance>/setup-summary.txt`.
+      If email is set up, it offers to email them, with the suggested instructions for the assistant, to the
+      owner's email address, so they don't have to be copied from the terminal.
 
 If it stops (no money yet, no key at hand, Ctrl-C), everything so far is kept. Carry on with:
 

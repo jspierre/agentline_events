@@ -247,6 +247,34 @@ class Whole(SetupBase):
             io = Script([])
             self.assertEqual(W.run(self.env, "julian-gateway", io), 1)
 
+    def test_next_steps_by_email(self):
+        from agentline_bridge import mailer
+        sent = []
+        with mock.patch.object(mailer, "send_message", lambda cfg, to, subj, body: sent.append((to, subj, body))):
+            io = Script([])
+            self.assertFalse(W.offer_email(io, self.env, "o@example.com", "STEPS"))  # no email server yet
+            self.assertIn("only on screen", io.text())
+            for name, raw in (("smtp_host", "mail.example.net"), ("smtp_from", "gw@example.com"),
+                              ("assistant_name", "Julian"), ("owner_name", "Charles")):
+                S.put(self.cfg, self.db, name, S.parse(S.BY_NAME[name], raw), "test")
+            self.assertFalse(W.offer_email(Script(["n"]), self.env, "o@example.com", "STEPS"))
+            self.assertEqual(sent, [])
+            io = Script([""])
+            self.assertTrue(W.offer_email(io, self.env, "o@example.com", "STEPS"))
+            to, subj, body = sent[0]
+            self.assertEqual(to, "o@example.com")
+            self.assertIn("next steps", subj)
+            self.assertIn("Julian's instructions", body)
+            self.assertTrue(body.endswith("STEPS"))
+            self.assertIn("Sent to o@example.com", io.text())
+
+        def boom(*a):
+            raise OSError("refused")
+        with mock.patch.object(mailer, "send_message", boom):
+            io = Script([""])
+            self.assertFalse(W.offer_email(io, self.env, "o@example.com", "STEPS"))
+            self.assertIn("couldn't be sent (OSError)", io.text())
+
     def test_cli_has_setup(self):
         from agentline_bridge import __main__ as M
         with mock.patch.object(W, "run", return_value=0) as r:

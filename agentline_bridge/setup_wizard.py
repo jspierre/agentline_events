@@ -9,6 +9,7 @@ money at AgentLine):
   2. copy settings from another   6. webhook: set, signed test, call wake off
      gateway on this server       7. the phone greeting (built-in script with the new names)
   3. email (SMTP), account email  8. what to do next (ChatGPT, a test text), also saved to setup-summary.txt
+                                     and, if email is set up, emailed to the owner (asks first)
   4. admin login with QR code
 
 Learned from the second install (2026-12-18): the API key had nowhere to go, the agent and number can only be
@@ -523,6 +524,27 @@ Run this setup again any time with: sudo deploy/setup.sh --instance {instance}
 """
 
 
+def offer_email(io: IO, env_file: str, to: str, text: str) -> bool:
+    """Email the next steps to the owner (John, 2026-12-19: not only in the terminal window)."""
+    from .mailer import send_message
+    cfg, _ = _load(env_file)
+    if not cfg.smtp_ready:
+        io.say("(Email isn't set up, so these steps are only on screen and in the file above.)")
+        return False
+    if not io.yes(f"Email these next steps and the suggested instructions to {to}?", True):
+        return False
+    body = (f"The gateway for {cfg.owner_full_name or cfg.owner_name} is installed. Here is what to do next, "
+            f"including the lines to add to {cfg.assistant_name}'s instructions in ChatGPT.\n" + text)
+    try:
+        send_message(cfg, to, f"{cfg.app_name or 'Gateway'}: setup complete, next steps", body)
+    except Exception as e:  # report, don't fail the setup
+        io.say(f"  The email couldn't be sent ({type(e).__name__}). Check Settings > Email (SMTP); the steps are "
+               "saved in the file above.")
+        return False
+    io.say(f"  Sent to {to}.")
+    return True
+
+
 def run(env_file: str, instance: str, io: IO | None = None) -> int:
     io = io or IO()
     if os.geteuid() != 0:
@@ -566,4 +588,5 @@ def run(env_file: str, instance: str, io: IO | None = None) -> int:
         io.say(f"(Saved to {path}.)")
     except OSError:
         pass
+    offer_email(io, env_file, email, text)
     return 0
