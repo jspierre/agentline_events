@@ -195,7 +195,9 @@ CALL_OUTGOING = {
         "type": "object",
         "required": ["outgoingCallId", "stage", "to", "purpose", "at", "synthetic"],
         "properties": {
+            "agentId": {"type": "string"},
             "outgoingCallId": {"type": "integer"},
+            "kind": {"type": "string", "enum": ["person", "question"]},
             "stage": {"type": "string", "enum": ["held", "approved", "declined", "expired", "dialling", "failed",
                                                  "cancelled", "retry_scheduled", "completed", "voicemail_left",
                                                  "no_answer"]},

@@ -82,6 +82,10 @@ class History:
         c = self.who(number)
         return bool(c and c["status"] == "active")
 
+    def placed_by_gateway(self, call_id) -> bool:
+        """A call the phone voice made for place_call (e.g. a quick question to a business that isn't a contact)."""
+        return bool(call_id and self.db.one("SELECT id FROM outgoing_call_tries WHERE call_id=?", (call_id,)))
+
     def person(self, number: str | None) -> dict:
         c = self.who(number)
         return {"number": C.format_phone(number) if number else None,
@@ -169,7 +173,7 @@ class History:
                                                              "offset": max(0, int(offset))}))
         shown, hidden = [], 0
         for c in calls:
-            if not self.visible(self._other(c)):
+            if not (self.visible(self._other(c)) or self.placed_by_gateway(c.get("id"))):
                 hidden += 1
                 continue
             shown.append(self._call_summary(c))
@@ -184,7 +188,7 @@ class History:
         c = agentline_get(self.cfg, "/v1/calls/" + urllib.parse.quote(call_id))
         if not isinstance(c, dict) or c.get("agent_id") != self.cfg.agentline_agent_id:
             raise HistoryError("not found")
-        if not self.visible(self._other(c)):
+        if not (self.visible(self._other(c)) or self.placed_by_gateway(call_id)):
             raise HistoryError("this call is with someone who isn't an Active contact")
         raw = c.get("transcript")
         if isinstance(raw, str):

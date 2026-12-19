@@ -224,6 +224,10 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   contacts; one try; a shorter longest call (default 3 minutes); John's full name or private details are refused.
   Own versioned instructions (Settings > Outgoing call script > Quick questions), opening words and limits in
   Settings > Calls > Quick-question calls. Migration 0020 adds `outgoing_calls.kind` and `question_call_scripts`.
+- v0.27.1: **call results reach Dante.** `call.outgoing` events carry the agent ID, so the delivery filter
+  now sends them (none had ever been delivered). New read-only `check_call` tool (one call by `outgoingCallId`,
+  or the last 5). `get_call` and `list_calls` include calls the gateway placed, so an answered quick call to a
+  business that isn't a contact can be read. No migration.
   Call4Me is no longer referenced (dropped from the lineup).
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and

@@ -550,7 +550,9 @@ def _event(db: Database, cfg: Config, row: dict, stage: str, detail: str, call_i
     from .delivery import enqueue_event
     contact = C.get(db, row["contact_id"], include_archived=True) if row.get("contact_id") else None
     at = _iso(int(time.time()))
-    data = {"outgoingCallId": row["id"], "kind": row.get("kind") or "person", "stage": stage, "to": row["to_number"],
+    # agentId: the delivery filter matches subscriptions on it; without it no call.outgoing event was ever sent.
+    data = {"agentId": cfg.agentline_agent_id, "outgoingCallId": row["id"], "kind": row.get("kind") or "person",
+            "stage": stage, "to": row["to_number"],
             "contactId": row.get("contact_id"), "contactName": (contact or {}).get("name") or row.get("contact_name"),
             "purpose": row["purpose"], "holdReasons": reasons_text(cfg, row, db) if stage == "held" else [],
             "callId": call_id, "detail": detail, "at": at, "synthetic": False, **(extra or {})}
@@ -880,6 +882,42 @@ def recent_for_dante(db: Database, cfg: Config, number: str | None = None) -> li
     return [{"outgoingCallId": r["id"], "kind": r["kind"], "to": r["to_number"], "contactName": r["name"] or r["contact_name"],
              "purpose": r["purpose"], "result": r["result"], "calledAt": _iso(r["created_at"]),
              "sameNumber": bool(number and r["to_number"] == number)} for r in rows]
+
+
+def _stage_of(row) -> str:
+    if row["status"] == "done":
+        return {"answered": "completed", "voicemail": "voicemail_left"}.get(row["result"] or "", "no_answer")
+    return {"in_call": "in_progress", "retry_wait": "retry_scheduled", "canceled": "cancelled",
+            "hangup_sent": "in_progress"}.get(row["status"], row["status"])
+
+
+def status_for_dante(db: Database, cfg: Config, outgoing_call_id=None) -> dict:
+    """check_call: where a call from place_call stands, without waiting for a call.outgoing event."""
+    if outgoing_call_id in (None, ""):
+        rows = db.query("SELECT * FROM outgoing_calls ORDER BY id DESC LIMIT 5")
+    else:
+        try:
+            oid = int(outgoing_call_id)
+        except (TypeError, ValueError):
+            raise CallRefused("invalid", "outgoingCallId must be a number") from None
+        rows = db.query("SELECT * FROM outgoing_calls WHERE id=?", (oid,))
+        if not rows:
+            raise CallRefused("invalid", "no call with that outgoingCallId")
+    out = []
+    for r in rows:
+        r = dict(r)
+        t = db.one("SELECT call_id, duration_s FROM outgoing_call_tries WHERE outgoing_call_id=? "
+                   "ORDER BY try_no DESC LIMIT 1", (r["id"],))
+        contact = C.get(db, r["contact_id"], include_archived=True) if r.get("contact_id") else None
+        item = {"outgoingCallId": r["id"], "kind": r.get("kind") or "person", "stage": _stage_of(r),
+                "result": r["result"], "detail": r.get("result_detail"), "to": r["to_number"],
+                "contactName": (contact or {}).get("name") or r.get("contact_name"), "purpose": r["purpose"],
+                "tries": r["tries"], "requestedAt": _iso(r["created_at"]),
+                "callId": t["call_id"] if t else None, "durationSeconds": t["duration_s"] if t else None}
+        if r["status"] == "done" and r["result"] == "answered" and item["callId"]:
+            item["transcript"] = "Use get_call with callId for what was said."
+        out.append(item)
+    return {"calls": out} if outgoing_call_id in (None, "") else out[0]
 
 
 class HeldCallTimer:

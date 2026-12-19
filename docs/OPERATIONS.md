@@ -219,6 +219,10 @@ today") and `to` (or a `contact_id`); `brief` is optional details such as a mode
   `outgoingCall.kind` is `question` with a note to answer without names.
 - If the business calls back, Damon answers with the normal incoming greeting (John's name), which John
   accepted (2026-12-19). The Calls page and Approvals mark these calls "Quick question".
+- Results (v0.27.1): `call.outgoing` events now reach Dante (before this fix they never did, for any outgoing
+  call, because they lacked the agent ID the delivery filter matches on). Dante can also ask `check_call`
+  (an `outgoingCallId`, or nothing for the last 5) and read an answered quick call with `get_call`, even
+  though the business isn't a contact. A call with no answer has no transcript.
 
 ## Removing the AgentLine plugin from ChatGPT (v0.9.0+)
 

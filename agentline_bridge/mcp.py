@@ -305,7 +305,7 @@ OUTGOING_CALL_TOOLS = [  # shown only while John has outgoing calls switched on 
                        "voice needs to know and may say (it shares only this; private details follow the same "
                        "rules as texts). language: a locale such as es-419 when the person speaks another "
                        "language. Results: 'dialling' (calling now), 'held' (waiting for {owner}'s approval: "
-                       "holdReasons say why). Subscribe to call.outgoing to follow it: approved, declined, expired, "
+                       "holdReasons say why). Subscribe to call.outgoing to follow it, or ask check_call: approved, declined, expired, "
                        "retry_scheduled (no answer; {voice} tries again later), completed (the transcript also comes "
                        "as call.completed with outgoingCallId, if {owner} routes results to you), voicemail_left, "
                        "no_answer (all tries used). During the call {voice}'s questions reach you as call.question "
@@ -336,6 +336,18 @@ OUTGOING_CALL_TOOLS = [  # shown only while John has outgoing calls switched on 
             "name": {"type": "string", "description": "For a bare number: the person's name, for the new contact."}}},
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
                         "openWorldHint": True},
+    },
+    {
+        "name": "check_call",
+        "title": "Check a call you asked for",
+        "description": "Where a call from place_call stands: stage (held, dialling, in_progress, retry_scheduled, completed, "
+                       "voicemail_left, no_answer, declined, expired, failed, cancelled), result and detail. Give "
+                       "outgoingCallId, or nothing for the last 5 calls. Use it when you haven't had a call.outgoing "
+                       "event, instead of calling again. For an answered call, get_call with callId gives the "
+                       "transcript. Read-only.",
+        "inputSchema": {"type": "object", "additionalProperties": False,
+                        "properties": {"outgoingCallId": {"type": "integer"}}},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
     },
     {
         "name": "cancel_call",
@@ -432,7 +444,7 @@ class McpHandler:
             return self.send_sms(params.get("arguments") or {})
         if name == "answer_call_question":
             return self.answer_call_question(params.get("arguments") or {})
-        if name in ("place_call", "cancel_call"):
+        if name in ("place_call", "check_call", "cancel_call"):
             return self.outgoing_call_tool(name, params.get("arguments") or {})
         if name in {t["name"] for t in PRIVATE_TOOLS}:
             return self.private_tool(name, params.get("arguments") or {})
@@ -539,6 +551,11 @@ class McpHandler:
                                        purpose=args.get("purpose"), brief=args.get("brief"),
                                        language=args.get("language"), name=args.get("name"),
                                        question=args.get("question"))
+            elif name == "check_call":
+                result = OC.status_for_dante(self.db, self.cfg, args.get("outgoingCallId"))
+                log.info("check_call ok")
+                return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
+                        "structuredContent": result, "isError": False}
             else:
                 result = OC.cancel(self.db, self.cfg, args.get("outgoingCallId"))
         except OC.CallRefused as e:

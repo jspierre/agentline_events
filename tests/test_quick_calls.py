@@ -232,3 +232,50 @@ class QuickPanel(TG.Panel):
         calls = self.c.get("/admin/calls").get_data(as_text=True)
         self.assertIn("Quick question", calls)
         self.assertIn("Not a contact", calls)
+
+
+class QuickFollowUp(QuickResults):
+    """v0.27.1: John's first live quick call ended unanswered and Dante never heard back."""
+
+    def subscribe(self, name):
+        now = int(time.time())
+        self.db.execute("INSERT INTO subscriptions(id, principal, name, arguments_json, url, secret, created_at, "
+                        "refreshed_at, expires_at, status) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        ("sub_" + name, "owner", name, _json.dumps({"agentId": self.cfg.agentline_agent_id}),
+                         "https://example.com/cb", "whsec_x", now, now, now + 3600, "active"))
+
+    def test_call_outgoing_events_reach_the_subscription(self):
+        self.subscribe("call.outgoing")
+        res = self.ask()["structuredContent"]
+        self.end(res["callId"], status="no-answer", etype="call.no-answer")
+        bodies = [_json.loads(r["body"]) for r in self.db.query(
+            "SELECT body FROM deliveries WHERE subscription_id='sub_call.outgoing' ORDER BY id")]
+        stages = [b["data"]["stage"] for b in bodies]
+        self.assertIn("no_answer", stages)
+        self.assertTrue(all(b["data"]["agentId"] == self.cfg.agentline_agent_id for b in bodies))
+
+    def test_check_call(self):
+        res = self.ask()["structuredContent"]
+        r = self.tool("check_call", outgoingCallId=res["outgoingCallId"])["structuredContent"]
+        self.assertEqual((r["stage"], r["kind"], r["callId"]), ("in_progress", "question", res["callId"]))
+        self.end(res["callId"], status="no-answer", etype="call.no-answer")
+        r = self.tool("check_call", outgoingCallId=res["outgoingCallId"])["structuredContent"]
+        self.assertEqual((r["stage"], r["result"]), ("no_answer", "no_answer"))
+        self.assertEqual(self.tool("check_call")["structuredContent"]["calls"][0]["outgoingCallId"],
+                         res["outgoingCallId"])
+        self.assertTrue(self.tool("check_call", outgoingCallId=99999)["isError"])
+
+    def test_get_call_allows_the_quick_call_but_not_strangers(self):
+        from agentline_bridge import history as H
+        res = self.ask()["structuredContent"]
+        calls = {res["callId"]: {"id": res["callId"], "agent_id": self.cfg.agentline_agent_id,
+                                 "direction": "outbound", "to_number": SHOP, "status": "completed",
+                                 "transcript": [{"role": "human", "text": "We close at nine."}]},
+                 "call_other": {"id": "call_other", "agent_id": self.cfg.agentline_agent_id,
+                                "direction": "inbound", "from_number": "+15045550999", "status": "completed",
+                                "transcript": []}}
+        with mock.patch.object(H, "agentline_get", lambda cfg, path, params=None: calls[path.rsplit("/", 1)[1]]):
+            ok = self.tool("get_call", call_id=res["callId"])
+            self.assertFalse(ok["isError"], ok)
+            self.assertEqual(ok["structuredContent"]["transcript"][0]["text"], "We close at nine.")
+            self.assertTrue(self.tool("get_call", call_id="call_other")["isError"])
