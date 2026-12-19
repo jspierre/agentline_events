@@ -6,3 +6,6 @@ __pycache__/
 *.env
 !deploy/bridge.env.example
 .installed
+
+# Per-site: written by deploy/install.sh (proxy to this copy's port) or the guard; never committed
+.htaccess

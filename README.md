@@ -76,12 +76,34 @@ Secrets live only there and in the database, never in the repository.
 
 ## Install and uninstall
 
+New owner? Follow **docs/INSTALL.md**: one guided command does everything, including the AgentLine
+agent and phone number.
+
 ```bash
-sudo deploy/install.sh [--instance NAME] [--port PORT] [--apache] [--sqlite] [--test-db] [--dev]
-sudo deploy/admin.sh create <username>   # first admin; prints a QR code for the authenticator app
-sudo deploy/show-mcp-url.sh              # URL to add in ChatGPT (auth: OAuth)
-sudo deploy/uninstall.sh                 # removes all of it; final backup first, asks before dropping data
+sudo deploy/install.sh        # guided install (in a terminal): checklist, server pieces, then setup.sh
+sudo deploy/setup.sh          # the guided setup on its own; safe to run again, carries on where it stopped
+sudo deploy/upgrade.sh        # backup, git pull, dependencies, restart, health check (keeps .htaccess)
+sudo deploy/uninstall.sh      # removes all of it; final backup first, asks before dropping data
 ```
+
+`install.sh` works out the site (`/var/www/<site>/html`), the instance name (`<first part of site>-gateway`)
+and the first free port from 8791, and writes a guard `.htaccess` (placeholder page only) until the site is
+connected. Options for scripted or development installs: `--instance NAME`, `--port PORT`, `--apache`,
+`--no-setup` (server pieces only), `--yes` (skip the checklist questions), `--sqlite`, `--test-db`, `--dev`,
+`--smtp`/`--no-smtp`, `--backup-dir DIR`. Without a terminal it builds the server pieces only, as before;
+then `deploy/admin.sh create <username>` and `deploy/show-mcp-url.sh` still work by hand.
+
+The guided setup (`python -m agentline_bridge setup`, module `setup_wizard.py`): names and time zone;
+optionally copy general and email settings from another gateway on the server (never contacts, private
+details, scheduling instructions or history; secrets re-encrypted with the new key); email and the account
+email; the admin login with a QR code (and a code check); the owner's mobile number; the AgentLine API key
+(checked), a funds check (the free trial can't buy a number), the agent (new or existing), the phone number
+by area code (asks before buying; tries another area code when one has none); the webhook with a signed test
+and call wake off; the built-in phone script published with the new names; then the ChatGPT steps, also
+saved to `/var/lib/<instance>/setup-summary.txt`. Nothing secret is printed or saved there.
+
+`.htaccess` is per site and not in the repository (until v0.28.0 it was, and a second copy's port showed
+as a local change). `upgrade.sh` keeps each site's own file through the switch.
 
 The install does everything itself, so the same command sets up a new server:
 - apt-installs only what is missing (Python venv support, SQLite and MySQL clients, fail2ban, curl);
@@ -95,11 +117,14 @@ by the uninstall: system user `<instance>`; `/etc/<instance>/`; `/var/lib/<insta
 `/etc/fail2ban/filter.d/<instance>-admin.conf` and `jail.d/<instance>-admin.local` (bans an IP after
 6 failed or blocked admin logins in 15 minutes, for 1 hour); the MySQL database(s) and user; with
 `--apache`, the site's `.htaccess` proxy rules and the module `proxy_http` (disabled again only if no
-other site uses proxying). No cron jobs or logrotate files (logs go to journald).
+other site uses proxying). No cron jobs or logrotate files (logs go to journald). At AgentLine the setup
+creates an agent, buys a phone number and sets the webhook.
 The uninstall writes a final 0600 backup (mysqldump, config, saved AgentLine settings), offers to
-delete the AgentLine webhook, asks before dropping each database and the user, leaves shared apt
-packages installed (and lists the ones the install added), and lists what is left for JLSAdmin
-(vhost, certificate, site folder), AgentLine and ChatGPT.
+delete the AgentLine webhook, offers to release the phone number and delete the agent (both permanent,
+so each needs a typed "yes", and `--yes` never does them), asks before dropping each database and the
+user, leaves shared apt packages installed (and lists the ones the install added), and lists what is
+left for your server or website control panel (the website, its certificate, the site folder),
+AgentLine and ChatGPT.
 
 ## Testing
 
@@ -232,6 +257,14 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   tries, then it fails), set in Settings > Calls > Quick-question calls (0 stops there). A recording counts as no
   answer on these calls. Dante is told after each try. For every outgoing call, a second `place_call` to a number
   waiting for its next try is refused, and `cancel_call` can now stop the remaining tries. No migration.
+- v0.28.0: **guided install.** `deploy/install.sh` in a terminal starts with a checklist (website with HTTPS in
+  your control panel, an AgentLine account with money on it since the trial can't buy a number, the API key,
+  the owner's details, an authenticator app, a ChatGPT plan with connectors), works out the site, instance and
+  port, builds the server pieces and runs the new guided setup (`deploy/setup.sh`): names, copy settings from
+  another gateway, email, admin login, owner's mobile, AgentLine key, agent and number, webhook test, greeting,
+  ChatGPT steps. Safe to run again. New `deploy/upgrade.sh`. The uninstall can release the number and delete
+  the agent. `.htaccess` leaves the repository (guard written on a fresh checkout); the example config no
+  longer carries one install's address, agent and number. No migration.
   Call4Me is no longer referenced (dropped from the lineup).
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and

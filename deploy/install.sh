@@ -2,9 +2,17 @@
 # Install the Dante gateway (AgentLine MCP Events bridge) on this server.
 #
 # Usage: sudo deploy/install.sh [options]
-#   --instance NAME   system user / unit / directory / database name (default dante-gateway)
-#   --port PORT       loopback port for the web process (default 8791)
-#   --apache          proxy this site to the gateway through its .htaccess (live web change)
+#   Run with no options in a terminal for the guided install: it lists what to have ready, works out the
+#   names from the site folder (/var/www/<site>/html), builds everything, then runs the guided setup
+#   (deploy/setup.sh): names, email, admin login, AgentLine agent and phone number, webhook, greeting.
+#   --instance NAME   system user / unit / directory / database name (default: <first part of site>-gateway,
+#                     e.g. julian-gateway for /var/www/julian.jlssrv.com/html; else dante-gateway)
+#   --port PORT       loopback port for the web process (default: this instance's port if installed before,
+#                     else the first free port from 8791)
+#   --apache          proxy this site to the gateway through its .htaccess (live web change; the guided
+#                     install asks)
+#   --no-setup        build the server pieces only; run deploy/setup.sh later
+#   --yes             guided install without the "have you got everything" questions
 #   --sqlite          use a SQLite file instead of MySQL (development without MySQL access)
 #   --test-db         also create a <db>_test MySQL database (development instances)
 #   --dev             development instance: plain-HTTP cookies, local callbacks allowed
@@ -25,9 +33,11 @@
 # admin login (not stored).
 set -euo pipefail
 
-INSTANCE=dante-gateway
-PORT=8791
+INSTANCE=""
+PORT=""
 APACHE=0
+SETUP=auto
+ASSUME_YES=0
 USE_SQLITE=0
 TEST_DB=0
 DEV=0
@@ -46,13 +56,103 @@ while [[ $# -gt 0 ]]; do
     --smtp) SMTP_ASK=yes; shift ;;
     --no-smtp) SMTP_ASK=no; shift ;;
     --backup-dir) STORE_DIR="$2"; shift 2 ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    --no-setup) SETUP=no; shift ;;
+    --yes) ASSUME_YES=1; shift ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
-[[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
-[[ "$INSTANCE" =~ ^[a-z][a-z0-9-]{2,31}$ ]] || { echo "bad instance name" >&2; exit 2; }
+[[ $EUID -eq 0 ]] || { echo "run as root (sudo deploy/install.sh)" >&2; exit 1; }
+
+# A fresh checkout has no .htaccess (it is per-site, not in the repository): serve only the placeholder page
+# until the gateway is connected, so the source code is never served.
+if [[ ! -f "$APP_DIR/.htaccess" && -f "$APP_DIR/deploy/htaccess.guard" ]]; then
+  cp "$APP_DIR/deploy/htaccess.guard" "$APP_DIR/.htaccess"
+  chown --reference="$APP_DIR" "$APP_DIR/.htaccess" 2>/dev/null || true; chmod 0644 "$APP_DIR/.htaccess"
+fi
+
+# The site, the instance name and the port, worked out from the folder (John, 2026-12-19: installs should need
+# no one at the keyboard who knows the internals).
+SITE=""
+if [[ "$APP_DIR" =~ ^/var/www/([^/]+)/html$ ]]; then SITE="${BASH_REMATCH[1]}"; fi
+if [[ -z "$INSTANCE" ]]; then
+  if [[ -n "$SITE" ]]; then INSTANCE="$(echo "${SITE%%.*}" | tr 'A-Z_' 'a-z-' | tr -cd 'a-z0-9-')-gateway"
+  else INSTANCE=dante-gateway; fi
+fi
+[[ "$INSTANCE" =~ ^[a-z][a-z0-9-]{2,31}$ ]] || { echo "bad instance name: $INSTANCE (use --instance)" >&2; exit 2; }
+if [[ -z "$PORT" ]]; then
+  PORT="$(grep -E '^BRIDGE_BIND_PORT=' "/etc/$INSTANCE/bridge.env" 2>/dev/null | cut -d= -f2- || true)"
+fi
+if [[ -z "$PORT" ]]; then
+  USED="$(ss -ltnH 2>/dev/null | awk '{print $4}' | sed 's/.*://'; cat /etc/*/bridge.env 2>/dev/null | sed -n 's/^BRIDGE_BIND_PORT=//p')"
+  PORT=8791
+  while grep -qx "$PORT" <<<"$USED"; do PORT=$((PORT + 1)); done
+fi
 [[ "$PORT" =~ ^[0-9]+$ ]] || { echo "bad port" >&2; exit 2; }
+
+GUIDED=0
+if [[ "$SETUP" != no && -t 0 && -t 1 && $USE_SQLITE -eq 0 ]]; then GUIDED=1; fi
+ask_yes() {  # ask_yes "question" default(y|n)
+  local a d="${2:-y}"
+  while true; do
+    read -r -p "$1 [$([[ $d == y ]] && echo Y/n || echo y/N)]: " a
+    a="${a:-$d}"
+    case "${a,,}" in y|yes) return 0 ;; n|no) return 1 ;; esac
+  done
+}
+if [[ $GUIDED -eq 1 ]]; then
+  cat <<MSG
+
+==============================================================================
+ Gateway install for ${SITE:-this folder}
+==============================================================================
+This sets up the gateway that connects a ChatGPT assistant to a phone number
+(texts and calls) through AgentLine. It takes about 15 minutes.
+
+BEFORE YOU START, have these ready:
+
+ 1. The website itself, created in your server or website control panel:
+    the domain (${SITE:-your site}) pointing at this server, HTTPS working
+    (a certificate), and this app's files in ${APP_DIR}.
+
+ 2. An AgentLine account (https://agentline.cloud) WITH MONEY ON IT.
+    Add funds to the wallet, or choose a plan, before you start: the free
+    trial can't buy a phone number. A number costs about \$3 every 30 days
+    from the wallet (plans include numbers); calls and texts are paid from
+    the same balance.
+
+ 3. The AgentLine API key: in AgentLine's dashboard, under API keys.
+
+ 4. The owner's details: first and full name, email address, time zone,
+    mobile number, and the area code they'd like for the phone number.
+    Names for the chat assistant (in ChatGPT) and the phone voice.
+
+ 5. The owner's phone with an authenticator app (Google Authenticator,
+    Microsoft Authenticator, 1Password, Authy, ...) for the admin login.
+
+ 6. A ChatGPT plan that allows custom connectors (to link the assistant
+    at the end).
+
+You can stop at any point; running this again carries on where it stopped.
+MSG
+  if [[ $ASSUME_YES -eq 0 ]]; then
+    ask_yes "Is the website set up with HTTPS in your control panel?" y || { echo "Set up the website first, then run this again."; exit 0; }
+    ask_yes "Does the AgentLine account have money on it (not only the free trial)?" y || {
+      echo "Add money at https://agentline.cloud/dashboard first (the free trial can't buy a number), then run this again."; exit 0; }
+    ask_yes "Do you have the AgentLine API key at hand?" y || { echo "Get the key from AgentLine's dashboard, then run this again."; exit 0; }
+  fi
+  if [[ -n "$SITE" ]] && command -v curl >/dev/null && ! curl -sS -o /dev/null --max-time 10 "https://$SITE/" 2>/dev/null; then  # any answer will do
+    echo "WARNING: https://$SITE/ doesn't answer over HTTPS yet. The install can go on, but AgentLine"
+    echo "         and ChatGPT won't reach the gateway until it does."
+    ask_yes "Carry on anyway?" n || exit 0
+  fi
+  echo
+  echo "Gateway name: $INSTANCE   local port: $PORT   site: https://${SITE:-?}"
+  ask_yes "Use these?" y || { echo "Run again with --instance NAME and/or --port PORT."; exit 0; }
+  if [[ $APACHE -eq 0 ]]; then
+    ask_yes "Connect the website to the gateway now (writes the site's .htaccess)?" y && APACHE=1
+  fi
+fi
 
 ETC_DIR="/etc/$INSTANCE"
 STATE_DIR="/var/lib/$INSTANCE"
@@ -131,6 +231,7 @@ if [[ ! -f "$ENVF" ]]; then
       "$APP_DIR/deploy/bridge.env.example" > "$ENVF"
   echo "created $ENVF"
 fi
+if [[ -n "$SITE" && -z "$(getenv BRIDGE_PUBLIC_BASE_URL)" ]]; then setenv BRIDGE_PUBLIC_BASE_URL "https://$SITE"; fi
 chown root:"$INSTANCE" "$ENVF"; chmod 0640 "$ENVF"
 # Retired settings (v0.15.3): the pre-OAuth MCP URL token and the hang-up policy. Remove stale lines.
 sed -i -E '/^BRIDGE_(MCP_PATH_TOKEN|HANGUP_INBOUND_CALLS|LEGACY_TOKEN_URL_ENABLED|LOG_MESSAGE_BODIES)=/d' "$ENVF"
@@ -210,7 +311,7 @@ sudo -u "$INSTANCE" env BRIDGE_ENV_FILE="$ENVF" bash -c "cd '$APP_DIR' && '$VENV
 # 7b. Email (SMTP) for call notifications. Stored as admin panel settings (password encrypted);
 #     everything here can be changed later at /admin/settings.
 app_cli() { sudo -u "$INSTANCE" env BRIDGE_ENV_FILE="$ENVF" bash -c "cd '$APP_DIR' && '$VENV/bin/python' -m agentline_bridge $*"; }
-if [[ "$SMTP_ASK" != no && -t 0 ]]; then
+if [[ "$SMTP_ASK" != no && -t 0 && $GUIDED -eq 0 ]]; then  # the guided setup asks for email itself
   if [[ "$SMTP_ASK" == yes ]] || ! app_cli settings list | grep -qE '^smtp_host +[^ (]'; then
     echo
     echo "Email for incoming calls (SMTP). Leave the server blank to skip; you can set it in the admin panel later."
@@ -289,10 +390,24 @@ else
   echo "WARNING: not ready yet; see journalctl -u $INSTANCE-web -u $INSTANCE-worker" >&2
 fi
 
+if [[ $GUIDED -eq 1 ]]; then
+  echo
+  echo "The server side is ready. Now the guided setup."
+  set +e
+  "$APP_DIR/deploy/setup.sh" --instance "$INSTANCE"
+  rc=$?
+  set -e
+  [[ $rc -eq 0 ]] && echo "Install complete. Manifest: $MANIFEST"
+  exit $rc
+fi
+
 cat <<MSG
 
 Installed. Manifest: $MANIFEST
 Next steps:
+  - guided setup (names, email, admin login, AgentLine agent and number, webhook, greeting):
+      sudo deploy/setup.sh --instance $INSTANCE
+  or by hand:
   - create the admin user (prints a QR code for your authenticator app):
       sudo deploy/admin.sh --instance $INSTANCE create <username>
   - MCP URL for ChatGPT (OAuth): sudo deploy/show-mcp-url.sh --instance $INSTANCE

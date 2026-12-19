@@ -12,14 +12,19 @@ Two systemd services: `dante-gateway-web` (gunicorn on 127.0.0.1:8791, behind Ap
 
 ## Deploy
 
+New gateway: follow docs/INSTALL.md (v0.28.0: one guided command, including the AgentLine agent and number).
+
 ```bash
-deploy/install.sh --apache          # everything; asks for SMTP details (or set them in the panel later)
-deploy/admin.sh create <username>   # first admin (run in a real terminal: password prompt + QR code)
+deploy/install.sh                   # guided install in a terminal: checklist, server pieces, then setup.sh
+deploy/setup.sh                     # guided setup on its own; safe to run again (carries on after a pause)
+deploy/upgrade.sh                   # backup, pull, dependencies, restart, health check; keeps .htaccess
+deploy/admin.sh create <username>   # extra admins (run in a real terminal: password prompt + QR code)
 deploy/show-mcp-url.sh              # the URL to paste into ChatGPT (sign in with OAuth)
 ```
 
-Apache: the site's `.htaccess` holds `RewriteRule ^(.*)$ http://127.0.0.1:8791/$1 [P,L]` (template
-`deploy/htaccess.proxy`). JLSAdmin's vhost file is not edited. TLS is Apache's Let's Encrypt certificate.
+Apache: the site's `.htaccess` holds `RewriteRule ^(.*)$ http://127.0.0.1:<port>/$1 [P,L]` (template
+`deploy/htaccess.proxy`; each copy has its own port, 8791 for Dante). It is per site and not in the repository
+since v0.28.0. The control panel's vhost file is not edited. TLS is Apache's Let's Encrypt certificate.
 
 ## Settings
 

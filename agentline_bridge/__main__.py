@@ -67,10 +67,14 @@ def main(argv=None) -> int:
     hc = sp.add_parser("calls", help="list inbound calls the bridge hung up")
     hc.add_argument("--limit", type=int, default=20)
     w = sp.add_parser("agentline-webhook", help="show/test/set/delete the AgentLine webhook (run as root)")
-    w.add_argument("action", choices=["show", "test", "set", "delete", "call-wake"])
+    w.add_argument("action", choices=["show", "test", "set", "delete", "call-wake", "release-number",
+                                      "delete-agent"])
     w.add_argument("value", nargs="?", choices=["on", "off"], help="for call-wake")
     w.add_argument("--confirm", action="store_true", help="required for set and delete")
     w.add_argument("--service", default="dante-gateway", help="instance name (restarts <name>-web)")
+    su = sp.add_parser("setup", help="guided setup: names, email, admin login, AgentLine agent and number, "
+                                     "webhook, greeting (run as root; safe to run again)")
+    su.add_argument("--instance", default="dante-gateway")
     rc = sp.add_parser("receipts", help="list recent AgentLine webhook receipts")
     rc.add_argument("--limit", type=int, default=20)
     rc.add_argument("--raw", action="store_true", help="also print the most recent raw body (contains message text)")
@@ -109,6 +113,10 @@ def main(argv=None) -> int:
         app = create_app(cfg)
         app.run(host="127.0.0.1", port=args.port or cfg.bind_port, debug=False, threaded=True)
         return 0
+
+    if args.cmd == "setup":
+        from .setup_wizard import run as setup_run
+        return setup_run(args.env_file, args.instance)
 
     if args.cmd == "agentline-webhook":
         from .agentline_admin import run

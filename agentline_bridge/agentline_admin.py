@@ -67,6 +67,13 @@ def update_env(path: str, updates: dict[str, str]) -> None:
     os.replace(tmp, path)
 
 
+def _base(vals: dict) -> str:
+    base = vals.get("BRIDGE_PUBLIC_BASE_URL", "")
+    if not base.startswith("https://"):
+        raise SystemExit("BRIDGE_PUBLIC_BASE_URL (the site's https address) is not set in the env file")
+    return base
+
+
 def _redact(obj):
     if isinstance(obj, dict):
         return {k: ("[REDACTED]" if k in ("secret", "push_token") else _redact(v)) for k, v in obj.items()}
@@ -106,7 +113,7 @@ def run(args, env_file: str) -> int:
         secret = "alwh_" + secrets.token_urlsafe(32)
         update_env(env_file, {"BRIDGE_AGENTLINE_WEBHOOK_SECRET": secret, "BRIDGE_AGENTLINE_WEBHOOK_ENABLED": "true"})
         _restart(service)  # receiver ready with the new secret before AgentLine sends anything
-        url = vals.get("BRIDGE_PUBLIC_BASE_URL", "https://dante.jlssrv.com").rstrip("/") + "/webhooks/agentline"
+        url = _base(vals).rstrip("/") + "/webhooks/agentline"
         body = {"url": url, "agent_id": agent, "secret": secret,
                 "signature_header": vals.get("BRIDGE_AGENTLINE_SIGNATURE_HEADER", "X-Webhook-Signature")}
         status, resp = _api(vals, "POST", "/v1/webhooks", body)
@@ -121,13 +128,31 @@ def run(args, env_file: str) -> int:
         secret = vals.get("BRIDGE_AGENTLINE_WEBHOOK_SECRET", "")
         if not secret:
             raise SystemExit("no webhook secret configured; run 'set' first")
-        url = vals.get("BRIDGE_PUBLIC_BASE_URL", "https://dante.jlssrv.com").rstrip("/") + "/webhooks/agentline"
+        url = _base(vals).rstrip("/") + "/webhooks/agentline"
         on = args.value == "on"
         body = {"url": url, "agent_id": agent, "secret": secret,
                 "signature_header": vals.get("BRIDGE_AGENTLINE_SIGNATURE_HEADER", "X-Webhook-Signature"),
                 "capabilities": {"call_wake": on}}
         status, resp = _api(vals, "POST", "/v1/webhooks", body)
         print(f"call_wake {'on' if on else 'off'}:", status, json.dumps(_redact(resp), indent=2))
+        return 0 if status < 300 else 1
+    if args.action == "release-number":
+        # Uninstall: permanently give the agent's number back (AgentLine stops charging for it).
+        status, body = _api(vals, "GET", "/v1/numbers")
+        nums = [n for n in (body if isinstance(body, list) else []) if n.get("agent_id") == agent
+                and n.get("status") == "active"]
+        if not nums:
+            print("no active number on this agent")
+            return 0
+        rc = 0
+        for n in nums:
+            status, resp = _api(vals, "POST", f"/v1/numbers/{n['id']}/release")
+            print("release", n.get("phone_number"), status, json.dumps(_redact(resp))[:300])
+            rc |= status >= 300
+        return rc
+    if args.action == "delete-agent":
+        status, resp = _api(vals, "DELETE", f"/v1/agents/{urllib.parse.quote(agent)}")
+        print("delete agent:", status, json.dumps(_redact(resp))[:300])
         return 0 if status < 300 else 1
     if args.action == "delete":
         status, resp = _api(vals, "DELETE", "/v1/webhooks" + q)

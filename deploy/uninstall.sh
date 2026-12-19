@@ -44,6 +44,10 @@ confirm() {
   [[ $ASSUME_YES -eq 1 ]] && return 0
   read -r -p "$1 [y/N] " a; [[ "$a" =~ ^[Yy] ]]
 }
+confirm_typed() {  # permanent remote changes: always a typed "yes", never assumed by --yes
+  if [[ $ASSUME_YES -eq 1 || ! -t 0 ]]; then return 1; fi
+  read -r -p "$1 Type yes to confirm: " a; [[ "$a" == "yes" ]]
+}
 mget() { grep -E "^$1=" "$MANIFEST" 2>/dev/null | cut -d= -f2- || true; }
 
 echo "Uninstalling $INSTANCE"
@@ -109,13 +113,36 @@ fi
 # 2. AgentLine webhook (remote): remove it while the API key is still available
 if [[ -f "$ENVF" ]] && grep -qE '^BRIDGE_AGENTLINE_WEBHOOK_ENABLED=(true|1|yes)' "$ENVF" \
      && grep -qE '^BRIDGE_AGENTLINE_API_KEY=.+' "$ENVF" && [[ -n "$APP_DIR" && -x "$OPT_DIR/venv/bin/python" ]]; then
-  if confirm "Delete Dante's AgentLine webhook (it points at this gateway)?"; then
+  if confirm "Delete this gateway's AgentLine webhook (it points at this gateway)?"; then
     if (cd "$APP_DIR" && "$OPT_DIR/venv/bin/python" -m agentline_bridge --env-file "$ENVF" \
           agentline-webhook delete --confirm --service "$INSTANCE"); then
       REMOVED+=("AgentLine webhook for this agent")
     else
       echo "WARNING: could not delete the AgentLine webhook; remove it in AgentLine" >&2
     fi
+  fi
+fi
+
+# 2b. AgentLine phone number and agent (remote, permanent; the guided setup bought/created them)
+AGENT_ID="$(grep -E '^BRIDGE_AGENTLINE_AGENT_ID=' "$ENVF" 2>/dev/null | cut -d= -f2- || true)"
+NUMBER="$(grep -E '^BRIDGE_AGENTLINE_NUMBER=' "$ENVF" 2>/dev/null | cut -d= -f2- || true)"
+if [[ -n "$AGENT_ID" ]] && grep -qE '^BRIDGE_AGENTLINE_API_KEY=.+' "$ENVF" && [[ -n "$APP_DIR" && -x "$OPT_DIR/venv/bin/python" ]]; then
+  al() { (cd "$APP_DIR" && "$OPT_DIR/venv/bin/python" -m agentline_bridge --env-file "$ENVF" agentline-webhook "$@" --confirm --service "$INSTANCE"); }
+  if [[ -n "$NUMBER" ]]; then
+    echo "The phone number ${NUMBER} costs money every 30 days until it is released. Releasing is permanent:"
+    echo "the number stops working and can't be got back. Keep it if it will be used again."
+    if confirm_typed "Release ${NUMBER} at AgentLine?"; then
+      if al release-number; then REMOVED+=("AgentLine phone number $NUMBER (released)")
+      else KEPT+=("AgentLine phone number $NUMBER (release failed; release it in AgentLine's dashboard)"); fi
+    else
+      KEPT+=("AgentLine phone number $NUMBER (still billed; release it in AgentLine's dashboard when done)")
+    fi
+  fi
+  if confirm_typed "Delete the AgentLine agent ${AGENT_ID} (its voice settings and notes)?"; then
+    if al delete-agent; then REMOVED+=("AgentLine agent $AGENT_ID")
+    else KEPT+=("AgentLine agent $AGENT_ID (delete failed; remove it in AgentLine's dashboard)"); fi
+  else
+    KEPT+=("AgentLine agent $AGENT_ID")
   fi
 fi
 
@@ -222,12 +249,13 @@ if [[ ${#APT_ADDED[@]} -gt 0 ]]; then
 fi
 cat <<MSG
 
-Left for John (JLSAdmin / manual):
-  - The site's vhost, its Let's Encrypt certificate and the site folder (${APP_DIR:-the app folder}) belong to JLSAdmin.
-  - If the production AgentLine webhook still points here, remove it:
+Left for you (in your server or website control panel, or by hand):
+  - The website itself (its web server settings, HTTPS certificate and the site folder
+    ${APP_DIR:-the app folder}) belongs to your server or website control panel.
+  - If the AgentLine webhook still points here, remove it in AgentLine's dashboard, or:
       DELETE https://api.agentline.cloud/v1/webhooks?agent_id=<agent id>
-  - In ChatGPT, remove the "AgentLine Events" connector.
-  - Dante's AgentLine voice prompt and greeting were changed to message-taking (2026-12-12). The
-    previous values are in agent-settings-before-*.json inside the final backup; restore them with
-    PATCH https://api.agentline.cloud/v1/agents/<agent id> if wanted.
+  - In ChatGPT, remove this gateway's connector.
+  - A phone number or agent kept above is still on the AgentLine account (a number is billed until released).
+  - For older installs: if the voice's prompt and greeting were changed by hand, the previous values may be
+    in agent-settings-before-*.json inside the final backup.
 MSG
