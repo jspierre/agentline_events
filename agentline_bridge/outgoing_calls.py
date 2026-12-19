@@ -16,7 +16,7 @@ John's rules:
 Quick-question calls (John, 2026-12-19, v0.27.0): place_call with `question` instead of a purpose. The voice gives
 no names ("Hi there. I was wondering what time you close today?"), with its own instructions
 (outgoing_scripts.render_question). A number that isn't a contact is called at once (unless
-quick_call_needs_approval) and is never added to contacts. One try, a shorter longest call
+quick_call_needs_approval) and is never added to contacts. Up to 4 tries (quick_call_retry_*_min), a shorter longest call
 (quick_call_max_minutes); the usual limits, calling hours and private-detail checks still apply.
 """
 from __future__ import annotations
@@ -204,8 +204,26 @@ def max_minutes(cfg: Config, row: dict | None) -> int:
     return cfg.quick_call_max_minutes if (row or {}).get("kind") == "question" else cfg.call_out_max_minutes
 
 
+def quick_gaps(cfg: Config) -> list[int]:
+    """Minutes before each further quick-question try; the first 0 ends the list."""
+    out = []
+    for g in (cfg.quick_call_retry_1_min, cfg.quick_call_retry_2_min, cfg.quick_call_retry_3_min):
+        if not g or g <= 0:
+            break
+        out.append(int(g))
+    return out
+
+
 def tries_allowed(cfg: Config, row: dict) -> int:
-    return 1 if row.get("kind") == "question" else cfg.call_out_tries
+    return 1 + len(quick_gaps(cfg)) if row.get("kind") == "question" else cfg.call_out_tries
+
+
+def retry_gap_min(cfg: Config, row: dict) -> int:
+    """Minutes from the try that just ended (row['tries']) to the next one."""
+    if row.get("kind") == "question":
+        gaps = quick_gaps(cfg)
+        return gaps[min(max(row["tries"], 1), len(gaps)) - 1]
+    return cfg.call_out_retry_gap_min
 
 
 def _owner_named(cfg: Config, text: str) -> bool:
@@ -260,7 +278,7 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
         raise CallRefused("private_detail", "a quick question carries none of {owner}'s private details: "
                           + "; ".join(private) + ". Leave it out")
     now = int(time.time())
-    busy = db.one("SELECT id, status FROM outgoing_calls WHERE to_number=? AND (status IN ('held','approved') OR "
+    busy = db.one("SELECT id, status FROM outgoing_calls WHERE to_number=? AND (status IN ('held','approved','retry_wait') OR "
                   "(status IN ('dialling','in_call') AND updated_at>?)) ORDER BY id DESC",
                   (number, now - (cfg.call_out_max_minutes + 5) * 60))
     if busy:
@@ -440,12 +458,13 @@ def cancel(db: Database, cfg: Config, oc_id, actor: str = "dante") -> dict:
     if not row:
         raise CallRefused("not_found", "no such outgoing call")
     now = int(time.time())
-    if row["status"] in OPEN:
-        n = db.execute("UPDATE outgoing_calls SET status='canceled', updated_at=? WHERE id=? AND status IN "
-                       "('held','approved')", (now, row["id"])).rowcount
+    if row["status"] in OPEN or row["status"] == "retry_wait":
+        n = db.execute("UPDATE outgoing_calls SET status='canceled', next_try_at=NULL, updated_at=? WHERE id=? AND "
+                       "status IN ('held','approved','retry_wait')", (now, row["id"])).rowcount
         if n:
             log.info("outgoing call %s cancelled by %s", row["id"], actor)
-            return {"status": "cancelled", "outgoingCallId": row["id"], "detail": "It won't be placed."}
+            return {"status": "cancelled", "outgoingCallId": row["id"],
+                    "detail": "No more tries." if row["status"] == "retry_wait" else "It won't be placed."}
         row = get(db, oc_id)
     if row["status"] in ("dialling", "in_call"):
         t = db.one("SELECT call_id FROM outgoing_call_tries WHERE outgoing_call_id=? AND call_id IS NOT NULL "
@@ -651,16 +670,19 @@ def handle_end(db: Database, cfg: Config, etype: str, env: dict) -> str | None:
         _finish(db, row, "done")
         _deliver_result(db, cfg, row, contact, src, result)
         return "outgoing_answered"
-    stop_after_voicemail = result == "voicemail" and not cfg.call_out_retry_after_voicemail
+    # A quick question leaves no message on a recording, so a recording counts as no answer there.
+    stop_after_voicemail = (result == "voicemail" and row.get("kind") != "question"
+                            and not cfg.call_out_retry_after_voicemail)
     if not stop_after_voicemail and row["tries"] < tries_allowed(cfg, row):
-        when = next_allowed(cfg, contact, now + cfg.call_out_retry_gap_min * 60)
+        when = next_allowed(cfg, contact, now + retry_gap_min(cfg, row) * 60)
         db.execute("UPDATE outgoing_calls SET status='retry_wait', next_try_at=?, updated_at=? WHERE id=?",
                    (when, now, row["id"]))
         row = get(db, row["id"])
         _event(db, cfg, row, "retry_scheduled",
-               f"{_result_words(cfg, result)}. Try {row['tries'] + 1} of {cfg.call_out_tries} is scheduled for "
+               f"{_result_words(cfg, result)}. Try {row['tries'] + 1} of {tries_allowed(cfg, row)} is scheduled for "
                f"{_local(cfg, when)}.", call_id=t["call_id"], extra={"result": result, "nextTryAt": _iso(when),
-                                                                     "tries": row["tries"]})
+                                                                     "tries": row["tries"],
+                                                                     "triesAllowed": tries_allowed(cfg, row)})
         return "outgoing_retry"
     _finish(db, row, "done")
     _deliver_result(db, cfg, row, contact, src, result)
@@ -746,7 +768,9 @@ def run_retries(db: Database, cfg: Config) -> int:
                       (now,)):
         row = get(db, r["id"])
         contact = C.get(db, row["contact_id"], include_archived=True) if row["contact_id"] else None
-        if not contact or contact.get("archived_at") or contact["status"] in ("opt_out", "reject", "drop"):
+        quick_stranger = row.get("kind") == "question" and not row["contact_id"]  # never a contact: nothing to check
+        if not quick_stranger and (not contact or contact.get("archived_at") or
+                                   contact["status"] in ("opt_out", "reject", "drop")):
             if db.execute("UPDATE outgoing_calls SET status='refused', updated_at=? WHERE id=? AND "
                           "status='retry_wait'", (now, row["id"])).rowcount:
                 _event(db, cfg, row, "failed", "The contact's status changed; no more tries.")
@@ -763,7 +787,8 @@ def run_retries(db: Database, cfg: Config) -> int:
         reasons = []
         if calls_last_day(db, now) >= cfg.call_out_per_day:
             reasons.append("daily_limit")
-        if spent_last_day_cents(db, now) + estimate_cents(cfg) > int(round(cfg.call_out_daily_cap * 100)):
+        if spent_last_day_cents(db, now) + estimate_cents(cfg, row.get("kind") or "person") > \
+                int(round(cfg.call_out_daily_cap * 100)):
             reasons.append("spending_cap")
         if _balance_low(cfg) is not None:
             reasons.append("low_balance")

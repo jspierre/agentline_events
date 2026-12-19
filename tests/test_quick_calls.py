@@ -135,8 +135,8 @@ class QuickResults(QuickCall):
         agentline.handle_webhook(self.db, self.cfg, {"X-Webhook-Signature": TG.sign(raw)}, raw, "127.0.0.1")
         return self.db.one("SELECT outcome FROM webhook_receipts WHERE provider_event_id=?", (env["event_id"],))["outcome"]
 
-    def test_no_answer_is_not_retried(self):
-        self.cfg.call_out_tries = 3
+    def test_no_retry_when_switched_off(self):
+        self.cfg.quick_call_retry_1_min = 0
         res = self.ask()["structuredContent"]
         self.assertEqual(self.end(res["callId"], status="no-answer", etype="call.no-answer"), "outgoing_no_answer")
         row = OC.get(self.db, res["outgoingCallId"])
@@ -251,7 +251,7 @@ class QuickFollowUp(QuickResults):
         bodies = [_json.loads(r["body"]) for r in self.db.query(
             "SELECT body FROM deliveries WHERE subscription_id='sub_call.outgoing' ORDER BY id")]
         stages = [b["data"]["stage"] for b in bodies]
-        self.assertIn("no_answer", stages)
+        self.assertIn("retry_scheduled", stages)  # v0.27.2: quick questions try again
         self.assertTrue(all(b["data"]["agentId"] == self.cfg.agentline_agent_id for b in bodies))
 
     def test_check_call(self):
@@ -260,7 +260,7 @@ class QuickFollowUp(QuickResults):
         self.assertEqual((r["stage"], r["kind"], r["callId"]), ("in_progress", "question", res["callId"]))
         self.end(res["callId"], status="no-answer", etype="call.no-answer")
         r = self.tool("check_call", outgoingCallId=res["outgoingCallId"])["structuredContent"]
-        self.assertEqual((r["stage"], r["result"]), ("no_answer", "no_answer"))
+        self.assertEqual((r["stage"], r["result"]), ("retry_scheduled", "no_answer"))
         self.assertEqual(self.tool("check_call")["structuredContent"]["calls"][0]["outgoingCallId"],
                          res["outgoingCallId"])
         self.assertTrue(self.tool("check_call", outgoingCallId=99999)["isError"])
@@ -279,3 +279,90 @@ class QuickFollowUp(QuickResults):
             self.assertFalse(ok["isError"], ok)
             self.assertEqual(ok["structuredContent"]["transcript"][0]["text"], "We close at nine.")
             self.assertTrue(self.tool("get_call", call_id="call_other")["isError"])
+
+
+class QuickRetries(QuickResults):
+    """v0.27.2: no answer on a quick question -> tries again after 15, 30 and 60 minutes, then fails (John)."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(OC, "in_calling_hours", lambda cfg, contact=None, now=None: True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def latest(self, oc):
+        return self.db.one("SELECT call_id FROM outgoing_call_tries WHERE outgoing_call_id=? ORDER BY try_no DESC",
+                           (oc,))["call_id"]
+
+    def due(self, oc):
+        self.db.execute("UPDATE outgoing_calls SET next_try_at=? WHERE id=?", (int(time.time()) - 1, oc))
+        self.assertEqual(OC.run_retries(self.db, self.cfg), 1)
+
+    def test_schedule_15_30_60_then_fails(self):
+        self.assertEqual((self.cfg.quick_call_retry_1_min, self.cfg.quick_call_retry_2_min,
+                          self.cfg.quick_call_retry_3_min), (15, 30, 60))
+        before = self.db.one("SELECT COUNT(*) c FROM contacts")["c"]
+        res = self.ask()["structuredContent"]
+        oc = res["outgoingCallId"]
+        for n, gap in ((1, 15), (2, 30), (3, 60)):
+            etype, status = (("call.completed", "completed") if n == 2 else ("call.no-answer", "no-answer"))
+            if n == 2:  # a recording picked up: no message on a quick question, so it counts as no answer
+                with mock.patch.object(OC, "classify", lambda e, s: ("voicemail", "voicemail")):
+                    self.assertEqual(self.end(self.latest(oc), status=status, etype=etype), "outgoing_retry")
+            else:
+                self.assertEqual(self.end(self.latest(oc), status=status, etype=etype), "outgoing_retry")
+            row = OC.get(self.db, oc)
+            self.assertEqual((row["status"], row["tries"]), ("retry_wait", n))
+            self.assertAlmostEqual(row["next_try_at"], time.time() + gap * 60, delta=5)
+            self.assertEqual(OC.run_retries(self.db, self.cfg), 0)  # not due yet
+            self.due(oc)
+            self.assertEqual(OC.get(self.db, oc)["tries"], n + 1)
+        self.assertEqual(self.end(self.latest(oc), status="no-answer", etype="call.no-answer"), "outgoing_no_answer")
+        row = OC.get(self.db, oc)
+        self.assertEqual((row["status"], row["result"], row["tries"]), ("done", "no_answer", 4))
+        dials = [p for p in self.dial.posts if p[0] == "/v1/calls"]
+        self.assertEqual(len(dials), 4)
+        for _, payload in dials:  # every try is still anonymous, to the same number
+            self.assertEqual(payload["to_number"], SHOP)
+            self.assertNotIn("John", payload["system_prompt"] + payload["initial_greeting"])
+        self.assertEqual(self.db.one("SELECT COUNT(*) c FROM contacts")["c"], before)
+        ev = [e for e in self.out_events() if e["outgoingCallId"] == oc]
+        stages = sorted(e["stage"] for e in ev)
+        self.assertEqual(stages.count("retry_scheduled"), 3)
+        self.assertIn("no_answer", stages)
+        details = " ".join(e["detail"] for e in ev)
+        for n in (2, 3, 4):
+            self.assertIn(f"Try {n} of 4", details)
+        self.assertIn("after 4 tries", details)
+        self.assertEqual(self.db.one("SELECT COUNT(*) c FROM email_outbox WHERE kind='call.outgoing'")["c"], 1)
+
+    def test_two_retries_when_third_gap_is_zero(self):
+        self.cfg.quick_call_retry_3_min = 0
+        res = self.ask()["structuredContent"]
+        oc = res["outgoingCallId"]
+        for _ in range(2):
+            self.assertEqual(self.end(self.latest(oc), status="no-answer", etype="call.no-answer"), "outgoing_retry")
+            self.due(oc)
+        self.assertEqual(self.end(self.latest(oc), status="no-answer", etype="call.no-answer"), "outgoing_no_answer")
+        self.assertEqual(OC.get(self.db, oc)["tries"], 3)
+
+    def test_no_second_call_while_waiting_and_cancel_stops_retries(self):
+        res = self.ask()["structuredContent"]
+        oc = res["outgoingCallId"]
+        self.end(res["callId"], status="no-answer", etype="call.no-answer")
+        again = self.ask()
+        self.assertTrue(again["isError"])
+        self.assertEqual(again["structuredContent"]["error"], "already_requested")
+        r = self.tool("cancel_call", outgoingCallId=oc)["structuredContent"]
+        self.assertEqual((r["status"], r["detail"]), ("cancelled", "No more tries."))
+        self.db.execute("UPDATE outgoing_calls SET next_try_at=? WHERE id=?", (int(time.time()) - 1, oc))
+        self.assertEqual(OC.run_retries(self.db, self.cfg), 0)
+        self.assertEqual(self.tool("check_call", outgoingCallId=oc)["structuredContent"]["stage"], "cancelled")
+
+    def test_settings_panel_has_the_schedule(self):
+        for name in ("quick_call_retry_1_min", "quick_call_retry_2_min", "quick_call_retry_3_min"):
+            s = S.BY_NAME[name]
+            self.assertEqual(S.parse(s, "0"), 0)
+            with self.assertRaises(S.SettingError):
+                S.parse(s, "-5")
+        self.assertIn("quick_call_retry_2_min", repr(S.LAYOUT))

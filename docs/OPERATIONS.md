@@ -211,8 +211,15 @@ today") and `to` (or a `contact_id`); `brief` is optional details such as a mode
   `{max_minutes}` can be used there.
 - A number that isn't a contact is called at once (switch "Quick questions to new numbers wait for my approval"
   to hold them) and is never added to contacts. Opted-out, Rejected and Dropped contacts are still refused.
-- Calling hours, the daily limit, the spending cap and the balance check still apply. One try (no retries),
-  and the longest call is shorter (default 3 minutes).
+- Calling hours, the daily limit, the spending cap and the balance check still apply. The longest call is
+  shorter (default 3 minutes).
+- No answer (v0.27.2): busy, unanswered, or a recording picks up (the voice leaves no message). The voice
+  tries again 15 minutes after the first try, 30 minutes after the second and 60 minutes after the third;
+  after the fourth the call has failed. Settings > Calls > Quick-question calls: "No answer: second / third /
+  fourth try after"; 0 stops the tries at that point. Dante gets a `call.outgoing` `retry_scheduled` event
+  each time ("Try 2 of 4 is scheduled for ...") and the final result; John's result email comes once, at the
+  end. While a retry waits, a second call to that number is refused (`already_requested`) and `cancel_call`
+  (or check_call to see it) stops the remaining tries. This also applies to calls to people.
 - Refused outright: John's full name in the question or brief (`names_not_allowed`), and any of his private
   details, card numbers or codes (`private_detail`). Nothing on these calls waits for approval for its content.
 - The voice's mid-call questions reach Dante even though the business isn't a contact; the event's

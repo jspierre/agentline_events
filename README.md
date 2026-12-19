@@ -228,6 +228,10 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   now sends them (none had ever been delivered). New read-only `check_call` tool (one call by `outgoingCallId`,
   or the last 5). `get_call` and `list_calls` include calls the gateway placed, so an answered quick call to a
   business that isn't a contact can be read. No migration.
+- v0.27.2: **quick questions try again when nobody answers.** After 15, 30 and 60 minutes by default (up to 4
+  tries, then it fails), set in Settings > Calls > Quick-question calls (0 stops there). A recording counts as no
+  answer on these calls. Dante is told after each try. For every outgoing call, a second `place_call` to a number
+  waiting for its next try is refused, and `cancel_call` can now stop the remaining tries. No migration.
   Call4Me is no longer referenced (dropped from the lineup).
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and

@@ -318,7 +318,7 @@ OUTGOING_CALL_TOOLS = [  # shown only while John has outgoing calls switched on 
                        "was wondering\", e.g. \"what time you close today\" or \"if you have the Weber Spirit E-325 in "
                        "stock and what it costs\". Use to (the business's number) or contact_id; a number that isn't a "
                        "contact is called at once and is not added to contacts. brief is optional (details the voice "
-                       "may need, never names or personal details); one try, a few minutes at most. When answering the "
+                       "may need, never names or personal details); a few minutes at most. If nobody answers, the gateway tries again by itself (by default after 15, 30 and 60 minutes, so up to 4 tries) and tells you each time with call.outgoing (retry_scheduled, then the result): pass that on to {owner}, and don't place the call again yourself. When answering the "
                        "voice's call.question on such a call, give no names either. Errors also: names_not_allowed. "
                        "Costs money and reaches a real person: call only when {owner} asked for it or "
                        "the task needs it, and never call twice to make sure.",
@@ -352,7 +352,7 @@ OUTGOING_CALL_TOOLS = [  # shown only while John has outgoing calls switched on 
     {
         "name": "cancel_call",
         "title": "Cancel a call you asked for",
-        "description": "Withdraw a call from place_call: one waiting for {owner}'s approval is cancelled; one in "
+        "description": "Withdraw a call from place_call: one waiting for {owner}'s approval or for its next try is cancelled; one in "
                        "progress gets a hang-up request (best effort). Give outgoingCallId.",
         "inputSchema": {"type": "object", "additionalProperties": False, "required": ["outgoingCallId"],
                         "properties": {"outgoingCallId": {"type": "integer"}}},

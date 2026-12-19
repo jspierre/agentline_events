@@ -271,7 +271,8 @@ SETTINGS: list[Setting] = [
                                                                   "hours don't follow the texting quiet hours."),
     Setting("call_out_end", "time", "Calling hours end", help="24-hour time, e.g. 20:00."),
     Setting("call_out_tries", "int", "Tries in all when nobody answers", min=1, max=10,
-            help="The first call counts as one try. {assistant} is told each time another try is scheduled."),
+            help="Calls to people. The first call counts as one try. {assistant} is told each time another try is "
+                 "scheduled. Quick questions have their own schedule under Quick-question calls."),
     Setting("call_out_retry_gap_min", "int", "Time between tries", min=5, max=1440, unit="minutes",
             help="A try that would fall outside calling hours waits for the next calling hours."),
     Setting("call_out_retry_after_voicemail", "bool", "Try again after leaving a voicemail",
@@ -291,7 +292,15 @@ SETTINGS: list[Setting] = [
                  "other calls to new numbers (still not added to contacts)."),
     Setting("quick_call_max_minutes", "int", "Longest quick-question call", min=1, max=30, unit="minutes",
             help="Quick questions are short. The voice is told to finish before this, and the gateway asks "
-                 "AgentLine to end the call at the limit. Quick questions get one try: no retries."),
+                 "AgentLine to end the call at the limit."),
+    Setting("quick_call_retry_1_min", "int", "No answer: second try after", min=0, max=1440, unit="minutes",
+            help="Quick questions only. When nobody answers (or it's busy, or a recording picks up), the voice calls "
+                 "again this long after the first try. 0: no more tries. {assistant} is told each time, and gets the "
+                 "final result. A try that would fall outside calling hours waits for the next calling hours."),
+    Setting("quick_call_retry_2_min", "int", "No answer: third try after", min=0, max=1440, unit="minutes",
+            help="Time after the second try. 0: stop after the second try."),
+    Setting("quick_call_retry_3_min", "int", "No answer: fourth try after", min=0, max=1440, unit="minutes",
+            help="Time after the third try. 0: stop after the third try. After the fourth try the call has failed."),
     Setting("call_intro_question", "greeting", "Opening words: quick question",
             help='Words the phone voice says first on a quick-question call. {{question}} is the question as '
                  '{assistant} worded it (e.g. "what time you close today") and must appear. No names: you can\'t '
@@ -427,7 +436,8 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("Tries when nobody answers", ["call_out_tries", "call_out_retry_gap_min", "call_out_retry_after_voicemail"]),
         ("Return calls", ["call_out_return_days"]),
         ("Opening words on calls", ["call_intro_full", "call_intro_short", "call_intro_none", "call_intro_never"]),
-        ("Quick-question calls", ["quick_call_needs_approval", "quick_call_max_minutes", "call_intro_question"]),
+        ("Quick-question calls", ["quick_call_needs_approval", "quick_call_max_minutes", "quick_call_retry_1_min",
+                                  "quick_call_retry_2_min", "quick_call_retry_3_min", "call_intro_question"]),
     ]),
     ("People and privacy", [
         ("Contacts", ["dante_contacts_access", "annotate_sender_contact", "history_visible", "new_contact_may_call",
