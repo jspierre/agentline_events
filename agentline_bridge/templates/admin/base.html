@@ -9,7 +9,7 @@
 <header><span class="brand">{{ app_name }}</span>
 {% set ep = request.endpoint or '' %}
 {% set logs_on = ep in ('admin.texts','admin.calls','admin.emails','admin.deliveries','admin.receipts','admin.receipt_raw','admin.audit_log') %}
-{% set settings_on = ep.startswith('admin.call_script') or ep.startswith('admin.outgoing_script') or ep in ('admin.apps','admin.subscriptions','admin.settings_page') %}
+{% set settings_on = ep.startswith('admin.call_script') or ep.startswith('admin.outgoing_script') or ep.startswith('admin.question_script') or ep in ('admin.apps','admin.subscriptions','admin.settings_page') %}
 <nav aria-label="Main">
 <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if ep=='admin.dashboard' }}">Dashboard</a>
 <a href="{{ url_for('admin.contacts_list') }}" class="{{ 'on' if ep.startswith('admin.contact') }}">Contacts</a>
@@ -27,7 +27,7 @@
 <div class="menu"><span class="menu-btn{{ ' on' if settings_on }}" tabindex="0" aria-haspopup="true">Settings &#9662;</span>
 <div class="menu-list">
 <a href="{{ url_for('admin.call_script') }}" class="{{ 'on' if ep.startswith('admin.call_script') }}">Incoming call script</a>
-<a href="{{ url_for('admin.outgoing_script') }}" class="{{ 'on' if ep.startswith('admin.outgoing_script') }}">Outgoing call script</a>
+<a href="{{ url_for('admin.outgoing_script') }}" class="{{ 'on' if ep.startswith('admin.outgoing_script') or ep.startswith('admin.question_script') }}">Outgoing call script</a>
 <a href="{{ url_for('admin.apps') }}" class="{{ 'on' if ep=='admin.apps' }}">Connected apps</a>
 <a href="{{ url_for('admin.subscriptions') }}" class="{{ 'on' if ep=='admin.subscriptions' }}">App subscriptions</a>
 <hr>

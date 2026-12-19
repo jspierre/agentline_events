@@ -90,7 +90,7 @@ keys, and the SQLite data imported (Dante's two subscriptions carried over); abo
 The old `agentline-bridge` service was removed later the same day at John's request (backups in /root).
 
 **Added to G1 at John's request (2026-12-12):** an admin switch for incoming calls: to Dante, by email to
-John (like Call4Me), or both; SMTP relay details are asked for by the install and editable in the panel.
+John, or both; SMTP relay details are asked for by the install and editable in the panel.
 **Design rule (John, 2026-12-12):** everything that can be an option is an option in the admin panel, with
 an Advanced section for the more complicated settings. Only bootstrap values stay in the env file. Later
 phases (rules, scripts, contacts, approvals) follow the same rule.
@@ -183,18 +183,17 @@ have to come from the gateway itself (stored facts, contact facts) or be skipped
    approved template plus Dante's brief, spending limits, quiet hours, and `on_behalf_of` = John.
 4. Safety: the brief is Dante's text and the callee's words are untrusted; the voice must not disclose
    private data; transcripts come back to Dante marked untrusted, as for inbound calls.
-5. Compare with Call4Me (see below).
 
-**Different from Call4Me (as John described it: incoming calls answered and sent to him by email).** Call4Me
-is an answering service: it reacts to callers. The gateway already does that same job for inbound calls
-(message-taking voice + call email, v0.5). Outgoing calls are the opposite direction: Dante decides to call
-someone, for a purpose he sets, and gets the result back. Call4Me's own internals have not been looked at.
+Outgoing calls are the opposite direction to the inbound answering service the gateway already runs
+(message-taking voice + call email, v0.5): Dante decides to call someone, for a purpose he sets, and gets the
+result back.
 
 ## Outgoing calls design (John, 2026-12-15)
 
 Dante places a phone call through the gateway. AgentLine's hosted voice holds the conversation; Dante writes
 the purpose and brief beforehand, answers the voice's questions during the call (as on incoming calls), and
-gets the result afterwards. Business calls are out of scope: they go through Call4Me, which Dante already uses.
+gets the result afterwards. Quick questions to businesses (hours, prices, stock) are quick-question calls
+(v0.27.0): no names, see OPERATIONS.md.
 
 ### John's decisions
 

@@ -218,6 +218,13 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   when he sets up the calls he places.
 - v0.26.3: the date box label is shortened to "Date (MM-DD-YYYY or MM-DD)" so it no longer wraps and pushes the
   box out of line; on narrow screens, where a label still wraps, the boxes in that row stay aligned.
+- v0.27.0: **quick-question calls.** Dante's `place_call` takes `question` instead of a purpose for questions to a
+  business that don't need John's name (hours, prices, stock): the voice gives no names and opens with "Hi there.
+  I was wondering <question>?". New numbers are called at once (setting to hold them) and never added to
+  contacts; one try; a shorter longest call (default 3 minutes); John's full name or private details are refused.
+  Own versioned instructions (Settings > Outgoing call script > Quick questions), opening words and limits in
+  Settings > Calls > Quick-question calls. Migration 0020 adds `outgoing_calls.kind` and `question_call_scripts`.
+  Call4Me is no longer referenced (dropped from the lineup).
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

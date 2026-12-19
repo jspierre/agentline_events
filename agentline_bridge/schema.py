@@ -443,11 +443,23 @@ outgoing_call_scripts = Table(                               # versions of the i
     Column("created_by", String(64), nullable=False),
 )
 
+question_call_scripts = Table(                               # versions of the instructions for quick-question calls
+    "question_call_scripts", metadata,                       # (v0.27.0: no names, the voice just asks the question)
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("version", Integer, nullable=False, unique=True),
+    Column("system_prompt", Text, nullable=False),
+    Column("note", String(255)),
+    Column("source", String(16), nullable=False),          # default | panel | rollback
+    Column("created_at", Ts, nullable=False),
+    Column("created_by", String(64), nullable=False),
+)
+
 outgoing_calls = Table(                                      # one call Dante asked for, with all its tries
     "outgoing_calls", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("contact_id", String(32)),                       # NULL until a bare number is approved
+    Column("contact_id", String(32)),                       # NULL until a bare number is approved (always, quick questions)
     Column("to_number", String(20), nullable=False),
+    Column("kind", String(16), nullable=False, server_default="person"),  # person | question (v0.27.0)
     Column("contact_name", String(120)),                    # a bare number: the name Dante gave, for the new contact
     Column("purpose", String(255), nullable=False),
     Column("brief", Text),

@@ -325,10 +325,22 @@ def call_script_restore(user, version_id):
 
 
 # --- Outgoing calls: the instructions for calls the assistant places (John, 2026-12-15) ------------------
+# Two templates, each with versions: calls to people ("person") and quick-question calls ("question", v0.27.0).
 
-def _outgoing_preview(cfg, db, text):
+_SCRIPT_PAGES = {"person": ("admin.outgoing_script", "admin.outgoing_script_version", "admin.outgoing_script_restore"),
+                 "question": ("admin.question_script", "admin.question_script_version", "admin.question_script_restore")}
+
+
+def _outgoing_preview(cfg, db, text, kind="person"):
     """A filled-in example so John sees what the voice gets."""
     from . import outgoing_scripts as OS
+    if kind == "question":
+        q = "what time you close today"
+        try:
+            prompt = OS.render_question(cfg, {"system_prompt": text}, q, "The store on Main Street.")
+        except Exception:
+            prompt = ""
+        return {"greeting": OS.question_words(cfg, q), "prompt": prompt}
     sample = {"name": "Alex Example", "introduction_needed": "short"}
     try:
         prompt = OS.render(cfg, db, {"system_prompt": text}, sample, "Ask whether Saturday at 2 pm still works.",
@@ -338,53 +350,86 @@ def _outgoing_preview(cfg, db, text):
     return {"greeting": OS.opening_words(cfg, db, sample), "prompt": prompt}
 
 
-@admin_bp.route("/calls/outgoing-script", methods=["GET", "POST"])
-@login_required
-def outgoing_script(user):
+def _script_page(user, kind):
     from . import outgoing_scripts as OS
     cfg, db = _ctx()
+    page, _, _ = _SCRIPT_PAGES[kind]
     error, text = None, None
     if request.method == "POST":
         text = request.form.get("system_prompt", "")
         try:
-            row = OS.publish(db, text, request.form.get("note", ""), "admin:" + user["username"])
-            flash(f"Published as version {row['version']}. It applies from the next call {cfg.assistant_name} places.")
-            return redirect(url_for("admin.outgoing_script"))
+            row = OS.publish(db, text, request.form.get("note", ""), "admin:" + user["username"], kind=kind)
+            flash(f"Published as version {row['version']}. It applies from the next "
+                  f"{'quick-question call' if kind == 'question' else 'call'} {cfg.assistant_name} places.")
+            return redirect(url_for(page))
         except OS.ScriptError as e:
             error = str(e)
-    cur = OS.current(db)
+    cur = OS.current(db, kind)
     shown = text if text is not None else cur["system_prompt"]
-    return render_template("admin/outgoing_script.html", user=user, cur=cur, text=shown, error=error,
-                           versions=OS.versions(db), fields=OS.FIELDS, limit=OS.LIMIT,
-                           preview=_outgoing_preview(cfg, db, cur["system_prompt"]),
+    return render_template("admin/outgoing_script.html", user=user, cur=cur, text=shown, error=error, kind=kind,
+                           pages=_SCRIPT_PAGES[kind], versions=OS.versions(db, kind),
+                           fields=OS.QUESTION_FIELDS if kind == "question" else OS.FIELDS, limit=OS.LIMIT,
+                           preview=_outgoing_preview(cfg, db, cur["system_prompt"], kind),
                            enabled=cfg.outgoing_calls_enabled), (400 if error else 200)
+
+
+def _script_version(user, version_id, kind):
+    from . import outgoing_scripts as OS
+    _, db = _ctx()
+    row = OS.get_version(db, version_id, kind)
+    if not row:
+        abort(404)
+    prev = OS.previous(db, row, kind)
+    cur = OS.current(db, kind)
+    return render_template("admin/outgoing_script_version.html", user=user, row=row, prev=prev, kind=kind,
+                           pages=_SCRIPT_PAGES[kind], lines=OS.diff(prev, row), is_current=cur["id"] == row["id"])
+
+
+def _script_restore(user, version_id, kind):
+    from . import outgoing_scripts as OS
+    _, db = _ctx()
+    try:
+        row = OS.restore(db, version_id, "admin:" + user["username"], kind)
+        flash(f"Restored: published as version {row['version']}.")
+    except OS.ScriptError as e:
+        flash(f"Not restored: {e}")
+    return redirect(url_for(_SCRIPT_PAGES[kind][0]))
+
+
+@admin_bp.route("/calls/outgoing-script", methods=["GET", "POST"])
+@login_required
+def outgoing_script(user):
+    return _script_page(user, "person")
 
 
 @admin_bp.get("/calls/outgoing-script/<int:version_id>")
 @login_required
 def outgoing_script_version(user, version_id):
-    from . import outgoing_scripts as OS
-    _, db = _ctx()
-    row = OS.get_version(db, version_id)
-    if not row:
-        abort(404)
-    prev = db.one("SELECT * FROM outgoing_call_scripts WHERE version<? ORDER BY version DESC", (row["version"],))
-    cur = OS.current(db)
-    return render_template("admin/outgoing_script_version.html", user=user, row=row, prev=dict(prev) if prev else None,
-                           lines=OS.diff(dict(prev) if prev else None, row), is_current=cur["id"] == row["id"])
+    return _script_version(user, version_id, "person")
 
 
 @admin_bp.post("/calls/outgoing-script/<int:version_id>/restore")
 @login_required
 def outgoing_script_restore(user, version_id):
-    from . import outgoing_scripts as OS
-    _, db = _ctx()
-    try:
-        row = OS.restore(db, version_id, "admin:" + user["username"])
-        flash(f"Restored: published as version {row['version']}.")
-    except OS.ScriptError as e:
-        flash(f"Not restored: {e}")
-    return redirect(url_for("admin.outgoing_script"))
+    return _script_restore(user, version_id, "person")
+
+
+@admin_bp.route("/calls/question-script", methods=["GET", "POST"])
+@login_required
+def question_script(user):
+    return _script_page(user, "question")
+
+
+@admin_bp.get("/calls/question-script/<int:version_id>")
+@login_required
+def question_script_version(user, version_id):
+    return _script_version(user, version_id, "question")
+
+
+@admin_bp.post("/calls/question-script/<int:version_id>/restore")
+@login_required
+def question_script_restore(user, version_id):
+    return _script_restore(user, version_id, "question")
 
 
 @admin_bp.get("/calls")

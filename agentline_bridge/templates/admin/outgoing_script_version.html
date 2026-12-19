@@ -1,8 +1,8 @@
-{% extends "admin/base.html" %}{% block title %}Outgoing call instructions, version {{ row.version }} · {{ app_name }}{% endblock %}{% block body %}
-<p><a href="{{ url_for('admin.outgoing_script') }}">&larr; Outgoing calls</a></p>
+{% extends "admin/base.html" %}{% block title %}{{ 'Quick-question' if kind == 'question' else 'Outgoing' }} call instructions, version {{ row.version }} · {{ app_name }}{% endblock %}{% block body %}
+<p><a href="{{ url_for(pages[0]) }}">&larr; {{ 'Quick questions' if kind == 'question' else 'Outgoing calls' }}</a></p>
 <h1>Version {{ row.version }}{% if is_current %} <span class="pill ok">current</span>{% endif %}</h1>
 <p class="muted">{{ row.created_at|ts }} by {{ row.created_by.replace('admin:', '') }}{% if row.note %}: {{ row.note }}{% endif %}</p>
-{% if not is_current %}<form method="post" action="{{ url_for('admin.outgoing_script_restore', version_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="primary">Restore this version</button></form>{% endif %}
+{% if not is_current %}<form method="post" action="{{ url_for(pages[2], version_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="primary">Restore this version</button></form>{% endif %}
 <h2>Changes from {% if prev %}version {{ prev.version }}{% else %}nothing (first version){% endif %}</h2>
 <div class="card"><pre class="diff">{% for kind, text in lines %}<span class="{{ {'+': 'add', '-': 'del'}.get(kind, '') }}">{{ kind }} {{ text }}</span>
 {% endfor %}</pre></div>

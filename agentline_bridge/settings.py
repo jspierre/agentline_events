@@ -284,6 +284,18 @@ SETTINGS: list[Setting] = [
     Setting("call_intro_short", "greeting", "Opening words: short introduction", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Short. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}}, {{owner}} (your name) and {{owner_full}} (your full name).'),
     Setting("call_intro_none", "greeting", "Opening words: no introduction needed", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is None. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}}, {{owner}} (your name) and {{owner_full}} (your full name).'),
     Setting("call_intro_never", "greeting", "Opening words: introduction set to Never", help='Words the phone voice says first when {assistant} calls a contact whose introduction level is Never. You can use {{first_name}}, {{name}}, {{voice}} (the phone voice\'s name), {{assistant}}, {{owner}} (your name) and {{owner_full}} (your full name).'),
+    Setting("quick_call_needs_approval", "bool", "Quick questions to new numbers wait for my approval",
+            help="Quick-question calls (a business's hours, a price, whether something is in stock) give no names. "
+                 "Off: {assistant} may call a number that isn't a contact at once, inside calling hours and the "
+                 "limits, and the number is not added to your contacts. On: such calls wait for your approval like "
+                 "other calls to new numbers (still not added to contacts)."),
+    Setting("quick_call_max_minutes", "int", "Longest quick-question call", min=1, max=30, unit="minutes",
+            help="Quick questions are short. The voice is told to finish before this, and the gateway asks "
+                 "AgentLine to end the call at the limit. Quick questions get one try: no retries."),
+    Setting("call_intro_question", "greeting", "Opening words: quick question",
+            help='Words the phone voice says first on a quick-question call. {{question}} is the question as '
+                 '{assistant} worded it (e.g. "what time you close today") and must appear. No names: you can\'t '
+                 'use any other placeholder here.'),
     Setting("call_out_question_reply", "voice", "Standard reply for the phone voice on {assistant}'s calls",
             help="An instruction for the voice, not words it reads out. Used on calls {assistant} places when a "
                  "question can't go to {assistant} (see Questions during calls)."),
@@ -415,6 +427,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("Tries when nobody answers", ["call_out_tries", "call_out_retry_gap_min", "call_out_retry_after_voicemail"]),
         ("Return calls", ["call_out_return_days"]),
         ("Opening words on calls", ["call_intro_full", "call_intro_short", "call_intro_none", "call_intro_never"]),
+        ("Quick-question calls", ["quick_call_needs_approval", "quick_call_max_minutes", "call_intro_question"]),
     ]),
     ("People and privacy", [
         ("Contacts", ["dante_contacts_access", "annotate_sender_contact", "history_visible", "new_contact_may_call",
@@ -560,7 +573,14 @@ def parse(s: Setting, raw: str):
             raise SettingError("keep it to 300 characters")
         if any((ord(ch) < 32 and ch not in "\r\n\t") or ord(ch) == 127 for ch in v):
             raise SettingError("contains control characters")
-        unknown = [m for m in _PLACEHOLDER_RE.findall(v) if m not in GREETING_FIELDS]
+        used = _PLACEHOLDER_RE.findall(v)
+        if s.name == "call_intro_question":  # no names on quick-question calls: only the question
+            if [m for m in used if m != "question"] or v.count("{") != v.count("}"):
+                raise SettingError("use only {question} in braces: quick-question calls give no names")
+            if "question" not in used:
+                raise SettingError("include {question}: it's what the voice asks")
+            return " ".join(v.split())
+        unknown = [m for m in used if m not in GREETING_FIELDS]
         if unknown or v.count("{") != v.count("}"):
             raise SettingError("use only {first_name}, {name}, {voice}, {assistant} and {owner} in braces")
         return " ".join(v.split())

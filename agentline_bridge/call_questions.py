@@ -202,11 +202,19 @@ def _subscribed(db: Database, cfg: Config) -> bool:
     return False
 
 
+def _quick_question_call(db: Database, call_id: str) -> bool:
+    from .outgoing_calls import get, try_for_call
+    t = try_for_call(db, call_id)
+    row = get(db, t["outgoing_call_id"]) if t else None
+    return bool(row and row.get("kind") == "question")
+
+
 def _route(db: Database, cfg: Config, call_id: str, number: str | None, contact, flags) -> str | None:
     """None: send it to the assistant. Otherwise the reason the fixed reply is used."""
     if cfg.call_question_mode != "assistant":
         return "reply"
-    if cfg.call_question_who == "active" and not (contact and contact["status"] == "active"):
+    if cfg.call_question_who == "active" and not (contact and contact["status"] == "active") \
+            and not _quick_question_call(db, call_id):  # the assistant placed it to a business (v0.27.0)
         return "not_allowed"
     if contact and contact["status"] in ("reject", "drop"):
         return "not_allowed"
@@ -334,7 +342,11 @@ def _send_to_assistant(db: Database, cfg: Config, row, f: dict, number, flags) -
     if t:  # a call the assistant placed: "from" is the person called
         oc = OC.get(db, t["outgoing_call_id"])
         data["direction"] = "outbound"
-        data["outgoingCall"] = {"outgoingCallId": oc["id"], "purpose": oc["purpose"], "brief": oc["brief"] or ""}
+        data["outgoingCall"] = {"outgoingCallId": oc["id"], "kind": oc.get("kind") or "person",
+                                "purpose": oc["purpose"], "brief": oc["brief"] or ""}
+        if oc.get("kind") == "question":
+            data["outgoingCall"]["note"] = (f"A quick-question call: the voice gives no names. Answer without "
+                                            f"{cfg.owner_name}'s name or any personal details.")
     else:
         data["direction"] = "inbound"
         recent = OC.recent_for_dante(db, cfg, number)

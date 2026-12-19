@@ -1,28 +1,45 @@
 {% extends "admin/base.html" %}{% block title %}Outgoing call script · {{ app_name }}{% endblock %}{% block body %}
 <h1>Instructions for {{ assistant }}'s calls</h1>
-<p class="muted">What the phone voice is told on every call {{ assistant }} places. For each call the gateway fills in the
+<p class="tabs"><a href="{{ url_for('admin.outgoing_script') }}"{% if kind == 'person' %} class="on" aria-current="page"{% endif %}>Calls to people</a>
+<a href="{{ url_for('admin.question_script') }}"{% if kind == 'question' %} class="on" aria-current="page"{% endif %}>Quick questions</a></p>
+{% if kind == 'question' %}
+<p class="muted">What the phone voice is told when {{ assistant }} calls a business with a quick question (opening hours, a
+price, whether something is in stock). These calls give no names: not yours, not {{ assistant }}'s, not the voice's. The
+opening words come from Settings &gt; Calls &gt; Quick-question calls. Every version is kept here so you can compare and
+roll back.</p>
+{% else %}
+<p class="muted">What the phone voice is told on every call {{ assistant }} places to a person. For each call the gateway fills in the
 placeholders and sends the result to AgentLine with that call only; AgentLine's script for incoming calls
 (Call script) is not changed. The opening words come from Settings &gt; Calls &gt; Opening words on calls, picked by
 the contact's introduction level. Every version is kept here so you can compare and roll back.</p>
+{% endif %}
 {% if not enabled %}<p class="card pending">Outgoing calls are off (Settings &gt; Calls &gt; Outgoing calls): {{ assistant }} can't place calls yet.</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <form method="post" class="card" autocomplete="off"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <h2>Edit (current: version {{ cur.version }})</h2>
 <label for="system_prompt">Instructions for the phone voice</label>
 <textarea id="system_prompt" name="system_prompt" rows="20" maxlength="{{ limit }}">{{ text }}</textarea>
+{% if kind == 'question' %}
+<p class="small muted">Placeholders: {% for f in fields %}<code>{{ '{' ~ f ~ '}' }}</code>{{ ', ' if not loop.last }}{% endfor %}.
+<code>{question}</code> must appear: it is {{ assistant }}'s question, worded to follow "I was wondering". <code>{brief}</code> is any
+details {{ assistant }} gave (such as a model number). <code>{max_minutes}</code> is the longest quick-question call. Names can't be
+used here. The person on the phone can't see these instructions, but anything in them may end up being said.</p>
+{% else %}
 <p class="small muted">Placeholders: {% for f in fields %}<code>{{ '{' ~ f ~ '}' }}</code>{{ ', ' if not loop.last }}{% endfor %}.
 <code>{purpose}</code> and <code>{brief}</code> must appear: they are {{ assistant }}'s reason for the call and his notes for it.
 <code>{voice_notes}</code> is the contact's Notes for the phone voice. <code>{voice}</code> is the phone voice's name (Settings), <code>{assistant}</code> is {{ assistant }}, <code>{owner}</code> is your first name.
 The person on the phone can't see these instructions, but anything in them may end up being said.</p>
+{% endif %}
 <label for="note">What changed (optional)</label><input type="text" id="note" name="note" maxlength="255">
 <p><button class="primary">Publish</button></p></form>
 <div class="card"><h2>Example: version {{ cur.version }} for a made-up call</h2>
-<p class="small muted">To "Alex Example", short introduction, with a sample reason and notes.</p>
+{% if kind == 'question' %}<p class="small muted">A quick question: "what time you close today", with the detail "The store on Main Street."</p>
+{% else %}<p class="small muted">To "Alex Example", short introduction, with a sample reason and notes.</p>{% endif %}
 <h3>Opening words</h3><pre class="wrap">{{ preview.greeting }}</pre>
 <h3>Instructions sent</h3><pre class="wrap">{{ preview.prompt }}</pre></div>
 <div class="card"><h2>Versions</h2>
 <table><tr><th>Version</th><th>When</th><th>By</th><th>Note</th><th></th></tr>
 {% for v in versions %}<tr><td>{{ v.version }}{% if loop.first %} <span class="pill ok">current</span>{% endif %}</td><td>{{ v.created_at|ts }}</td>
-<td>{{ v.created_by.replace('admin:', '') }}</td><td class="small">{{ v.note }}</td><td><a href="{{ url_for('admin.outgoing_script_version', version_id=v.id) }}">Changes{% if not loop.first %} / restore{% endif %}</a></td></tr>
+<td>{{ v.created_by.replace('admin:', '') }}</td><td class="small">{{ v.note }}</td><td><a href="{{ url_for(pages[1], version_id=v.id) }}">Changes{% if not loop.first %} / restore{% endif %}</a></td></tr>
 {% endfor %}</table></div>
 {% endblock %}

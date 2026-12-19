@@ -98,8 +98,11 @@ def build_outgoing_call_email(cfg: Config, row: dict, contact: dict | None, resu
     length = _duration(src.get("duration_seconds"))
     subject = (f"{cfg.voice_name}'s call to {who} ({length})" if result == "answered"
                else f"{cfg.voice_name}'s call to {who}: {words}")
-    lines = [f"{cfg.assistant_name} asked {cfg.voice_name} (the phone voice) to call {who}.", "",
-             f"To:       {pretty_number(row['to_number'])}", f"Why:      {row['purpose']}",
+    quick = row.get("kind") == "question"
+    lines = [f"{cfg.assistant_name} asked {cfg.voice_name} (the phone voice) to call {who}"
+             + (" with a quick question (no names given)." if quick else "."), "",
+             f"To:       {pretty_number(row['to_number'])}",
+             (f"Question: I was wondering {row['purpose']}?" if quick else f"Why:      {row['purpose']}"),
              f"Result:   {words}" + (f" (after {row['tries']} tries)" if row["tries"] > 1 else ""),
              f"Length:   {length}", f"Cost:     about ${(row.get('cost_cents') or 0) / 100:.2f}"]
     if src.get("summary"):

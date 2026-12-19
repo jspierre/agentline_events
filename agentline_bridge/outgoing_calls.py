@@ -12,6 +12,12 @@ John's rules:
 - OPT OUT, Reject and Drop contacts are never called. "Never send" details are refused outright.
 - John may approve a call at any time, outside calling hours too. If he declines, the call is declined.
 - An approved call is that one call only: it doesn't turn "may call" on.
+
+Quick-question calls (John, 2026-12-19, v0.27.0): place_call with `question` instead of a purpose. The voice gives
+no names ("Hi there. I was wondering what time you close today?"), with its own instructions
+(outgoing_scripts.render_question). A number that isn't a contact is called at once (unless
+quick_call_needs_approval) and is never added to contacts. One try, a shorter longest call
+(quick_call_max_minutes); the usual limits, calling hours and private-detail checks still apply.
 """
 from __future__ import annotations
 
@@ -38,6 +44,7 @@ OPEN = ("held", "approved")                 # waiting for John or about to dial
 FINISHED = ("done", "declined", "expired", "refused", "canceled", "failed")
 LANG_RE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
 PURPOSE_MAX, BRIEF_MAX, NAME_MAX = 255, 4000, 120
+QUESTION_MAX = 240
 MIN_BALANCE = 0.50                          # AgentLine refuses calls below this (HTTP 402)
 
 HOLD_TEXT = {
@@ -78,9 +85,10 @@ def _clean_text(v, field: str, limit: int, required: bool, one_line: bool = Fals
     return v
 
 
-def estimate_cents(cfg: Config) -> int:
+def estimate_cents(cfg: Config, kind: str = "person") -> int:
     """The most one try could cost: the longest call at AgentLine's price (first minute charged in full)."""
-    return int(math.ceil(max(1, cfg.call_out_max_minutes) * cfg.call_out_rate * 100))
+    longest = cfg.quick_call_max_minutes if kind == "question" else cfg.call_out_max_minutes
+    return int(math.ceil(max(1, longest) * cfg.call_out_rate * 100))
 
 
 def calls_last_day(db: Database, now: int | None = None) -> int:
@@ -192,12 +200,34 @@ def agentline_post(cfg: Config, path: str, payload: dict | None) -> tuple[int | 
 
 # --- Dante's place_call ----------------------------------------------------------------------------------
 
+def max_minutes(cfg: Config, row: dict | None) -> int:
+    return cfg.quick_call_max_minutes if (row or {}).get("kind") == "question" else cfg.call_out_max_minutes
+
+
+def tries_allowed(cfg: Config, row: dict) -> int:
+    return 1 if row.get("kind") == "question" else cfg.call_out_tries
+
+
+def _owner_named(cfg: Config, text: str) -> bool:
+    """A quick question must not carry the owner's full name."""
+    full = (cfg.owner_full or "").strip()
+    return bool(full) and len(full.split()) > 1 and re.search(r"\b" + re.escape(full) + r"\b", text, re.I) is not None
+
+
 def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=None, brief=None, language=None,
-               name=None) -> dict:
+               name=None, question=None) -> dict:
     if not cfg.outgoing_calls_enabled:
         raise CallRefused("disabled", "{owner} hasn't switched outgoing calls on")
     if not (cfg.agentline_api_key and cfg.agentline_agent_id):
         raise CallRefused("unavailable", "calling is not set up on the gateway")
+    kind = "person"
+    if question not in (None, ""):
+        from . import outgoing_scripts as OS
+        kind = "question"
+        question = OS.tidy_question(_clean_text(question, "question", QUESTION_MAX, True, one_line=True))
+        if len(question) < 3:
+            raise CallRefused("invalid", "question is too short")
+        purpose, name = question, None
     purpose = _clean_text(purpose, "purpose", PURPOSE_MAX, True, one_line=True)
     brief = _clean_text(brief, "brief", BRIEF_MAX, False)
     name = _clean_text(name, "name", NAME_MAX, False, one_line=True) or None
@@ -208,6 +238,9 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
         language = None
 
     contact, number = _resolve(db, cfg, contact_id, to)
+    if kind == "question" and _owner_named(cfg, purpose + "\n" + brief):
+        raise CallRefused("names_not_allowed", "a quick question gives no names: leave {owner_full}'s name out "
+                                               "(use a normal call if they need to know who it's for)")
     if contact:
         if contact["status"] == "opt_out":
             raise CallRefused("opted_out", "this contact opted out; {owner} never has them called")
@@ -215,10 +248,17 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
             raise CallRefused("contact_not_allowed", "this contact is not allowed")
     from . import outgoing
     try:
-        private = outgoing.check(cfg, contact or {"trust_level": "unknown"}, purpose + "\n" + brief)
+        # A quick question is checked as if to a stranger who may receive nothing private; the trust rule
+        # (for texts and calls to people) doesn't apply because nothing about {owner} is said.
+        checked = {"trust_level": "high", "may_share_private": False} if kind == "question" else \
+            (contact or {"trust_level": "unknown"})
+        private = outgoing.check(cfg, checked, purpose + "\n" + brief)
     except outgoing.Blocked as e:
         raise CallRefused("private_detail", "your purpose or brief contains {owner}'s private detail (" +
                           ", ".join(e.labels) + ") that may never go to this person; leave it out") from None
+    if kind == "question" and private:  # nothing private on an anonymous call, not even with approval
+        raise CallRefused("private_detail", "a quick question carries none of {owner}'s private details: "
+                          + "; ".join(private) + ". Leave it out")
     now = int(time.time())
     busy = db.one("SELECT id, status FROM outgoing_calls WHERE to_number=? AND (status IN ('held','approved') OR "
                   "(status IN ('dialling','in_call') AND updated_at>?)) ORDER BY id DESC",
@@ -229,7 +269,8 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
 
     reasons = []
     if not contact:
-        reasons.append("unknown_number")
+        if kind == "person" or cfg.quick_call_needs_approval:
+            reasons.append("unknown_number")
     elif contact["status"] == "pending":
         reasons.append("pending")
     elif not contact["may_call"]:
@@ -240,21 +281,21 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
         reasons.append("outside_hours")
     if calls_last_day(db, now) >= cfg.call_out_per_day:
         reasons.append("daily_limit")
-    if spent_last_day_cents(db, now) + estimate_cents(cfg) > int(round(cfg.call_out_daily_cap * 100)):
+    if spent_last_day_cents(db, now) + estimate_cents(cfg, kind) > int(round(cfg.call_out_daily_cap * 100)):
         reasons.append("spending_cap")
     if _balance_low(cfg) is not None:
         reasons.append("low_balance")
 
     with db.transaction() as c:
         c.execute("INSERT INTO outgoing_calls(contact_id, to_number, contact_name, purpose, brief, language, status, "
-                  "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                  "kind, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                   (contact["id"] if contact else None, number, name if not contact else None, purpose, brief or None,
-                   language, "held" if reasons else "approved", now, now))
+                   language, "held" if reasons else "approved", kind, now, now))
         oc_id = c.execute("SELECT MAX(id) m FROM outgoing_calls WHERE to_number=? AND created_at=?",
                           (number, now)).fetchone()["m"]
     from .auth import audit
     audit(db, "dante", "outgoing_call.request", {"id": oc_id, "contact_id": contact["id"] if contact else None,
-                                                 "held": reasons})
+                                                 "held": reasons, "kind": kind})
     row = get(db, oc_id)
     if reasons:
         return _hold(db, cfg, row, contact, reasons)
@@ -363,7 +404,10 @@ def approve(db: Database, cfg: Config, oc_id: int, actor: str) -> dict | None:
         return None
     row = get(db, oc_id)
     contact = C.get(db, row["contact_id"]) if row["contact_id"] else None
-    if not contact:
+    if not contact and row["kind"] == "question":  # never added to contacts; an existing one still counts
+        from .gatekeeper import contact_for_number
+        contact = contact_for_number(db, cfg, row["to_number"])
+    elif not contact:
         from .gatekeeper import SYSTEM, contact_for_number, ensure_contact
         contact = contact_for_number(db, cfg, row["to_number"]) or ensure_contact(
             db, cfg, row["to_number"], "active", actor=SYSTEM, name=row["contact_name"])
@@ -371,7 +415,7 @@ def approve(db: Database, cfg: Config, oc_id: int, actor: str) -> dict | None:
         row = get(db, oc_id)
     from .auth import audit
     audit(db, actor.replace("admin:", ""), "outgoing_call.approve", {"id": oc_id})
-    if contact["status"] in ("opt_out", "reject", "drop"):  # changed while it waited
+    if contact and contact["status"] in ("opt_out", "reject", "drop"):  # changed while it waited
         _finish(db, row, "refused")
         _event(db, cfg, row, "failed", "the contact's status changed while the call waited; not called")
         return get(db, oc_id)
@@ -435,11 +479,17 @@ def _finish(db: Database, row: dict, status: str) -> None:
 def _dial(db: Database, cfg: Config, row: dict, contact: dict, mode: str) -> dict:
     """mode: dante (place_call), john (he approved it) or retry (the worker's next try)."""
     from . import outgoing_scripts as OS
-    script = OS.current(db)
-    prompt = OS.render(cfg, db, script, contact, row["purpose"], row["brief"] or "(no further notes)",
-                       voice_notes=(contact or {}).get("voice_notes"))
+    if row.get("kind") == "question":  # no names: only the question (v0.27.0)
+        script = OS.current(db, "question")
+        prompt = OS.render_question(cfg, script, row["purpose"], row["brief"] or "")
+        greeting = OS.question_words(cfg, row["purpose"])
+    else:
+        script = OS.current(db)
+        prompt = OS.render(cfg, db, script, contact, row["purpose"], row["brief"] or "(no further notes)",
+                           voice_notes=(contact or {}).get("voice_notes"))
+        greeting = OS.opening_words(cfg, db, contact)
     payload = {"agent_id": cfg.agentline_agent_id, "to_number": row["to_number"], "system_prompt": prompt,
-               "initial_greeting": OS.opening_words(cfg, db, contact), "stay_on_line": False}
+               "initial_greeting": greeting, "stay_on_line": False}
     if row["language"]:
         payload["speech_language"] = row["language"]
     now = int(time.time())
@@ -448,7 +498,7 @@ def _dial(db: Database, cfg: Config, row: dict, contact: dict, mode: str) -> dic
         c.execute("UPDATE outgoing_calls SET status='dialling', tries=?, script_version=?, updated_at=? WHERE id=?",
                   (try_no, script["version"], now, row["id"]))
         c.execute("INSERT INTO outgoing_call_tries(outgoing_call_id, try_no, started_at, status, cost_cents) "
-                  "VALUES (?,?,?,?,?)", (row["id"], try_no, now, "dialling", estimate_cents(cfg)))
+                  "VALUES (?,?,?,?,?)", (row["id"], try_no, now, "dialling", estimate_cents(cfg, row.get("kind"))))
     status, body, err = agentline_post(cfg, "/v1/calls", payload)
     call_id = body.get("id") if isinstance(body, dict) and isinstance(body.get("id"), str) else None
     ok = status is not None and 200 <= status < 300 and call_id
@@ -456,7 +506,7 @@ def _dial(db: Database, cfg: Config, row: dict, contact: dict, mode: str) -> dic
         c.execute("UPDATE outgoing_call_tries SET status=?, call_id=?, http_status=?, error=?, cost_cents=? "
                   "WHERE outgoing_call_id=? AND try_no=?",
                   ("in_progress" if ok else "failed", call_id, status, None if ok else (err or "no call id")[:255],
-                   estimate_cents(cfg) if ok else 0, row["id"], try_no))
+                   estimate_cents(cfg, row.get("kind")) if ok else 0, row["id"], try_no))
         c.execute("UPDATE outgoing_calls SET status=?, updated_at=? WHERE id=?",
                   ("in_call" if ok else "failed", int(time.time()), row["id"]))
     who = _who(row, contact)
@@ -466,7 +516,8 @@ def _dial(db: Database, cfg: Config, row: dict, contact: dict, mode: str) -> dic
         if mode == "john":
             _event(db, cfg, get(db, row["id"]), "approved", "{owner} approved it. " + detail, call_id=call_id)
         _set_fact(db, cfg, get(db, row["id"]), contact)
-        return {"status": "dialling", "outgoingCallId": row["id"], "callId": call_id, "contactId": contact["id"],
+        return {"status": "dialling", "outgoingCallId": row["id"], "callId": call_id,
+                "contactId": contact["id"] if contact else None, "kind": row.get("kind") or "person",
                 "detail": detail + " The transcript arrives as a call.completed event when the call ends. Don't "
                                    "call again to check."}
     log.warning("outgoing call %s not placed: %s", row["id"], status or err)
@@ -499,7 +550,7 @@ def _event(db: Database, cfg: Config, row: dict, stage: str, detail: str, call_i
     from .delivery import enqueue_event
     contact = C.get(db, row["contact_id"], include_archived=True) if row.get("contact_id") else None
     at = _iso(int(time.time()))
-    data = {"outgoingCallId": row["id"], "stage": stage, "to": row["to_number"],
+    data = {"outgoingCallId": row["id"], "kind": row.get("kind") or "person", "stage": stage, "to": row["to_number"],
             "contactId": row.get("contact_id"), "contactName": (contact or {}).get("name") or row.get("contact_name"),
             "purpose": row["purpose"], "holdReasons": reasons_text(cfg, row, db) if stage == "held" else [],
             "callId": call_id, "detail": detail, "at": at, "synthetic": False, **(extra or {})}
@@ -599,7 +650,7 @@ def handle_end(db: Database, cfg: Config, etype: str, env: dict) -> str | None:
         _deliver_result(db, cfg, row, contact, src, result)
         return "outgoing_answered"
     stop_after_voicemail = result == "voicemail" and not cfg.call_out_retry_after_voicemail
-    if not stop_after_voicemail and row["tries"] < cfg.call_out_tries:
+    if not stop_after_voicemail and row["tries"] < tries_allowed(cfg, row):
         when = next_allowed(cfg, contact, now + cfg.call_out_retry_gap_min * 60)
         db.execute("UPDATE outgoing_calls SET status='retry_wait', next_try_at=?, updated_at=? WHERE id=?",
                    (when, now, row["id"]))
@@ -656,7 +707,8 @@ def _deliver_result(db: Database, cfg: Config, row: dict, contact: dict | None, 
                 "to": row["to_number"], "direction": "outbound", "status": result,
                 "durationSeconds": src.get("duration_seconds"), "isOwnerCall": False, "summary": src.get("summary"),
                 "failureReason": None, "occurredAt": at, "synthetic": False, "transcript": turns,
-                "outgoingCallId": row["id"], "purpose": row["purpose"], "result": result,
+                "outgoingCallId": row["id"], "kind": row.get("kind") or "person", "purpose": row["purpose"],
+                "result": result,
                 "senderContact": _sender_contact(db, cfg, row["to_number"])}
         # The other person's words are untrusted, as on incoming calls: flag them against their number.
         scanned = {**data, "from": row["to_number"]}
@@ -730,13 +782,17 @@ def enforce_longest(db: Database, cfg: Config) -> int:
     never came."""
     now = int(time.time())
     limit = cfg.call_out_max_minutes * 60
+    shortest = min(cfg.call_out_max_minutes, cfg.quick_call_max_minutes) * 60
     n = 0
-    for t in db.query("SELECT * FROM outgoing_call_tries WHERE status='in_progress' AND call_id IS NOT NULL AND "
-                      "started_at<?", (now - limit - 30,)):
+    for t in db.query("SELECT t.*, o.kind FROM outgoing_call_tries t JOIN outgoing_calls o ON o.id=t.outgoing_call_id "
+                      "WHERE t.status='in_progress' AND t.call_id IS NOT NULL AND t.started_at<?",
+                      (now - shortest - 30,)):
+        if t["started_at"] >= now - max_minutes(cfg, t) * 60 - 30:
+            continue
         status, _, err = agentline_post(cfg, f"/v1/calls/{t['call_id']}/hangup", None)
         db.execute("UPDATE outgoing_call_tries SET status='hangup_sent', error=? WHERE id=? AND status='in_progress'",
                    (None if status and 200 <= status < 300 else (err or str(status))[:255], t["id"]))
-        log.info("outgoing call try %s past %s minutes: hang-up requested (%s)", t["id"], cfg.call_out_max_minutes,
+        log.info("outgoing call try %s past %s minutes: hang-up requested (%s)", t["id"], max_minutes(cfg, t),
                  status or err)
         n += 1
     for t in db.query("SELECT * FROM outgoing_call_tries WHERE status IN ('in_progress','hangup_sent') AND "
@@ -772,6 +828,10 @@ def fact_text(cfg: Config, db: Database, row: dict, contact: dict | None) -> str
     from . import outgoing_scripts as OS
     when = dt.datetime.fromtimestamp(row["created_at"], ZoneInfo(cfg.timezone)).strftime("%a %b %-d")
     owner = OS.owner_first_name(cfg)
+    if row.get("kind") == "question":
+        text = (f"{cfg.voice_name} called this number on {when} with a quick question for {owner}: {row['purpose']}? "
+                f"If they call back about it, carry on with that question.")
+        return " ".join(text.split())[:FACT_MAX]
     text = (f"{cfg.voice_name} called this person on {when} for {owner}. Why: {row['purpose']} If they call back "
             f"about it (\"returning your call\", \"I missed a call\"), carry on with that call. Notes: "
             f"{(row['brief'] or '').strip()}")
@@ -817,7 +877,7 @@ def recent_for_dante(db: Database, cfg: Config, number: str | None = None) -> li
     rows = db.query("SELECT o.*, c.name FROM outgoing_calls o LEFT JOIN contacts c ON c.id=o.contact_id WHERE "
                     "o.created_at>? AND o.tries>0 ORDER BY (o.to_number=?) DESC, o.id DESC LIMIT 5",
                     (since, number or ""))
-    return [{"outgoingCallId": r["id"], "to": r["to_number"], "contactName": r["name"] or r["contact_name"],
+    return [{"outgoingCallId": r["id"], "kind": r["kind"], "to": r["to_number"], "contactName": r["name"] or r["contact_name"],
              "purpose": r["purpose"], "result": r["result"], "calledAt": _iso(r["created_at"]),
              "sameNumber": bool(number and r["to_number"] == number)} for r in rows]
 

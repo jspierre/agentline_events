@@ -311,13 +311,25 @@ OUTGOING_CALL_TOOLS = [  # shown only while John has outgoing calls switched on 
                        "no_answer (all tries used). During the call {voice}'s questions reach you as call.question "
                        "with direction 'outbound'. Errors: disabled, opted_out, contact_not_allowed, "
                        "private_detail (leave that detail out), already_requested (a call to this number is "
-                       "waiting or in progress), call_failed, invalid. Business calls go through Call4Me, not "
-                       "this tool. Costs money and reaches a real person: call only when {owner} asked for it or "
+                       "waiting or in progress), call_failed, invalid. "
+                       "QUICK QUESTIONS: to ask a business something that doesn't need {owner}'s name (opening hours, "
+                       "a price, whether an item is in stock), give question instead of purpose: the voice gives no "
+                       "names at all and just says \"Hi there. I was wondering <question>?\". Word it to follow \"I "
+                       "was wondering\", e.g. \"what time you close today\" or \"if you have the Weber Spirit E-325 in "
+                       "stock and what it costs\". Use to (the business's number) or contact_id; a number that isn't a "
+                       "contact is called at once and is not added to contacts. brief is optional (details the voice "
+                       "may need, never names or personal details); one try, a few minutes at most. When answering the "
+                       "voice's call.question on such a call, give no names either. Errors also: names_not_allowed. "
+                       "Costs money and reaches a real person: call only when {owner} asked for it or "
                        "the task needs it, and never call twice to make sure.",
-        "inputSchema": {"type": "object", "additionalProperties": False, "required": ["purpose"], "properties": {
+        "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
             "contact_id": {"type": "string"},
             "to": {"type": "string", "description": "Phone number, E.164 (+15045550123)."},
-            "purpose": {"type": "string", "maxLength": 255, "description": "Why you are calling, in one line."},
+            "purpose": {"type": "string", "maxLength": 255,
+                        "description": "Why you are calling, in one line. Required unless you give question."},
+            "question": {"type": "string", "maxLength": 240,
+                         "description": "Quick question to a business, worded to follow \"I was wondering\" (e.g. "
+                                        "\"what time you close today\"). Instead of purpose: no names are given."},
             "brief": {"type": "string", "maxLength": 4000,
                       "description": "What the phone voice should know and may say on this call."},
             "language": {"type": "string", "description": "The person's language as a locale, e.g. es-419."},
@@ -525,7 +537,8 @@ class McpHandler:
             if name == "place_call":
                 result = OC.place_call(self.db, self.cfg, contact_id=args.get("contact_id"), to=args.get("to"),
                                        purpose=args.get("purpose"), brief=args.get("brief"),
-                                       language=args.get("language"), name=args.get("name"))
+                                       language=args.get("language"), name=args.get("name"),
+                                       question=args.get("question"))
             else:
                 result = OC.cancel(self.db, self.cfg, args.get("outgoingCallId"))
         except OC.CallRefused as e:

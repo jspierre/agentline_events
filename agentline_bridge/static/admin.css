@@ -75,3 +75,4 @@ details.more{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}de
 /* contact page: four phone / email boxes, each with a label drop-down (v0.26.0) */
 .point{display:flex;gap:8px;align-items:center;margin-bottom:6px}.point input{flex:1;min-width:0}.point select{flex:none}
 .nowrap{white-space:nowrap}
+.tabs{display:flex;gap:6px;margin:4px 0 14px}.tabs a{padding:5px 12px;border:1px solid var(--line);border-radius:6px;text-decoration:none}.tabs a.on{background:#eef1f5;font-weight:600}

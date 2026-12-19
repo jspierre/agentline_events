@@ -99,6 +99,10 @@ class Config:
     call_intro_short: str = "Hi {first_name}, it's {voice}, {owner_full}'s AI assistant."
     call_intro_none: str = "Hey {first_name}, it's {voice}."
     call_intro_never: str = "Hey {first_name}, it's {voice}."
+    # Quick-question calls (v0.27.0): no names at all; the voice just asks.
+    call_intro_question: str = "Hi there. I was wondering {question}?"
+    quick_call_max_minutes: int = 3
+    quick_call_needs_approval: bool = False
     call_out_question_reply: str = (
         "Nothing can be looked up during this call. Don't say you're checking. Say you'll pass the question "
         "on so it can be answered later, then carry on with the reason for the call. You placed this call: "
