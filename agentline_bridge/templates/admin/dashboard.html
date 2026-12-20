@@ -2,7 +2,7 @@
 <h1>Dashboard</h1>
 {% for a in alerts %}<div class="error"><b>{{ a.title }}</b> (since {{ a.first_seen|ts }})<br><span class="small">{{ a.detail }}</span></div>{% endfor %}
 <div class="grid">
-<div class="stat"><b class="{{ 'ok' if worker_ok else 'bad' }}">{{ 'Running' if worker_ok else 'Stopped' }}</b><span>Delivery worker</span></div>
+<div class="stat"><b class="{{ 'ok' if worker_ok else 'bad' }}">{{ 'Running' if worker_ok else 'Stopped' }} <span class="small">on port {{ cfg.bind_port }}</span></b><span>Delivery worker</span></div>
 <div class="stat"><b>{{ subs|length }}</b><span>Active subscriptions</span></div>
 <div class="stat"><b>{{ counts.get('delivered', 0) }}</b><span>Delivered (24 h)</span></div>
 <div class="stat"><b class="{{ 'warn' if counts.get('pending') }}">{{ counts.get('pending', 0) }}</b><span>Pending (24 h)</span></div>

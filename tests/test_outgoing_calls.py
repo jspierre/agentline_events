@@ -643,6 +643,7 @@ class Dashboard(TG.Panel):
         self.assertIn("0 / 10", page)
         self.assertIn("$0.00 / $5.00", page)
         self.assertIn("not subscribed to call.outgoing", page)
+        self.assertIn(f"on port {self.cfg.bind_port}", page)
         ann = C.create(self.db, {"name": "Ann Lee", "phones": [ANN], "may_call": True}, "admin:test")
         res = OC.place_call(self.db, self.cfg, contact_id=ann["id"], purpose="Ask about <i>Friday</i>",
                             brief="Short.")
