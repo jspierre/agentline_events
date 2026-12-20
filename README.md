@@ -271,6 +271,7 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   Call4Me is no longer referenced (dropped from the lineup).
 - v0.28.2: the dashboard shows the gateway's port beside the delivery worker's status ("Running on port
   8791"), so several gateways on one server are easy to tell apart. No migration.
+- v0.28.3: the port sits on its own line under the worker's status, so the tile reads more easily.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens
