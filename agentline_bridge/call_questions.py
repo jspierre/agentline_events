@@ -17,7 +17,8 @@ What the gateway does, per John's setting call_question_mode:
 - reply: answer at once with John's fixed instruction (call_question_reply), e.g. "nothing can be looked up;
   offer to take a message".
 - assistant: send the question to the assistant (MCP event call.question) and wait for answer_call_question,
-  up to call_question_wait_s; then fall back to the fixed instruction. Only for callers John allows
+  up to call_question_wait_s, then hold (call_question_holds times, each the same wait again); then fall
+  back to the fixed instruction. Only for callers John allows
   (call_question_who), never for a flagged (high-risk) question, and only while ChatGPT is subscribed.
 
 The caller's words are untrusted. Caller ID is easy to fake on calls, so the assistant's answer is checked
@@ -67,6 +68,7 @@ def fixed_reply(cfg: Config, db: Database | None = None, call_id: str | None = N
     return cfg.name(cfg.call_question_reply or "")[:ANSWER_MAX]
 
 
+HOLDS_DONE = 99  # no more holds for this question (AgentLine refused one)
 LATE_AFTER_TIMEOUT = "you answered after the caller was given the standard reply"
 
 
@@ -377,12 +379,6 @@ def _progress(cfg: Config, db: Database, row_id: int) -> None:
         log.info("call question %s progress note: HTTP %s", row["turn_id"], st)
 
 
-def _ran_out_before(db: Database, row) -> bool:
-    prev = db.one("SELECT outcome FROM call_questions WHERE call_id=? AND id<? ORDER BY id DESC LIMIT 1",
-                  (row["call_id"], row["id"]))
-    return prev is not None and prev["outcome"] in ("timeout", "late_fact")
-
-
 def _hold(cfg: Config, db: Database, row_id: int) -> None:
     """Say the "still working" reply now and keep the question open ('partial')."""
     row = db.one("SELECT call_id, turn_id, status, outcome FROM call_questions WHERE id=?", (row_id,))
@@ -399,8 +395,8 @@ def _hold(cfg: Config, db: Database, row_id: int) -> None:
                    "WHERE id=? AND status='waiting' AND outcome='holding'",
                    ("timeout" if st == 409 else "call_ended", st, int(time.time()), row_id))
     else:  # AgentLine didn't take the hold: give the standard reply now rather than leave the caller waiting
-        db.execute("UPDATE call_questions SET deadline_at=? WHERE id=? AND status='waiting' AND outcome='holding'",
-                   (int(time.time()), row_id))
+        db.execute("UPDATE call_questions SET deadline_at=?, holds=? WHERE id=? AND status='waiting' "
+                   "AND outcome='holding'", (int(time.time()), HOLDS_DONE, row_id))
 
 
 def _late_fact(db: Database, cfg: Config, row, text: str) -> dict:
@@ -596,18 +592,19 @@ class CallQuestionTimer:
         cfg, db = self.cfg, self.db
         now = int(time.time())
         # Only questions sent to the assistant wait, so a timeout means it's still working (John, 2026-12-15:
-        # a booking took 41-50 s). First deadline: hold. The voice says the "still working" reply as a
-        # 'partial' push, which keeps the question open, and waits once more; an answer in that time settles
-        # the same question, so the voice confirms without the caller having to speak. Second deadline, or no
-        # hold possible: the standard reply. One hold per question, none if the call's previous question
-        # already ran out, so nobody holds through question after question.
-        for r in db.query("SELECT id, call_id, outcome, expires_at FROM call_questions WHERE status='waiting' "
-                          "AND deadline_at<=?", (now,)):
-            if r["outcome"] is None and slow_reply(cfg) and not _ran_out_before(db, r):
+        # a booking took 41-50 s). At each deadline, while holds remain: the voice says the "still working"
+        # reply as a 'partial' push, which keeps the question open, and waits once more; an answer in that time
+        # settles the same question, so the voice confirms without the caller having to speak. Holds run out,
+        # or AgentLine is about to stop listening: the standard reply. John, 2026-12-22: holds are a setting
+        # (call_question_holds, ChatGPT took 104 s), and every question gets them, even after an earlier
+        # question on the call ran out.
+        for r in db.query("SELECT id, call_id, outcome, holds, expires_at FROM call_questions "
+                          "WHERE status='waiting' AND deadline_at<=?", (now,)):
+            if r["outcome"] in (None, "holding") and slow_reply(cfg) and r["holds"] < int(cfg.call_question_holds):
                 until = min(now + max(5, int(cfg.call_question_wait_s)), r["expires_at"] - 5)
                 if until > now and db.execute(
-                        "UPDATE call_questions SET outcome='holding', deadline_at=? WHERE id=? AND status='waiting' "
-                        "AND outcome IS NULL", (until, r["id"])).rowcount:
+                        "UPDATE call_questions SET outcome='holding', deadline_at=?, holds=holds+1 WHERE id=? "
+                        "AND status='waiting' AND holds=?", (until, r["id"], r["holds"])).rowcount:
                     _async(_hold, cfg, db, r["id"])
                     continue
             db.execute("UPDATE call_questions SET status='ready', outcome='timeout', reply_text=? "

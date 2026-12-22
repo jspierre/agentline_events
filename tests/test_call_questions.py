@@ -336,11 +336,15 @@ class Assistant(Base):
         self.ask()
         self.expire()
         self.assertTrue(self.wait_for(lambda: self.partials()))
-        self.expire()  # second deadline
+        self.expire()  # second deadline: the second hold (default 2, John 2026-12-22)
+        self.assertTrue(self.wait_for(lambda: len(self.partials()) == 2))
+        self.assertEqual((self.row()["outcome"], self.row()["holds"]), ("holding", 2))
+        self.assertEqual(self.al.done(), [])
+        self.expire()  # third deadline: holds used up
         self.assertTrue(self.wait_for(lambda: self.al.done()))
         self.assertEqual(self.row()["outcome"], "timeout")
         self.assertIn("take a", self.al.done()[0][3])
-        self.assertEqual(len(self.partials()), 1)  # one hold per question
+        self.assertEqual(len(self.partials()), 2)
         err, res = self.tool(callId="call_abc12345", turnId="turn_q1xxxxxx", answer="Tuesday.")
         self.assertFalse(err, res)
         self.assertEqual(res["status"], "delivered_late")
@@ -351,11 +355,37 @@ class Assistant(Base):
         err, res = self.tool(callId="call_abc12345", turnId="turn_q1xxxxxx", answer="Tuesday again.")
         self.assertTrue(err)
         self.assertEqual(res["error"], "too_late")
-        # the next question on this call gets no hold: the previous one already ran out
+        # John 2026-12-22: the next question on this call is held too, though the previous one ran out
         self.ask(turn="turn_q2xxxxxx")
         self.expire("turn_q2xxxxxx")
-        self.assertTrue(self.wait_for(lambda: self.al.done("turn_q2xxxxxx")))
-        self.assertEqual(self.partials("turn_q2xxxxxx"), [])
+        self.assertTrue(self.wait_for(lambda: self.partials("turn_q2xxxxxx")))
+        self.assertEqual(self.al.done("turn_q2xxxxxx"), [])
+
+    def test_holds_setting(self):
+        S.put(self.cfg, self.db, "call_question_holds", 0, "test")
+        self.ask()
+        self.expire()
+        self.assertTrue(self.wait_for(lambda: self.al.done()))
+        self.assertEqual((self.row()["outcome"], self.partials()), ("timeout", []))
+        S.put(self.cfg, self.db, "call_question_holds", 3, "test")
+        self.ask(turn="turn_q2xxxxxx")
+        for n in (1, 2, 3):
+            self.expire("turn_q2xxxxxx")
+            self.assertTrue(self.wait_for(lambda: len(self.partials("turn_q2xxxxxx")) == n))
+        err, res = self.tool(callId="call_abc12345", turnId="turn_q2xxxxxx", answer="Booked: Monday at 9.")
+        self.assertFalse(err, res)
+        self.assertEqual(res["status"], "delivered")
+        self.assertEqual(self.row("turn_q2xxxxxx")["outcome"], "answer")
+        self.assertIn("call_question_holds", [n for _, groups in S.LAYOUT for _, names in groups for n in names])
+
+    def test_holds_stop_before_agentline_stops_listening(self):
+        S.put(self.cfg, self.db, "call_question_holds", 5, "test")
+        self.ask()
+        self.db.execute("UPDATE call_questions SET expires_at=? WHERE turn_id=?", (int(time.time()) + 3,
+                                                                                    "turn_q1xxxxxx"))
+        self.expire()
+        self.assertTrue(self.wait_for(lambda: self.al.done()))
+        self.assertEqual((self.row()["outcome"], self.partials()), ("timeout", []))
 
     def test_late_answer_with_private_detail_is_refused(self):
         self.ask()

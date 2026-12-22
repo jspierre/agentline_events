@@ -116,9 +116,9 @@ SETTINGS: list[Setting] = [
     Setting("call_question_slow_reply", "voice", "Reply when {assistant} is still working",
             help="An instruction for the voice, not words it reads out. When {assistant} was asked but hasn't "
                  "answered in time (on any call), the voice says this and keeps waiting the same time again; an "
-                 "answer in that time is said at once. Then the standard reply. Once per question, and not if the "
-                 "call's previous question already ran out. An answer that comes even later is still given to the "
-                 "voice for the rest of the call."),
+                 "answer in that time is said at once. This repeats up to the number of holds set below, then "
+                 "the standard reply. An answer that comes even later is still given to the voice for the rest "
+                 "of the call."),
     Setting("call_question_who", "choice", "Whose questions go to {assistant}", choices={"active": "Only callers whose number belongs to an Active contact (and you)",
                      "everyone": "Every caller"},
             help="Others get the standard reply. Caller ID can be faked, so {assistant}'s answers are checked "
@@ -127,6 +127,10 @@ SETTINGS: list[Setting] = [
             unit="seconds",
             help="Then the caller gets the standard reply. The caller hears \"still looking...\" meanwhile. "
                  "AgentLine itself stops waiting after about 45 seconds, so keep this below that (40 works)."),
+    Setting("call_question_holds", "int", "Times the caller is asked to hold while {assistant} works", min=0, max=5,
+            help="Each hold waits the time above again. 2 holds with a 40-second wait give {assistant} about two "
+                 "minutes in all. AgentLine stops listening about 3 minutes after a question, so holds past that "
+                 "are skipped. 0: no hold; the caller gets the standard reply after the first wait."),
     Setting("call_question_private", "bool", "...and may say them on phone calls",
             help="Off: an answer from {assistant} containing one of your 'Hold for my approval' details is never "
                  "said on a call, even to an allowed contact, because caller ID is easy to fake; the caller gets "
@@ -428,7 +432,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("Incoming calls", ["call_routing", "call_email_to"]),
         ("Questions during calls", ["call_question_mode", "call_question_reply", "call_out_question_reply",
                                     "call_question_slow_reply",
-                                    "call_question_who", "call_question_wait_s",
+                                    "call_question_who", "call_question_wait_s", "call_question_holds",
                                     "call_question_max_per_call"]),
         ("Outgoing calls", ["outgoing_calls_enabled", "call_out_routing", "call_out_per_day", "call_out_daily_cap",
                             "call_out_max_minutes", "call_out_hold_expiry_h", "call_out_rate"]),

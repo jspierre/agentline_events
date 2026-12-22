@@ -76,6 +76,9 @@ class Config:
         "done until you're told it is.")
     call_question_who: str = "active"          # active | everyone
     call_question_wait_s: int = 30
+    # Holds per question while the assistant is still working, each one more wait (John, 2026-12-22: ChatGPT
+    # took 104 s; "we can't depend on ChatGPT to always be snappy"). 0: no hold, the standard reply at once.
+    call_question_holds: int = 2
     call_question_private: bool = False
     call_question_max_per_call: int = 5
     # Outgoing calls (John, 2026-12-15; docs/FUTURE-GATEWAY-PLAN.md "Outgoing calls design")

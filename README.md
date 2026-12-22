@@ -272,6 +272,10 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 - v0.28.2: the dashboard shows the gateway's port beside the delivery worker's status ("Running on port
   8791"), so several gateways on one server are easy to tell apart. No migration.
 - v0.28.3: the port sits on its own line under the worker's status, so the tile reads more easily.
+- v0.29.0: during a call, the caller can be asked to hold more than once while Dante works on an answer
+  (new setting "Times the caller is asked to hold", default 2; each hold waits the answer time again, within
+  AgentLine's three minutes). Every question gets its holds, even after an earlier one ran out. Migration 0021
+  (runs on start).
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

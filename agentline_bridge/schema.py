@@ -418,6 +418,7 @@ call_questions = Table(                                      # questions the pho
     Column("settled_at", Ts),
     Column("attempts", Integer, nullable=False, server_default="0"),
     Column("http_status", Integer),
+    Column("holds", Integer, nullable=False, server_default="0"),   # "still working" holds said so far
     UniqueConstraint("call_id", "turn_id", name="call_questions_turn"),
     Index("call_questions_due", "status", "deadline_at"),
     Index("call_questions_created", "created_at"),

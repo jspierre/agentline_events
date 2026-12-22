@@ -169,8 +169,15 @@ pushes the "still working" reply as 'partial' (spoken now, the turn stays open; 
 to three minutes) and waits call_question_wait_s once more; an answer then settles the same turn ('done'). After
 that the standard reply. An answer that arrives after the standard reply is checked and pushed as 'facts' (no
 turn_id; the voice keeps it for the rest of the call) and Dante gets status delivered_late. One hold per question,
-none if the call's previous question ran out. Unverified until a live call: whether the voice keeps waiting
+none if the call's previous question ran out (changed in v0.29.0, below). Unverified until a live call: whether the voice keeps waiting
 after a partial (if AgentLine drops the turn, the push gets 409 and the late answer still arrives as a fact).
+v0.29.0 (John, 2026-12-22, call call_sSvw1Al7wqtklW9k): Dante's answers took 32, 64 and 104 s that morning
+(11-22 s on Dec 15), all of it on ChatGPT's side; the 104 s answer missed the 80 s window and the next question
+got no hold at all. Holds are now a setting, call_question_holds (default 2, 0-5): each hold says the "still
+working" reply and waits call_question_wait_s again, never past AgentLine's three minutes (expires_at - 5 s).
+Every question gets its holds, even after an earlier question on the call ran out. If AgentLine refuses a hold,
+the standard reply is given at once and no more holds are tried. Unverified until a live call: a second
+'partial' on the same turn (if AgentLine refuses it, the caller gets the standard reply then).
 Fourth live booking (outgoing call 8): all answers came within the wait, so the hold wasn't used. The owner's
 "Three PM would work" reached Dante split into two lines; Dante judged it unclear, and also turned the
 "out of town: no appointments" rule into a question about being in town. v0.22.5: back-to-back lines from the
