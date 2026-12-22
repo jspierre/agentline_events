@@ -178,6 +178,15 @@ working" reply and waits call_question_wait_s again, never past AgentLine's thre
 Every question gets its holds, even after an earlier question on the call ran out. If AgentLine refuses a hold,
 the standard reply is given at once and no more holds are tried. Unverified until a live call: a second
 'partial' on the same turn (if AgentLine refuses it, the caller gets the standard reply then).
+v0.29.1 (test call call_17_oZ84CJjcutW80, 2026-12-22): every push made the voice write a fresh reply to the
+caller's last words, so after the hold and again after the answer it greeted the caller by name again ("Hi
+Minerva, nice to hear from you" / "Hi Minerva, thanks for calling"). The "Still looking / Still on it / This is
+taking a bit" lines are AgentLine's own waiting phrases. A question raised before the caller finished speaking
+also led to the answer being said twice (once, then again covering the caller's last words). Every 'partial',
+'done' and late 'facts' push now ends with call_questions.MID_CALL (carry on, don't greet again, don't repeat,
+say it once); the Calls page keeps the plain answer. Call script version 14 (built-in default too): step 6 no
+longer asks for "still looking" every 10 s, and two rules are added (say each answer once; read dates and times
+back exactly). Published to John's and Charles's agents the same day.
 Fourth live booking (outgoing call 8): all answers came within the wait, so the hold wasn't used. The owner's
 "Three PM would work" reached Dante split into two lines; Dante judged it unclear, and also turned the
 "out of town: no appointments" rule into a question about being in town. v0.22.5: back-to-back lines from the

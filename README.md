@@ -276,6 +276,10 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   (new setting "Times the caller is asked to hold", default 2; each hold waits the answer time again, within
   AgentLine's three minutes). Every question gets its holds, even after an earlier one ran out. Migration 0021
   (runs on start).
+- v0.29.1: what the phone voice is given while the caller waits (a hold, an answer, a late answer) tells it to
+  carry on from where it left off, without greeting the caller again or repeating itself. The built-in Call
+  script drops its "say you're still looking every 10 seconds" step (AgentLine already does that) and adds:
+  say each answer once, and read dates and times back exactly. No migration.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

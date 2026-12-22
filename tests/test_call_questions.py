@@ -32,6 +32,11 @@ class FakeAgentLine:
         self.callers = {}
 
     def push(self, cfg, call_id, turn_id, disposition, context):
+        # John 2026-12-22: what the voice is given mid-call always carries the "carry on, don't greet again"
+        # line; recorded here without it, so tests compare the plain text
+        if disposition in ("done", "partial", "facts"):
+            assert context.endswith("\n" + Q.MID_CALL), context
+            context = context[:-len(Q.MID_CALL) - 1]
         with self.lock:
             self.pushes.append((call_id, turn_id, disposition, context))
             if disposition == "done" and self.statuses:

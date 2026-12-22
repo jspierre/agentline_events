@@ -77,6 +77,17 @@ def slow_reply(cfg: Config) -> str:
     return cfg.name(cfg.call_question_slow_reply or "")[:ANSWER_MAX]
 
 
+# Added to what the voice is given while the caller waits (John, 2026-12-22: each push made the voice reply
+# afresh to the caller's last words, so it greeted "Hi Minerva" again and repeated itself). Stored text and the
+# Calls page keep the plain answer.
+MID_CALL = ("(You're in the middle of this call: carry on from where you left off. Don't greet the caller "
+            "again and don't repeat what you've already said. Say this once.)")
+
+
+def mid_call(text: str) -> str:
+    return f"{text}\n{MID_CALL}"
+
+
 def is_outgoing(db: Database, call_id) -> bool:
     from .outgoing_calls import try_for_call
     return try_for_call(db, call_id) is not None
@@ -384,7 +395,7 @@ def _hold(cfg: Config, db: Database, row_id: int) -> None:
     row = db.one("SELECT call_id, turn_id, status, outcome FROM call_questions WHERE id=?", (row_id,))
     if not row or row["status"] != "waiting":
         return
-    st = push_context(cfg, row["call_id"], row["turn_id"], "partial", slow_reply(cfg))
+    st = push_context(cfg, row["call_id"], row["turn_id"], "partial", mid_call(slow_reply(cfg)))
     log.info("call question %s hold (partial): HTTP %s", row["turn_id"], st)
     if st is not None and 200 <= st < 300:
         return
@@ -406,7 +417,7 @@ def _late_fact(db: Database, cfg: Config, row, text: str) -> dict:
     if why:
         raise AnswerRefused("refused", "not said to the caller (" + "; ".join(why) + "). Caller ID can be faked, "
                                        "so this can't be said on a call.")
-    st = push_context(cfg, row["call_id"], None, "facts", text)
+    st = push_context(cfg, row["call_id"], None, "facts", mid_call(text))
     if st == 410:
         raise AnswerRefused("too_late", "not delivered: the call has ended")
     if st is None or not 200 <= st < 300:
@@ -435,7 +446,8 @@ def settle(cfg: Config, db: Database, row_id: int) -> str | None:
     row = db.one("SELECT * FROM call_questions WHERE id=?", (row_id,))
     status = None
     for attempt in range(2):
-        status = push_context(cfg, row["call_id"], row["turn_id"], "done", row["reply_text"] or fixed_reply(cfg, db, row["call_id"]))
+        status = push_context(cfg, row["call_id"], row["turn_id"], "done",
+                              mid_call(row["reply_text"] or fixed_reply(cfg, db, row["call_id"])))
         if status is not None and (200 <= status < 300 or status in (400, 401, 403, 404, 409, 410, 422)):
             break
         time.sleep(0.5 * (attempt + 1))
