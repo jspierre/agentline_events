@@ -199,6 +199,34 @@ def publish(db: Database, cfg: Config, values: dict, note: str, actor: str, sour
     return row
 
 
+NAME_SETTINGS = ("assistant_name", "voice_name", "owner_name", "owner_full_name")
+
+
+def refill_names(db: Database, cfg: Config, actor: str) -> str:
+    """After a name changes in Settings: give AgentLine the latest script again with the new names filled in
+    (no new version: the versions keep the placeholders). Charles, 2026-12-24: after renaming, the voice
+    still answered with the old name and was told to wait for an assistant its script didn't know.
+    Returns a message for the owner."""
+    cur = current(db)
+    if not cur:
+        return ""
+    try:
+        _ready(cfg)
+        now = live(cfg)
+        send = filled(cfg, cur)
+        changed = {f: send[f] for f in FIELDS if send[f] != now[f]}
+        if changed:
+            agentline_call(cfg, "PATCH", f"/v1/agents/{cfg.agentline_agent_id}", changed)
+    except ScriptError as e:
+        log.warning("call script not refilled with the new names: %s", e)
+        return (f"The phone voice's script couldn't be updated with the new names ({e}). Publish it again on "
+                "the Call script page.")
+    from .auth import audit
+    audit(db, actor, "call_script.names", {"version": cur["version"], "fields": sorted(changed)})
+    log.info("call script version %d refilled with new names (fields: %s)", cur["version"], ",".join(sorted(changed)))
+    return "The phone voice's script (version %d) now uses the new names." % cur["version"] if changed else ""
+
+
 def restore(db: Database, cfg: Config, version_id: int, actor: str) -> dict:
     old = get_version(db, version_id)
     if not old:

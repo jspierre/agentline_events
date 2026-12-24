@@ -40,6 +40,8 @@ class OpenBooking(TG.Base):
         self.assertIn("John", ev["booking"]["note"])
         c = G_contact(self.db, self.cfg, STRANGER)
         self.assertEqual(c["status"], "pending")
+        self.assertEqual(ev["booking"]["contactId"], c["id"])
+        self.assertIn("contact_id " + c["id"], ev["booking"]["note"])
         # John is still asked who they are; nothing is held
         self.assertTrue(self.db.one("SELECT 1 FROM approval_requests WHERE contact_id=? AND resolved_at IS NULL",
                                     (c["id"],)))
@@ -179,12 +181,21 @@ class OpenBookingCalls(TQ.Base):
         d = evs[0]["data"]
         self.assertTrue(d["booking"]["bookingOnly"])
         self.assertIsNone(d["senderContact"])
+        self.assertEqual(d["booking"]["phone"], TQ.STRANGER)
+        self.assertIn("call get_scheduling_rules with phone " + TQ.STRANGER, d["booking"]["note"])
         # the answer isn't refused for the caller being unknown
         err, res = self.tool(callId="call_abc12345", turnId="turn_q1xxxxxx",
                              answer="John is free Friday at 10 or 2.")
         self.assertFalse(err, res)
         self.assertEqual(self.row()["outcome"], "answer")
         self.assertEqual(self.al.done()[0][3], "John is free Friday at 10 or 2.")
+
+    def test_late_answer_is_kept(self):
+        self.ask(frm=TQ.STRANGER)
+        self.db.execute("UPDATE call_questions SET status='done', outcome='call_ended'")
+        err, res = self.tool(callId="call_abc12345", turnId="turn_q1xxxxxx", answer="Friday at 10 works.")
+        self.assertTrue(err)
+        self.assertEqual(self.row()["answer"], "[too late] Friday at 10 works.")
 
     def test_active_caller_not_marked(self):
         self.ask()

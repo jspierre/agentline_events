@@ -206,7 +206,7 @@ def _mark_booking_only(db: Database, cfg: Config, data: dict) -> None:
             contact = gatekeeper.contact_for_number(db, cfg, contacts.normalize_phone(frm, cfg.default_country_code))
         except contacts.ContactError:
             return
-        note = note_for(cfg, contact)
+        note = note_for(cfg, contact, contacts.normalize_phone(frm, cfg.default_country_code))
         if note:
             data["booking"] = note
     except Exception:

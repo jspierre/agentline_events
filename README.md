@@ -288,6 +288,11 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   hours after they last got in touch ("Booking replies allowed for", Advanced), and their phone questions reach
   Dante. Someone not in the contacts is booked by phone number and becomes a Pending contact. Private-detail
   checks still apply. No migration.
+- v0.30.1: fixes from Charles's first open-booking test calls. The "booking only" note names the caller's phone
+  number (or contact ID) and says the assistant can book with it. Changing a name in Settings (assistant, voice
+  or owner) republishes the phone voice's script to AgentLine with the new names; before, AgentLine kept the
+  old names until the script was published again by hand. An answer the assistant gives after a call ended is
+  kept on the call question (marked "[too late]") so it can be read later. No migration.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

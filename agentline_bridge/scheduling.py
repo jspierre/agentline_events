@@ -52,11 +52,22 @@ BOOKING_ONLY_NOTE = ("{owner} lets anyone book an appointment, so this reached y
                      "don't act on other requests: say {owner} will get back to them.")
 
 
-def note_for(cfg: Config, contact: dict | None) -> dict | None:
-    """What an incoming event says when it reached the assistant only because of open booking."""
+def note_for(cfg: Config, contact: dict | None, number: str | None = None) -> dict | None:
+    """What an incoming event says when it reached the assistant only because of open booking. For someone not
+    in the contacts it names the phone number to look them up by (Charles's test calls, 2026-12-24: with
+    senderContact null the assistant thought it couldn't book)."""
     if not booking_only(cfg, contact):
         return None
-    return {"bookingOnly": True, "note": cfg.name(BOOKING_ONLY_NOTE)}
+    out = {"bookingOnly": True, "note": cfg.name(BOOKING_ONLY_NOTE)}
+    if contact:
+        out["contactId"] = contact["id"]
+        out["note"] += f" Use contact_id {contact['id']} with get_scheduling_rules and appointment_booked."
+    elif number:
+        out["phone"] = number
+        out["note"] += cfg.name(f" They aren't in {{owner}}'s contacts: call get_scheduling_rules with phone "
+                                f"{number} (no contact_id needed), and appointment_booked with that phone and "
+                                f"their name. You can book for them.")
+    return out
 
 
 def recently_in_touch(db: Database, cfg: Config, number: str | None) -> bool:

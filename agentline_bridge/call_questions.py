@@ -367,7 +367,7 @@ def _send_to_assistant(db: Database, cfg: Config, row, f: dict, number, flags) -
         from .scheduling import note_for
         from . import contacts as C
         contact = C.get(db, row["contact_id"]) if row["contact_id"] else None
-        booking = note_for(cfg, contact)
+        booking = note_for(cfg, contact, number)
         if booking:  # open booking: the caller isn't an approved contact
             data["booking"] = booking
         recent = OC.recent_for_dante(db, cfg, number)
@@ -497,6 +497,9 @@ def answer(db: Database, cfg: Config, call_id, turn_id, text, decline: bool = Fa
                  "stale": "AgentLine withdrew the question",
                  "superseded": "AgentLine replaced it with a newer question and your earlier answer went "
                                "to that one"}.get(row["outcome"] or "", "it is already settled")
+        if not row["answer"] and isinstance(text, str) and text.strip():  # kept so a late answer can be read
+            db.execute("UPDATE call_questions SET answer=? WHERE id=? AND answer IS NULL",
+                       ("[too late] " + " ".join(text.split())[:ANSWER_MAX], row["id"]))
         raise AnswerRefused("too_late", f"not delivered: {heard}")
     if decline:
         text, outcome, why = fixed_reply(cfg, db, call_id), "declined", None

@@ -221,6 +221,12 @@ text or call whatever their status or whether they're in the contacts, unless bl
   "When a text or call says booking.bookingOnly, help that person only with booking an appointment" to his
   instructions in ChatGPT, and refresh the connector so he sees the new tool fields.
 - Not copied to another gateway by the guided setup.
+- v0.30.1 (Charles's test calls, 2026-12-24): the note carries `phone` (not in the contacts) or `contactId`
+  and tells the assistant to book with it. With a stale tool list the assistant had decided it couldn't book
+  someone without a contact ID: refresh the connector after an upgrade. Renaming the voice or assistant in
+  Settings now republishes the call script to AgentLine with the new names (audit `call_script.names`); before,
+  the voice kept the old names and was told to wait for an assistant its script didn't name, and it gave up
+  on the caller within seconds. Late answers are kept as "[too late] ..." in call_questions.answer.
 
 ## Outgoing calls (v0.17.0+)
 

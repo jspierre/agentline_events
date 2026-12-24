@@ -155,3 +155,24 @@ class VoiceNotes(Base):
         self.c.post(f"/admin/contacts/{ann['id']}", data={**form, "csrf_token": self.tok(f"/admin/contacts/{ann['id']}")})
         self.assertEqual(self.fake.facts[(ANN, "notes")], "hello")
         self.assertIsNone(C.get(self.db, ann["id"])["voice_notes_error"])
+
+
+class Rename(Base):
+    def test_renaming_refills_the_live_script(self):
+        CS.publish(self.db, self.cfg, {"initial_greeting": "{owner}'s office, this is {voice}.",
+                                       "system_prompt": "Ask {assistant} for help."}, "", "admin:john")
+        self.assertEqual(self.fake.agent["initial_greeting"], "John's office, this is Damon.")
+        r = self.c.post("/admin/settings", data={"csrf_token": self.tok("/admin/settings"),
+                                                 "voice_name": "Julian", "assistant_name": "Massimo"})
+        self.assertIn(r.status_code, (200, 302))
+        self.assertEqual(self.cfg.voice_name, "Julian")
+        self.assertEqual(self.fake.agent["initial_greeting"], "John's office, this is Julian.")
+        self.assertEqual(self.fake.agent["system_prompt"], "Ask Massimo for help.")
+        self.assertEqual(CS.current(self.db)["version"], 1)  # no new version: only the names changed
+        self.assertTrue(self.db.one("SELECT 1 FROM audit_log WHERE action='call_script.names'"))
+
+    def test_refill_failure_is_reported_not_fatal(self):
+        CS.publish(self.db, self.cfg, {"initial_greeting": "This is {voice}.", "system_prompt": "x"}, "", "a")
+        self.fake.fail = True
+        self.cfg.voice_name = "Julian"
+        self.assertIn("couldn't be updated", CS.refill_names(self.db, self.cfg, "a"))

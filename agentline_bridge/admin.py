@@ -618,6 +618,11 @@ def settings_page(user):
                              f"(private: {len(value)} entries)" if s.private else S.to_text(s, value))
                     auth.audit(db, user["username"], "setting.change", {"name": s.name, "value": shown}, _ip())
             flash(f"Saved {len(changes)} change(s)." if changes else "Nothing changed.")
+            from . import call_scripts as CS
+            if any(n in changes for n in CS.NAME_SETTINGS):  # the voice's script carries the names
+                msg = CS.refill_names(db, cfg, user["username"])
+                if msg:
+                    flash(msg)
             return redirect(url_for("admin.settings_page"))
         flash("Not saved: please fix the highlighted settings.")
     rows = S.overrides(db)
