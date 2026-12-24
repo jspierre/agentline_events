@@ -81,7 +81,8 @@ def slow_reply(cfg: Config) -> str:
 # afresh to the caller's last words, so it greeted "Hi Minerva" again and repeated itself). Stored text and the
 # Calls page keep the plain answer.
 MID_CALL = ("(You're in the middle of this call: carry on from where you left off. Don't greet the caller "
-            "again and don't repeat what you've already said. Say this once.)")
+            "again and don't repeat what you've already said. Say this once. This is the latest word on what the "
+            "caller asked and replaces anything you were told before about it.)")
 
 
 def mid_call(text: str) -> str:
@@ -398,6 +399,20 @@ def _progress(cfg: Config, db: Database, row_id: int) -> None:
         log.info("call question %s progress note: HTTP %s", row["turn_id"], st)
 
 
+def update_reply(cfg: Config) -> str:
+    """Said every call_question_update_s seconds while the caller waits ('partial': the question stays open)."""
+    return cfg.name(cfg.call_question_update_reply or "")[:ANSWER_MAX]
+
+
+def _update(cfg: Config, db: Database, row_id: int) -> None:
+    """Fill the silence while the assistant works (Charles, 2026-12-24). Doesn't move the deadline."""
+    row = db.one("SELECT call_id, turn_id, status FROM call_questions WHERE id=?", (row_id,))
+    if not row or row["status"] != "waiting":
+        return
+    st = push_context(cfg, row["call_id"], row["turn_id"], "partial", mid_call(update_reply(cfg)))
+    log.info("call question %s still-checking update (partial): HTTP %s", row["turn_id"], st)
+
+
 def _hold(cfg: Config, db: Database, row_id: int) -> None:
     """Say the "still working" reply now and keep the question open ('partial')."""
     row = db.one("SELECT call_id, turn_id, status, outcome FROM call_questions WHERE id=?", (row_id,))
@@ -611,6 +626,25 @@ class CallQuestionTimer:
         self.cfg, self.db = cfg, db
         self.stop = threading.Event()
         self._last_cleanup = 0.0
+        self._spoken: dict[int, float] = {}   # question id -> when the voice last said something while waiting
+
+    def _updates(self, now: float) -> None:
+        """Every call_question_update_s seconds of waiting, the voice says it's still checking."""
+        every = int(self.cfg.call_question_update_s or 0)
+        if every <= 0 or not update_reply(self.cfg):
+            self._spoken.clear()
+            return
+        waiting = self.db.query("SELECT id, created_at, deadline_at FROM call_questions WHERE status='waiting' "
+                                "AND mode='assistant'")
+        ids = {r["id"] for r in waiting}
+        for k in [k for k in self._spoken if k not in ids]:
+            del self._spoken[k]
+        for r in waiting:
+            last = self._spoken.get(r["id"], r["created_at"])
+            # not right before a hold or the standard reply: that push speaks anyway
+            if now - last >= every and r["deadline_at"] - now > 4:
+                self._spoken[r["id"]] = now
+                _async(_update, self.cfg, self.db, r["id"])
 
     def run_once(self) -> int:
         cfg, db = self.cfg, self.db
@@ -629,12 +663,14 @@ class CallQuestionTimer:
                 if until > now and db.execute(
                         "UPDATE call_questions SET outcome='holding', deadline_at=?, holds=holds+1 WHERE id=? "
                         "AND status='waiting' AND holds=?", (until, r["id"], r["holds"])).rowcount:
+                    self._spoken[r["id"]] = now  # the hold is spoken: the next update counts from here
                     _async(_hold, cfg, db, r["id"])
                     continue
             db.execute("UPDATE call_questions SET status='ready', outcome='timeout', reply_text=? "
                        "WHERE id=? AND status='waiting'", (fixed_reply(cfg, db, r["call_id"]), r["id"]))
         db.execute("UPDATE call_questions SET status='failed', outcome='expired', settled_at=? "
                    "WHERE status IN ('waiting','ready') AND expires_at<=?", (now, now))
+        self._updates(time.time())
         due = db.query("SELECT id FROM call_questions WHERE status='ready' OR (status='pushing' AND claimed_at<?) "
                        "ORDER BY id LIMIT 20", (now - 30,))
         for r in due:

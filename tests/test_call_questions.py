@@ -685,3 +685,42 @@ class TranscriptForAssistant(unittest.TestCase):
         out = Q._transcript(long)
         self.assertTrue(out[-1]["text"].startswith("line 39"))  # the newest survive the size limit
         self.assertLessEqual(sum(len(t["text"]) for t in out), Q.TRANSCRIPT_CHARS)
+
+
+class StillChecking(Assistant):
+    """Charles, 2026-12-24: 20-40 s of silence while the assistant worked. The voice now says it's still
+    checking every call_question_update_s seconds."""
+
+    def updates(self):
+        return [p for p in self.al.pushes if p[2] == "partial" and p[3] == Q.update_reply(self.cfg)]
+
+    def test_update_every_few_seconds_while_waiting(self):
+        S.put(self.cfg, self.db, "call_question_wait_s", 40, "test")
+        row = self.ask()
+        self.timer.run_once()
+        self.assertEqual(self.updates(), [])  # not at once
+        self.db.execute("UPDATE call_questions SET created_at=created_at-13 WHERE id=?", (row["id"],))
+        self.timer.run_once()
+        self.assertTrue(self.wait_for(lambda: len(self.updates()) == 1))
+        self.timer.run_once()
+        time.sleep(0.2)
+        self.assertEqual(len(self.updates()), 1)  # not again until another interval passes
+        self.assertEqual(self.row()["deadline_at"], row["deadline_at"])  # the wait isn't extended
+        self.assertIn("still checking", self.updates()[0][3])
+
+    def test_no_update_when_off_or_right_before_the_deadline(self):
+        S.put(self.cfg, self.db, "call_question_update_s", 0, "test")
+        row = self.ask()
+        self.db.execute("UPDATE call_questions SET created_at=created_at-30 WHERE id=?", (row["id"],))
+        self.timer.run_once()
+        time.sleep(0.2)
+        self.assertEqual(self.updates(), [])
+        S.put(self.cfg, self.db, "call_question_update_s", 12, "test")
+        self.db.execute("UPDATE call_questions SET deadline_at=? WHERE id=?", (int(time.time()) + 2, row["id"]))
+        self.timer.run_once()
+        time.sleep(0.2)
+        self.assertEqual(self.updates(), [])
+
+    def test_answer_carries_the_latest_word_note(self):
+        self.assertIn("replaces anything you were told before", Q.MID_CALL)
+        self.assertNotIn("Don't say it's done", self.cfg.call_question_slow_reply)

@@ -72,8 +72,12 @@ class Config:
         "message so {owner} can call back.")
     # When the assistant is asked but too slow (John, 2026-12-15: a booking took 41 s and missed the wait)
     call_question_slow_reply: str = (
-        "It's still being worked on and will take one more moment. Ask them to hold on briefly. Don't say it's "
-        "done until you're told it is.")
+        "It's still being worked on and will take one more moment. Ask them to hold on briefly.")
+    # Spoken while the caller waits, every call_question_update_s seconds (Charles, 2026-12-24: 20-40 s of dead
+    # silence after "let me check that"). 0: off.
+    call_question_update_s: int = 12
+    call_question_update_reply: str = (
+        "Tell the caller in a few words that you're still checking and thank them for holding. Nothing else.")
     call_question_who: str = "active"          # active | everyone
     call_question_wait_s: int = 30
     # Holds per question while the assistant is still working, each one more wait (John, 2026-12-22: ChatGPT

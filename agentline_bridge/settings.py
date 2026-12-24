@@ -119,6 +119,14 @@ SETTINGS: list[Setting] = [
                  "answer in that time is said at once. This repeats up to the number of holds set below, then "
                  "the standard reply. An answer that comes even later is still given to the voice for the rest "
                  "of the call."),
+    Setting("call_question_update_s", "int", "While the caller waits, say something every", min=0, max=40,
+            unit="seconds",
+            help="So the caller doesn't sit in silence while {assistant} works: the voice says the next setting "
+                 "(e.g. \"Still checking, thanks for holding\") this often until the answer comes. 0: off (silence "
+                 "until the answer or a hold). AgentLine's voice doesn't fill the wait by itself."),
+    Setting("call_question_update_reply", "voice", "What the voice says while the caller waits",
+            help="An instruction for the voice, not words it reads out. Keep it short: it's said every few "
+                 "seconds while {assistant} works."),
     Setting("call_question_who", "choice", "Whose questions go to {assistant}", choices={"active": "Only callers whose number belongs to an Active contact (and you)",
                      "everyone": "Every caller"},
             help="Others get the standard reply. Caller ID can be faked, so {assistant}'s answers are checked "
@@ -444,7 +452,8 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ("Calls", [
         ("Incoming calls", ["call_routing", "call_email_to"]),
         ("Questions during calls", ["call_question_mode", "call_question_reply", "call_out_question_reply",
-                                    "call_question_slow_reply",
+                                    "call_question_slow_reply", "call_question_update_s",
+                                    "call_question_update_reply",
                                     "call_question_who", "call_question_wait_s", "call_question_holds",
                                     "call_question_max_per_call"]),
         ("Outgoing calls", ["outgoing_calls_enabled", "call_out_routing", "call_out_per_day", "call_out_daily_cap",

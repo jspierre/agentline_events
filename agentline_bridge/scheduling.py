@@ -148,7 +148,10 @@ def rules_for(db: Database, cfg: Config, contact_id, phone=None) -> dict:
                     "can split or garble words, so read the lines together. Ask again only if it's truly unclear "
                     "which time they picked, and don't add conditions that aren't in the rules. Conditions in the "
                     "rules (holidays, being out of town and the like) are for you to check in the calendar before "
-                    "you offer a time, never to ask the person about: offer only times that already pass them."}
+                    "you offer a time, never to ask the person about: offer only times that already pass them. "
+                    "On a phone call, answer the voice with plain facts to say (the open times; then, once you've "
+                    "booked, \"It's booked: Monday at 3 PM\"). Don't send it instructions like \"don't confirm "
+                    "until...\": the voice remembers them and may tell the caller it isn't confirmed after it is."}
     if booking_only(cfg, c):
         out["bookingOnly"] = True
         out["bookingOnlyNote"] = BOOKING_ONLY_NOTE

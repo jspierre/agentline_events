@@ -227,6 +227,13 @@ text or call whatever their status or whether they're in the contacts, unless bl
   Settings now republishes the call script to AgentLine with the new names (audit `call_script.names`); before,
   the voice kept the old names and was told to wait for an assistant its script didn't name, and it gave up
   on the caller within seconds. Late answers are kept as "[too late] ..." in call_questions.answer.
+- v0.30.2 (Charles's booked test call, 2026-12-24): the voice said "let me check that" and then nothing for
+  20-40 s (AgentLine's voice doesn't fill the wait itself, whatever the v0.29.1 note said). The worker now
+  pushes a 'partial' "still checking" line every call_question_update_s seconds (12) while a question waits,
+  not within 4 s of a hold or the standard reply; the deadline is unchanged. After booking, the voice said
+  "that's booked" and then "I don't have confirmation that it's completed": earlier lines ("Don't say it's done
+  until you're told it is" in the hold reply, and the assistant's own "do not confirm a booking until...")
+  stayed with the voice. Those are gone or discouraged, and MID_CALL now says each push replaces earlier ones.
 
 ## Outgoing calls (v0.17.0+)
 

@@ -293,6 +293,13 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   or owner) republishes the phone voice's script to AgentLine with the new names; before, AgentLine kept the
   old names until the script was published again by hand. An answer the assistant gives after a call ended is
   kept on the call question (marked "[too late]") so it can be read later. No migration.
+- v0.30.2: no more dead silence while the assistant works on a call. New settings "While the caller waits, say
+  something every" (default 12 seconds; 0 = off) and "What the voice says while the caller waits": the voice
+  tells the caller it's still checking until the answer comes (the wait itself isn't extended). The "still
+  working" hold no longer tells the voice "don't say it's done", every answer tells the voice it replaces what it
+  was told before, and the booking rules ask the assistant to answer calls with plain facts ("It's booked:
+  Monday at 3 PM"). On Charles's test call the voice said "booked" and then "I don't have confirmation". No
+  migration.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens
