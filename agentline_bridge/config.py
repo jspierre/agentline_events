@@ -158,6 +158,10 @@ class Config:
     # for contacts allowed private details; it offers times, never the rules; the owner is told of each.
     scheduling_enabled: bool = False
     scheduling_rules: str = ""
+    # Open booking (John, 2026-12-24): anyone may book by text or call, whatever their status or whether they
+    # are in the contacts; only Drop (blocked) contacts can't. Replies to them only within the window below.
+    scheduling_open: bool = False
+    scheduling_open_reply_h: int = 24
     optout_notify_email: bool = True
     balance_warn_below: float = 5.0            # dashboard warning (John, 2026-12-12)
     balance_cache_s: int = 300

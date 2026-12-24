@@ -280,6 +280,14 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   carry on from where it left off, without greeting the caller again or repeating itself. The built-in Call
   script drops its "say you're still looking every 10 seconds" step (AgentLine already does that) and adds:
   say each answer once, and read dates and times back exactly. No migration.
+- v0.30.0: open booking for businesses. New setting "Anyone can make an appointment with me" (System settings >
+  Appointments, a new section apart from Private details; off by default). When on, Dante may book for anyone
+  who texts or calls, whatever their contact status and whether or not they're in the contacts; only Drop
+  contacts can't (Drop is now labelled "Drop (blocked)"). Their texts reach Dante marked "booking only" instead of
+  being held (new people still get an approval request), Dante's replies to them go out without approval for 24
+  hours after they last got in touch ("Booking replies allowed for", Advanced), and their phone questions reach
+  Dante. Someone not in the contacts is booked by phone number and becomes a Pending contact. Private-detail
+  checks still apply. No migration.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

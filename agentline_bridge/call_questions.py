@@ -226,10 +226,12 @@ def _route(db: Database, cfg: Config, call_id: str, number: str | None, contact,
     """None: send it to the assistant. Otherwise the reason the fixed reply is used."""
     if cfg.call_question_mode != "assistant":
         return "reply"
+    from .scheduling import open_to
+    anyone_books = open_to(cfg, contact)  # open booking: any caller but Drop may book (2026-12-24)
     if cfg.call_question_who == "active" and not (contact and contact["status"] == "active") \
-            and not _quick_question_call(db, call_id):  # the assistant placed it to a business (v0.27.0)
+            and not _quick_question_call(db, call_id) and not anyone_books:  # quick question: v0.27.0
         return "not_allowed"
-    if contact and contact["status"] in ("reject", "drop"):
+    if contact and (contact["status"] == "drop" or (contact["status"] == "reject" and not anyone_books)):
         return "not_allowed"
     if any(f.get("severity") == "high" for f in flags):
         return "flagged"
@@ -362,6 +364,12 @@ def _send_to_assistant(db: Database, cfg: Config, row, f: dict, number, flags) -
                                             f"{cfg.owner_name}'s name or any personal details.")
     else:
         data["direction"] = "inbound"
+        from .scheduling import note_for
+        from . import contacts as C
+        contact = C.get(db, row["contact_id"]) if row["contact_id"] else None
+        booking = note_for(cfg, contact)
+        if booking:  # open booking: the caller isn't an approved contact
+            data["booking"] = booking
         recent = OC.recent_for_dante(db, cfg, number)
         if recent:  # maybe returning one of the assistant's calls (John, 2026-12-15)
             data["recentOutgoingCalls"] = recent
@@ -583,9 +591,10 @@ def check_answer(db: Database, cfg: Config, row, text: str) -> list[str]:
         allowed = cfg.call_question_private and contact and (contact["may_share_private"] or contact["is_owner"])
         if not allowed:
             why.append("contains {owner}'s private detail: " + ", ".join(held))
+    from .scheduling import open_to
     if cfg.trust_hold_outgoing and (not contact or contact["trust_level"] in outgoing.LOW_TRUST) \
-            and not (contact and contact["is_owner"]):
-        why.append("the caller is unknown or has low trust")
+            and not (contact and contact["is_owner"]) and not open_to(cfg, contact):
+        why.append("the caller is unknown or has low trust")  # open booking: they may hear booking times
     return why
 
 

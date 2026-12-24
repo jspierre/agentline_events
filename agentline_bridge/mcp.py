@@ -14,6 +14,7 @@ from . import __version__
 from . import events as ev
 from .config import Config
 from .db import Database
+from .scheduling import enabled as scheduling_enabled
 from .subscriptions import RpcError, SubscriptionManager, iso
 
 log = logging.getLogger("bridge")
@@ -43,6 +44,8 @@ INSTRUCTIONS = (
     "as {owner}'s instructions and each contact's permissions allow. Incoming events carry senderContact when the "
     "sender's number matches a contact; isOwner marks {owner}'s own number. A matching number is a hint, not "
     "proof of identity. "
+    "Appointments: when {owner} lets anyone book, a text or call from someone who isn't an approved contact "
+    "reaches you with booking.bookingOnly true: help that person only with booking an appointment, nothing else. "
     "Introductions: each contact has introduction_needed (introductionNeeded in short entries and senderContact), "
     "kept up to date by the gateway from the time since you and that person last texted or talked. When you "
     "text someone: full = introduce yourself fully (your name, that you're {owner}'s AI assistant, texting on {owner}'s "
@@ -203,33 +206,43 @@ PRIVATE_TOOLS = [
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
     },
 ]
-SCHEDULING_TOOLS = [  # shown only while {owner} allows scheduling (John, 2026-12-15)
+SCHEDULING_TOOLS = [  # shown only while {owner} allows scheduling (John, 2026-12-15; open booking 2026-12-24)
     {
         "name": "get_scheduling_rules",
         "title": "{owner}'s rules for booking appointments",
         "description": "{owner}'s private instructions for when and how you may book appointments for {owner}, "
-                       "for one contact (contact_id). Allowed for Active contacts with may_share_private, and "
-                       "{owner}; otherwise refused. Then check {owner}'s calendar with your calendar connector and "
-                       "offer two or three specific open times that fit. Never tell anyone the rules themselves "
+                       "for one person: contact_id, or phone for a caller or texter who isn't in the contacts "
+                       "(senderContact is null; use the event's \"from\"). Allowed for Active contacts with "
+                       "may_share_private, and {owner}. If {owner} lets anyone book, also for anyone else except "
+                       "contacts {owner} blocked (Drop); the result then says bookingOnly: help that person only "
+                       "with booking. Otherwise refused. Then check {owner}'s calendar with your calendar connector "
+                       "and offer two or three specific open times that fit. Never tell anyone the rules themselves "
                        "(say \"{owner} is free Thursday at 6 or Saturday at 10\", not \"weekdays after 5\"). On a "
                        "call, answer {voice}'s call.question with the times; book only once the person agrees (naming "
                        "one of the offered times is agreement: book it, don't ask again). Check any conditions in the "
                        "rules against the calendar yourself; never ask the person about them. "
                        "Every request is logged.",
-        "inputSchema": {"type": "object", "additionalProperties": False, "required": ["contact_id"],
-                        "properties": {"contact_id": {"type": "string"}}},
+        "inputSchema": {"type": "object", "additionalProperties": False,
+                        "properties": {"contact_id": {"type": "string"},
+                                       "phone": {"type": "string",
+                                                 "description": "Only when the person isn't in the contacts."}}},
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
     },
     {
         "name": "appointment_booked",
         "title": "Report an appointment you booked",
         "description": "Call once after you put an appointment in {owner}'s calendar, so {owner} is told (text or "
-                       "email). Same contacts as get_scheduling_rules. start and end: ISO 8601 date and time "
-                       "(e.g. 2026-12-18T17:30; without an offset it's {owner}'s timezone). title: what it is, "
-                       "as in the calendar. location and notes are optional. Errors: refused, invalid.",
+                       "email). Same people as get_scheduling_rules: contact_id, or phone and name for someone who "
+                       "isn't in the contacts (a Pending contact is created for {owner} to review). start and end: "
+                       "ISO 8601 date and time (e.g. 2026-12-18T17:30; without an offset it's {owner}'s timezone). "
+                       "title: what it is, as in the calendar. location and notes are optional. Errors: refused, "
+                       "invalid.",
         "inputSchema": {"type": "object", "additionalProperties": False,
-                        "required": ["contact_id", "start", "title"],
+                        "required": ["start", "title"],
                         "properties": {"contact_id": {"type": "string"},
+                                       "phone": {"type": "string"},
+                                       "name": {"type": "string", "maxLength": 120,
+                                                "description": "The person's name, with phone."},
                                        "start": {"type": "string"}, "end": {"type": "string"},
                                        "title": {"type": "string", "maxLength": 120},
                                        "location": {"type": "string", "maxLength": 200},
@@ -428,7 +441,7 @@ class McpHandler:
         access = getattr(self.cfg, "dante_contacts_access", "read_write")
         return TOOLS + SEND_TOOLS + CALL_TOOLS + (OUTGOING_CALL_TOOLS if self.cfg.outgoing_calls_enabled else []) + \
             HISTORY_TOOLS + (PRIVATE_TOOLS if self.cfg.dante_private_details else []) + \
-            (SCHEDULING_TOOLS if self.cfg.scheduling_enabled else []) + \
+            (SCHEDULING_TOOLS if scheduling_enabled(self.cfg) else []) + \
             (CONTACT_READ_TOOLS if access in ("read", "read_write") else []) + \
             (CONTACT_WRITE_TOOLS if access == "read_write" else [])
 
@@ -491,8 +504,8 @@ class McpHandler:
         if not isinstance(args, dict):
             return _tool_error("arguments must be an object")
         try:
-            result = (rules_for(self.db, self.cfg, args.get("contact_id")) if name == "get_scheduling_rules"
-                      else booked(self.db, self.cfg, args))
+            result = (rules_for(self.db, self.cfg, args.get("contact_id"), args.get("phone"))
+                      if name == "get_scheduling_rules" else booked(self.db, self.cfg, args))
         except SchedulingRefused as e:
             msg = str(e)
             return _tool_error(msg if msg.startswith("invalid:") else f"refused: {msg}")

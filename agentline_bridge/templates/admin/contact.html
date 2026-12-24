@@ -8,7 +8,7 @@
 {% if approval %}<div class="card pending"><h2>Waiting for your approval</h2>
 <p>{{ {'join':'Asked to join','inbound':'Texted ' ~ assistant ~ ' for the first time','outbound':assistant ~ ' wants to text them'}.get(approval.reason, approval.reason) }}
 · since {{ approval.created_at|ts }} · text code <span class="mono">{{ approval.code }}</span></p>
-{% for st, label in [('active','Approve'),('reject','Reject'),('drop','Drop')] %}<form class="inline" method="post" action="{{ url_for('admin.contact_status', contact_id=existing.id) }}">
+{% for st, label in [('active','Approve'),('reject','Reject'),('drop','Drop (block)')] %}<form class="inline" method="post" action="{{ url_for('admin.contact_status', contact_id=existing.id) }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="{{ st }}"><button{{ ' class=primary' if st=='active' }}>{{ label }}</button></form> {% endfor %}
 {% if held %}<h2>Held messages</h2><table><tr><th>When</th><th>Direction</th><th>Text (from outside: untrusted)</th></tr>
 {% for h in held %}<tr><td>{{ h.created_at|ts }}</td><td>{{ 'from them' if h.direction=='in' else 'from ' ~ assistant }}</td><td class="small">{{ h.body }}</td></tr>{% endfor %}</table>{% endif %}
@@ -83,8 +83,9 @@ what you'd be fine telling anyone who calls from these numbers. {{ assistant }} 
 <label for="status">Status</label><select id="status" name="status">
 {% for st in mod.STATUSES %}<option value="{{ st }}" {{ 'selected' if (c.status or 'active')==st }}>{{ mod.STATUS_LABELS[st] }}</option>{% endfor %}</select>
 <p class="muted small">Active: texts flow. Pending: held until you decide. Reject: {{ assistant }} can't text them; their texts and
-calls get the "restricted" reply. Drop: {{ assistant }} can't text them; their texts are only logged and calls are hung up.
-OPT OUT: no texts either way (calls unaffected). Changing a Pending contact here works like replying to the approval text.</p>
+calls get the "restricted" reply. Drop (blocked): {{ assistant }} can't text them; their texts are only logged and calls are hung up.
+OPT OUT: no texts either way (calls unaffected).{% if open_booking %} Anyone can book appointments with you (System
+settings &gt; Appointments), whatever the status: only Drop blocks it.{% endif %} Changing a Pending contact here works like replying to the approval text.</p>
 <label class="check"><input type="checkbox" name="may_text" {{ 'checked' if c.may_text }}> {{ assistant }} may text them</label>
 <label class="check"><input type="checkbox" name="may_call" {{ 'checked' if c.may_call }}> {{ assistant }} may call them</label>
 <label class="check"><input type="checkbox" name="may_share_private" {{ 'checked' if c.may_share_private }}> {{ assistant }} may share your private details with them</label>

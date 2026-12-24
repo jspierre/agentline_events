@@ -194,6 +194,25 @@ def _sender_contact(db: Database, cfg: Config, phone):
         return None
 
 
+def _mark_booking_only(db: Database, cfg: Config, data: dict) -> None:
+    """Open booking: an event that reached the assistant only because anyone may book says so (2026-12-24)."""
+    try:
+        from . import contacts, gatekeeper
+        from .scheduling import note_for
+        frm = data.get("from")
+        if not isinstance(frm, str) or not frm:
+            return
+        try:
+            contact = gatekeeper.contact_for_number(db, cfg, contacts.normalize_phone(frm, cfg.default_country_code))
+        except contacts.ContactError:
+            return
+        note = note_for(cfg, contact)
+        if note:
+            data["booking"] = note
+    except Exception:
+        log.exception("booking-only check failed")
+
+
 def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote: str) -> tuple[int, dict]:
     """Returns (http_status, json_body). 2xx only after durable acceptance."""
     h = {k.lower(): v for k, v in headers.items()}
@@ -311,6 +330,8 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
             log.info("agentline webhook type=%s provider_id=%s -> %s", etype, eid, outcome)
             return 200, {"ok": True, "duplicate": dup}
     data["senderContact"] = _sender_contact(db, cfg, data.get("from"))
+    if cfg.scheduling_open and data.get("direction") != "outbound":
+        _mark_booking_only(db, cfg, data)
     if name in ("sms.received", "call.completed"):
         incoming.annotate(db, cfg, name, data)
         if not prior and incoming.handle_flagged(db, cfg, name=name, data=data, eid=eid, occurred=occurred):

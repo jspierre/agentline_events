@@ -181,6 +181,19 @@ SETTINGS: list[Setting] = [
                  "contacts you marked \"may share private details\", and for you. {assistant} offers specific open "
                  "times and never tells anyone the instructions below. You get a text or email for each booking "
                  "(by \"How to tell you about approvals\"), and it's in the audit log."),
+    Setting("scheduling_open", "bool", "Anyone can make an appointment with me",
+            help="For a business: {assistant} may book an appointment for anyone who texts or calls, whatever their "
+                 "contact status (Pending, Reject, OPT OUT by phone only) and whether or not they're in your "
+                 "contacts. Only contacts set to Drop (blocked) can't. Their texts reach {assistant} marked "
+                 "\"booking only\" instead of waiting for your approval (you're still asked to approve new people "
+                 "as usual), {assistant}'s replies to them go out without approval, and their questions on calls "
+                 "reach {assistant}. {assistant} is told to help them only with booking. Private-detail checks "
+                 "still apply. Works with or without the setting above."),
+    Setting("scheduling_open_reply_h", "int", "Booking replies allowed for", min=1, max=168, unit="hours",
+            advanced=True,
+            help="With \"Anyone can make an appointment with me\": {assistant} may text someone who isn't an "
+                 "approved contact only this long after they last texted or called. After that, texts to them wait "
+                 "for your approval as usual."),
     Setting("scheduling_rules", "notes", "Instructions for scheduling", optional=True, private=True,
             help="When and how {assistant} may book you, e.g. \"Any weekday after 5pm; weekends in any open "
                  "timeslot. 30 minutes unless they ask for longer. Never before 9am.\" Up to 1000 characters."),
@@ -448,9 +461,8 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
                       "dante_may_edit_permissions", "default_country_code", "contacts_search_limit"]),
         ("Introductions", ["introduction_default", "introduction_full_days", "introduction_short_days"]),
         ("Trust", ["trust_hold_outgoing", "trust_hold_flagged", "trust_raise_on_approve"]),
-        ("Private details", ["private_hold", "private_block", "dante_private_details", "call_question_private",
-                             "scheduling_enabled",
-                             "scheduling_rules"]),
+        ("Private details", ["private_hold", "private_block", "dante_private_details", "call_question_private"]),
+        ("Appointments", ["scheduling_enabled", "scheduling_open", "scheduling_rules", "scheduling_open_reply_h"]),
     ]),
     ("Connections", [
         ("AgentLine", ["agentline_webhook_enabled", "balance_warn_below", "agentline_dashboard_url", "balance_cache_s",

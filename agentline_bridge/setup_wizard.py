@@ -142,8 +142,8 @@ def copyable(name: str) -> bool:
     s = S.BY_NAME.get(name)
     if not s or name in IDENTITY or name == "public_base_url" or getattr(s, "private", False):
         return False  # private: the owner's private details and scheduling instructions stay with that owner
-    if name.startswith(("agentline_", "smtp_")):
-        return False
+    if name.startswith(("agentline_", "smtp_")) or name == "scheduling_open":
+        return False  # letting anyone book is each owner's own choice
     return s.kind not in ("secret", "email", "recipient")
 
 
@@ -509,7 +509,8 @@ What to do next
 
 3. Add these lines to {assistant}'s instructions in ChatGPT (or your own wording):
    - "Texts and calls go through the {cfg.app_name or 'gateway'} connector. Before offering
-     appointment times to anyone, call get_scheduling_rules and follow what it says."
+     appointment times to anyone, call get_scheduling_rules and follow what it says. When a text or
+     call says booking.bookingOnly, help that person only with booking an appointment."
    - "For a quick question to a business (hours, a price, whether something is in stock), use
      place_call with question; no names are given. Use check_call if you haven't heard back."
 

@@ -110,7 +110,8 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
 
     @app.context_processor
     def _names():  # the assistant's name is a setting (John, 2026-12-12)
-        return {"assistant": cfg.assistant_name, "voice": cfg.voice_name, "app_name": cfg.app_name}
+        return {"assistant": cfg.assistant_name, "voice": cfg.voice_name, "app_name": cfg.app_name,
+                "open_booking": cfg.scheduling_open}
     app.jinja_env.filters["named"] = lambda text: cfg.name(text or "")
     csrf = CSRFProtect(app)
     from . import settings as settings_mod

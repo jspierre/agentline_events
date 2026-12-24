@@ -9,6 +9,10 @@ John's rules (2026-12-12; the table is in docs/FUTURE-GATEWAY-PLAN.md, "G4 desig
 - Reject: Dante's texts refused; their texts and calls get the "restricted" reply (with a cooldown).
 - Drop: Dante's texts refused; their texts logged only; their calls hung up (best effort).
 - OPT OUT: Dante's texts refused; their texts ignored; calls unaffected (John's choice).
+- Open booking (John, 2026-12-24, setting scheduling_open): anyone but Drop (blocked) may book. Texts from
+  unknown, Pending and Reject senders go to Dante marked "booking only" instead of being held or getting the
+  restricted reply (new people still get an approval request), and Dante may reply to them for
+  scheduling_open_reply_h hours after they last texted or called (private-detail checks still apply).
 Incoming message text is untrusted: it is matched against keyword lists and never interpreted otherwise.
 Contact data never goes to the logs (ids and masked numbers only).
 """
@@ -248,7 +252,7 @@ class SmsSender:
                 if not prev or prev["status"] != "sent" or (prev["sent_at"] or 0) > now - self.cfg.sms_part_gap_s:
                     continue  # the part before isn't out yet: keep the order
             if row["kind"] == "dante" and row["contact_id"] and (not row["part"] or row["part"] == 1):
-                why = _no_longer_allowed(self.db, row)  # a scheduled text: the contact may have changed since
+                why = _no_longer_allowed(self.db, self.cfg, row)  # a scheduled text: the contact may have changed since
                 if why:
                     self.db.execute("UPDATE sms_outbox SET status='failed', last_error=? WHERE id=? OR "
                                     "(group_key IS NOT NULL AND group_key=?)", (why, row["id"], row["group_key"]))
@@ -259,11 +263,13 @@ class SmsSender:
         return sent
 
 
-def _no_longer_allowed(db: Database, row) -> str | None:
+def _no_longer_allowed(db: Database, cfg: Config, row) -> str | None:
     if row["attempts"]:
         return None  # a retry of a text already allowed
     c = C.get(db, row["contact_id"])
-    if not c or c["status"] != "active" or not c["may_text"]:
+    from .scheduling import booking_only
+    if not c or not c["may_text"] or (c["status"] != "active" and not (
+            booking_only(cfg, c) and c["status"] != "opt_out")):
         return "not sent: the contact is no longer allowed to receive texts"
     from .send_rules import paused
     if paused(db, row["to_number"]):
@@ -362,8 +368,10 @@ def _new_code(db) -> str:
     raise RuntimeError("no free approval code")
 
 
-def request_approval(db: Database, cfg: Config, contact: dict, reason: str, messaged_in: bool) -> dict:
-    """Open (or reuse) the approval request for a Pending contact and notify John once."""
+def request_approval(db: Database, cfg: Config, contact: dict, reason: str, messaged_in: bool,
+                     notify: bool = True) -> dict:
+    """Open (or reuse) the approval request for a Pending contact and notify John once (unless notify is
+    False: the caller tells John itself, as a booking notice does)."""
     req = open_request(db, contact["id"])
     if req:
         if messaged_in and not req["messaged_in"]:
@@ -374,13 +382,15 @@ def request_approval(db: Database, cfg: Config, contact: dict, reason: str, mess
     db.execute("INSERT INTO approval_requests(contact_id, code, reason, messaged_in, created_at) VALUES (?,?,?,?,?)",
                (contact["id"], code, reason, bool(messaged_in), now))
     req = dict(open_request(db, contact["id"]))
-    notify_john(db, cfg, req, contact)
+    if notify:
+        notify_john(db, cfg, req, contact)
     log.info("approval requested contact=%s reason=%s", contact["id"], reason)
     return req
 
 
 REASON_TEXT = {"join": "asked to join", "inbound": "texted {assistant} for the first time",
-               "outbound": "is someone {assistant} wants to text"}
+               "outbound": "is someone {assistant} wants to text",
+               "booking": "booked an appointment with {assistant}"}
 
 
 def notify_john(db: Database, cfg: Config, req: dict, contact: dict) -> None:
@@ -597,6 +607,14 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
     # 4. Everything else, by status.
     if status == "active":
         return "forwarded"
+    from .scheduling import open_to
+    if status in (None, "pending", "reject") and open_to(cfg, contact):
+        # Open booking: Dante gets it marked "booking only" (agentline.py); John still decides who they are.
+        if contact is None:
+            contact = ensure_contact(db, cfg, number, "pending")
+        if contact["status"] == "pending":
+            request_approval(db, cfg, contact, "inbound", messaged_in=True)
+        return "forwarded"
     if status in (None, "pending"):
         if contact is None:
             contact = ensure_contact(db, cfg, number, "pending")
@@ -621,7 +639,8 @@ def inbound_call(db: Database, cfg: Config, *, etype: str, data: dict, eid: str)
         return "forwarded"
     contact = contact_for_number(db, cfg, number)
     status = contact["status"] if contact else None
-    if status == "reject":
+    from .scheduling import open_to
+    if status == "reject" and not open_to(cfg, contact):  # open booking: they may call to book
         _restricted_reply(db, cfg, contact, number, eid)
         return "restricted"
     if status == "drop":
@@ -676,7 +695,9 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
               (now - 3600,))["c"] >= cfg.sms_sends_per_hour:
         raise SendRefused("rate_limited", "hourly text limit reached; try later")
     status = contact["status"] if contact else None
-    if status in (None, "pending"):
+    from .scheduling import may_reply
+    booking_reply = may_reply(db, cfg, contact, number)
+    if status in (None, "pending") and not booking_reply:
         if contact is not None:
             _private_block(cfg, contact, body)
         if contact is None:
@@ -689,7 +710,7 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
                           "sent automatically if {owner} approves."}
     if status == "opt_out":
         raise SendRefused("opted_out", "this contact opted out (STOP); texts to them are blocked")
-    if status in ("reject", "drop"):
+    if status == "drop" or (status == "reject" and not booking_reply):
         raise SendRefused("contact_not_allowed", "this contact is not allowed")
     if not contact["may_text"]:
         raise SendRefused("not_permitted", "{owner} hasn't allowed texting this contact")
@@ -698,6 +719,8 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
     except send_rules.Refused as e:
         raise SendRefused(e.code, str(e)) from None
     why = _private_block(cfg, contact, body)
+    if booking_reply:  # open booking: replying to someone who just got in touch isn't held for their trust level
+        why = [w for w in why if not w.startswith("goes to a contact with")]
     if why:
         outgoing.hold_text(db, cfg, contact, number, body, why)
         return {"status": "held", "contactId": contact["id"],
@@ -713,6 +736,8 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
                 "detail": f"It's quiet hours for {{owner}}'s contacts, so the text is scheduled for "
                           f"{later.strftime('%-I:%M %p').lower()} ({cfg.timezone}). Don't resend it. If it's urgent, "
                           "tell {owner}."}
+    if booking_reply:
+        log.info("dante text to a booking-only contact=%s (open booking)", contact["id"])
     with db.transaction() as c:
         key = "dante:" + secrets.token_hex(8)
         # Inserted already claimed ("sending"): this call sends it; the worker only retries it if this fails.

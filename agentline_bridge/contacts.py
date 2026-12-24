@@ -24,7 +24,7 @@ from datetime import date
 CHANNELS = ("any", "sms", "call", "email", "none")
 TRUST = ("unknown", "low", "normal", "high")
 STATUSES = ("active", "pending", "reject", "drop", "opt_out")
-STATUS_LABELS = {"active": "Active", "pending": "Pending", "reject": "Reject", "drop": "Drop", "opt_out": "OPT OUT"}
+STATUS_LABELS = {"active": "Active", "pending": "Pending", "reject": "Reject", "drop": "Drop (blocked)", "opt_out": "OPT OUT"}
 # How Dante should introduce himself to this person (John, 2026-12-13). Any conversation sets it to "none";
 # it becomes "short" and then "full" as days pass without one. "never" is John's and is left alone.
 INTRODUCTIONS = ("full", "short", "none", "never")

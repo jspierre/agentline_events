@@ -127,7 +127,7 @@ instructions.
 
 ## Appointments (v0.22.0+)
 
-Settings > Private details: "Allow Dante to schedule appointments for me" and "Instructions for scheduling"
+System settings > Appointments (Private details before v0.30.0): "Allow Dante to schedule appointments for me" and "Instructions for scheduling"
 (e.g. "Any weekday after 5pm; weekends in any open timeslot"). Off by default. Dante books in your calendar
 with his own calendar connector in ChatGPT; the gateway holds the permission and the instructions.
 - Who: Active contacts with "may share private details", and you. Anyone else is refused.
@@ -197,6 +197,30 @@ Fifth live booking (outgoing call 9, 2026-12-15 18:05): the hold worked. Dante t
 gateway pushed the partial (HTTP 200), the voice said "give me just one more second, still working on it" and kept
 waiting, and the answer settled the same turn at 50 s; the voice confirmed without the owner speaking. Confirmed:
 AgentLine's voice keeps waiting after a partial. Dante booked on the owner's first "Yes".
+
+### Open booking: anyone can book (v0.30.0)
+
+For a business. System settings > Appointments > "Anyone can make an appointment with me" (off by default;
+works with or without "Allow Dante to schedule appointments for me"). John, 2026-12-24: anyone may book by
+text or call whatever their status or whether they're in the contacts, unless blocked; Drop is the block.
+- Texts from unknown numbers, Pending and Reject contacts go to Dante (not held, no "restricted" reply) with
+  `booking: {bookingOnly: true, note}` in the event. A new number still becomes Pending with an approval
+  request, as before. Drop: texts only logged. OPT OUT: texts ignored (the carrier blocks texts to them), but
+  they can book by phone.
+- Calls: questions from any caller but Drop reach Dante (whatever "Whose questions go to Dante" says), marked
+  the same way, and answers to unknown or low-trust callers aren't refused for trust. Private-detail and
+  safety checks still apply.
+- Dante's texts to someone who isn't an approved contact go out without approval only within "Booking replies
+  allowed for" (Advanced, default 24 hours) after that person last texted or called; private details still
+  hold, trust doesn't. Otherwise the usual approval.
+- get_scheduling_rules and appointment_booked take contact_id, or phone (and name) for someone not in the
+  contacts. Booking by phone creates a Pending contact with an approval request ("booked an appointment with
+  Dante") without a separate approval text: the booking notice says "new contact" and links the contact page.
+- Dante is told (tool results, the event field, the connector instructions) to help these people only with
+  booking. The gateway can't check what his texts are about, so this relies on his instructions. Add the line
+  "When a text or call says booking.bookingOnly, help that person only with booking an appointment" to his
+  instructions in ChatGPT, and refresh the connector so he sees the new tool fields.
+- Not copied to another gateway by the guided setup.
 
 ## Outgoing calls (v0.17.0+)
 
