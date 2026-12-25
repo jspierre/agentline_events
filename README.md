@@ -300,6 +300,11 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   was told before, and the booking rules ask the assistant to answer calls with plain facts ("It's booked:
   Monday at 3 PM"). On Charles's test call the voice said "booked" and then "I don't have confirmation". No
   migration.
+- v0.30.3: subscriptions last 30 days by default instead of 3 (when ChatGPT doesn't ask for a length), so
+  the assistant has to renew them far less often. A new alert, "{assistant} isn't following outgoing calls",
+  emails you when the outgoing-call subscription has lapsed for the alert grace period (30 minutes), once the
+  assistant has used outgoing calls. Existing gateways: set "Default subscription lifetime" (System settings >
+  Subscriptions) to 2592000 seconds; it takes effect when the assistant next subscribes. No migration.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens

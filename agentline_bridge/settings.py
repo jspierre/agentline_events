@@ -354,12 +354,12 @@ SETTINGS: list[Setting] = [
     # --- Advanced -------------------------------------------------------
     Setting("public_base_url", "url", "Public address of this site", advanced=True,
             help="Used to build the MCP and webhook URLs."),
-    Setting("alerts_enabled", "bool", "Email me when something is wrong", help="The worker or web service stopping, {assistant} not subscribed to texts, events not reaching {assistant}, texts "
+    Setting("alerts_enabled", "bool", "Email me when something is wrong", help="The worker or web service stopping, {assistant} not subscribed to texts or outgoing calls, events not reaching {assistant}, texts "
                  "failing, bad webhook signatures, a low AgentLine balance, and backups failing. One email when it "
                  "starts, a reminder while it lasts, and one when it's resolved. Also listed on the dashboard."),
     Setting("alert_email_to", "recipient", "Email alerts to"),
     Setting("alert_repeat_h", "int", "Remind me while a problem lasts, every", min=1, max=168, unit="hours"),
-    Setting("alert_no_subscription_min", "int", "Alert when {assistant} has had no text subscription for",
+    Setting("alert_no_subscription_min", "int", "Alert when {assistant} has had no text or outgoing-call subscription for",
             advanced=True, min=5, max=1440, unit="minutes"),
     Setting("alert_delivery_stuck_min", "int", "Alert when an event for {assistant} is still retrying after",
             advanced=True, min=5, max=1440, unit="minutes"),

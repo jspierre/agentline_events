@@ -234,6 +234,13 @@ text or call whatever their status or whether they're in the contacts, unless bl
   "that's booked" and then "I don't have confirmation that it's completed": earlier lines ("Don't say it's done
   until you're told it is" in the hold reply, and the assistant's own "do not confirm a booking until...")
   stayed with the voice. Those are gone or discouraged, and MID_CALL now says each push replaces earlier ones.
+- v0.30.3 (2026-12-25): John's call.outgoing subscription expired at 10:32 (3-day lease from its last
+  refresh on 12-22, not renewed); Dante re-subscribed at 15:14. Nothing warned about it: the subscription alert
+  covered sms.received only. AlertChecker.subscription now also raises `no_outgoing_subscription` when
+  call.outgoing has had no active subscription for alert_no_subscription_min, only if a call.outgoing
+  subscription or an outgoing call has ever existed. Default lease (subscription_default_ttl_s, config and
+  bridge.env.example) is now 30 days; both gateways' saved setting set to 2592000. If ChatGPT passes its own
+  ttlMs, that still wins (up to subscription_max_ttl_s).
 
 ## Outgoing calls (v0.17.0+)
 

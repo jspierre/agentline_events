@@ -224,7 +224,7 @@ class Config:
     agentline_webhook_enabled: bool = False
     # Inbound call policy: "off" or "all" (hang up every incoming call). Needs the API key.
     agentline_api_key: str = ""
-    subscription_default_ttl_s: int = 72 * 3600
+    subscription_default_ttl_s: int = 30 * 24 * 3600
     subscription_max_ttl_s: int = 30 * 24 * 3600
     max_subscriptions: int = 20
     verification_cache_s: int = 7 * 24 * 3600
@@ -289,7 +289,7 @@ class Config:
             store_raw_webhooks=_bool(g("STORE_RAW_WEBHOOKS"), True),
             agentline_webhook_enabled=_bool(g("AGENTLINE_WEBHOOK_ENABLED"), False),
             agentline_api_key=g("AGENTLINE_API_KEY"),
-            subscription_default_ttl_s=int(g("SUB_DEFAULT_TTL_S", str(72 * 3600))),
+            subscription_default_ttl_s=int(g("SUB_DEFAULT_TTL_S", str(30 * 24 * 3600))),
             subscription_max_ttl_s=int(g("SUB_MAX_TTL_S", str(30 * 24 * 3600))),
             max_subscriptions=int(g("MAX_SUBSCRIPTIONS", "20")),
             callback_timeout_s=float(g("CALLBACK_TIMEOUT_S", "10")),

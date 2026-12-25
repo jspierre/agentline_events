@@ -21,6 +21,7 @@ TITLES = {
     "worker_down": "The delivery worker has stopped",
     "web_down": "The web service isn't answering",
     "no_subscription": "{assistant} isn't subscribed to texts",
+    "no_outgoing_subscription": "{assistant} isn't following outgoing calls",
     "deliveries_failing": "Events aren't reaching {assistant}",
     "texts_failing": "Texts are failing to send",
     "bad_signatures": "Webhooks with bad signatures",
@@ -109,6 +110,7 @@ class AlertChecker:
         self.started = time.time()
         self.web_failures = 0
         self.no_sub_since: float | None = None
+        self.no_out_since: float | None = None
 
     def run_once(self, now: float | None = None) -> None:
         now = now or time.time()
@@ -135,18 +137,35 @@ class AlertChecker:
              "ChatGPT's connection and the admin panel may all be down. Try: systemctl restart "
              "dante-gateway-web.")
 
+    def _has(self, name, now) -> bool:
+        return bool(self.db.one("SELECT COUNT(*) c FROM subscriptions WHERE status='active' AND name=? AND "
+                                "(expires_at IS NULL OR expires_at>?)", (name, int(now)))["c"])
+
+    def _gone_long(self, since, now) -> bool:
+        return since is not None and now - since >= self.cfg.alert_no_subscription_min * 60
+
     def subscription(self, now):
-        n = self.db.one("SELECT COUNT(*) c FROM subscriptions WHERE status='active' AND name='sms.received' AND "
-                        "(expires_at IS NULL OR expires_at>?)", (int(now),))["c"]
-        if n:
+        if self._has("sms.received", now):
             self.no_sub_since = None
         elif self.no_sub_since is None:
             self.no_sub_since = now
-        long_gone = self.no_sub_since is not None and now - self.no_sub_since >= self.cfg.alert_no_subscription_min * 60
-        _set(self.db, self.cfg, "no_subscription", None if not long_gone else
+        _set(self.db, self.cfg, "no_subscription", None if not self._gone_long(self.no_sub_since, now) else
              f"{self.cfg.assistant_name} has no active subscription to incoming texts, so it isn't woken when "
              f"someone texts. Ask {self.cfg.assistant_name} in ChatGPT to subscribe to sms.received again "
              f"(through this gateway's connector).")
+        # Outgoing calls: only once {assistant} has used them (subscribed before, or placed a call), so a
+        # gateway that never makes calls isn't nagged.
+        uses = self.db.one("SELECT 1 x FROM subscriptions WHERE name='call.outgoing' LIMIT 1") or \
+            self.db.one("SELECT 1 x FROM outgoing_calls LIMIT 1")
+        if not uses or self._has("call.outgoing", now):
+            self.no_out_since = None
+        elif self.no_out_since is None:
+            self.no_out_since = now
+        _set(self.db, self.cfg, "no_outgoing_subscription", None if not self._gone_long(self.no_out_since, now) else
+             f"{self.cfg.assistant_name} has no active subscription to outgoing calls (call.outgoing), so it "
+             f"isn't told when a call it placed is answered, finished or declined. Ask "
+             f"{self.cfg.assistant_name} in ChatGPT to subscribe to call.outgoing again (through this gateway's "
+             f"connector).")
 
     def deliveries(self, now):
         stuck = self.db.one("SELECT COUNT(*) c FROM deliveries WHERE status='pending' AND created_at<? AND attempts>=3",

@@ -125,6 +125,34 @@ class Alerts(G8Base):
         self.assertEqual(len(A.active(self.db)), 1)
         self.assertEqual(self.mails(), [])
 
+    def test_outgoing_subscription(self):
+        chk = A.AlertChecker(self.cfg, self.db)
+        now = time.time()
+        sub = lambda sid, name, exp, status="active": self.db.execute(
+            "INSERT INTO subscriptions(id, principal, name, arguments_json, url, secret, created_at, refreshed_at, "
+            "expires_at, status) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (sid, "p", name, "{}", "https://chatgpt.com/x", "k", int(now), int(now), int(exp), status))
+        sub("t1", "sms.received", now + 86400)
+        keys = lambda: [a["akey"] for a in A.active(self.db)]
+        # Never used outgoing calls: no alert.
+        chk.subscription(now)
+        chk.subscription(now + 31 * 60)
+        self.assertEqual(keys(), [])
+        # Had one that lapsed: alert only after the grace period.
+        sub("o1", "call.outgoing", now - 60, "expired")
+        chk.subscription(now + 32 * 60)
+        self.assertEqual(keys(), [])
+        chk.subscription(now + 63 * 60)
+        self.assertEqual(keys(), ["no_outgoing_subscription"])
+        self.assertIn("call.outgoing", A.active(self.db)[0]["detail"])
+        # Subscribed again: resolved.
+        sub("o2", "call.outgoing", now + 86400)
+        chk.subscription(now + 64 * 60)
+        self.assertEqual(keys(), [])
+
+    def test_default_lease_is_30_days(self):
+        self.assertEqual(Config(db_path="x").subscription_default_ttl_s, 30 * 86400)
+
     def test_checks(self):
         chk = A.AlertChecker(self.cfg, self.db)
         now = time.time()
