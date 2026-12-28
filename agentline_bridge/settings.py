@@ -158,7 +158,8 @@ SETTINGS: list[Setting] = [
     Setting("approval_notify", "choice", "How to tell you a contact is waiting for approval", choices={"both": "Text and email", "text": "Text to the OWNER contact's phone",
                      "email": "Email only (with a link to the contact)"},
             help="With text on, reply APPROVED 1234, REJECT 1234 or DROP 1234 (the code is in the notice) from "
-                 "the OWNER number. If a text can't be sent (no OWNER contact, or it fails), you get the email."),
+                 "the OWNER number. For a call, ALWAYS 1234 approves it and lets {assistant} call and text that person "
+                 "without asking from now on. If a text can't be sent (no OWNER contact, or it fails), you get the email."),
     Setting("approval_email_to", "recipient", "Email approvals to", help="Contacts waiting for approval, held texts and calls, bookings and opt-outs."),
     Setting("optout_notify_email", "bool", "Email me on Opt Out", help="When someone texts STOP (or another opt-out word), or AgentLine reports they did. They get no "
                  "confirmation text: AgentLine blocks all texts to them after STOP."),

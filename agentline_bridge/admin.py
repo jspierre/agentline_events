@@ -1001,14 +1001,18 @@ def held_call_action(user, oc_id, action):
     from . import outgoing_calls as OC
     cfg, db = _ctx()
     actor = "admin:" + user["username"]
-    if action == "approve":
-        row = OC.approve(db, cfg, oc_id, actor)
+    if action in ("approve", "always"):
+        row = OC.approve(db, cfg, oc_id, actor, always=action == "always")
         if not row:
             flash("Already handled.")
         elif row["status"] in ("in_call", "dialling"):
             flash(f"Approved: {cfg.voice_name} is calling now.")
         else:
             flash(f"Approved, but the call couldn't be placed (status: {row['status']}). {cfg.assistant_name} has been told.")
+        who = contacts_mod.get(db, row["contact_id"]) if action == "always" and row and row["contact_id"] else None
+        if who and who["status"] == "active" and who["may_call"]:
+            flash(f"{cfg.assistant_name} may now call {'and text ' if who['may_text'] else ''}{who['name']} "
+                  "without asking, inside your hours and limits.")
     elif action == "decline":
         ok = OC.decline(db, cfg, oc_id, actor)
         flash(f"Declined: {cfg.assistant_name} has been told." if ok else "Already handled.")
@@ -1048,6 +1052,7 @@ def approvals(user):
         r = dict(r)
         r["why"] = "; ".join(OC.reasons_text(cfg, r, db))
         r["funds"] = any(x in OC.FUNDS for x in (r["hold_reasons"] or "").split(","))
+        r["always"] = OC.always_helps(r, contacts_mod.get(db, r["contact_id"]) if r["contact_id"] else None)
         calls_waiting.append(r)
     return render_template("admin/approvals.html", user=user, rows=rows, recent=recent, flagged=flagged,
                            texts_waiting=texts_waiting, calls_waiting=calls_waiting,

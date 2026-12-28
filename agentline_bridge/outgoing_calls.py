@@ -11,7 +11,9 @@ John's rules:
   whose notes trip the private-detail checks (same rules as texts).
 - OPT OUT, Reject and Drop contacts are never called. "Never send" details are refused outright.
 - John may approve a call at any time, outside calling hours too. If he declines, the call is declined.
-- An approved call is that one call only: it doesn't turn "may call" on.
+- An approved call is that one call only: it doesn't turn "may call" on. ALWAYS (text or Approvals page; John,
+  2026-12-28) approves the call and also lets the assistant call that contact without asking: Active, "may call"
+  on ("may text" with it), trust at least normal. Only the owner can do this; calling hours, limits and private details still apply.
 
 Quick-question calls (John, 2026-12-19, v0.27.0): place_call with `question` instead of a purpose. The voice gives
 no names ("Hi there. I was wondering what time you close today?"), with its own instructions
@@ -371,6 +373,28 @@ def _who(row: dict, contact: dict | None) -> str:
     return f"{name} ({C.format_phone(row['to_number'])})" if name else C.format_phone(row["to_number"])
 
 
+def always_helps(row: dict, contact: dict | None) -> bool:
+    """Whether ALWAYS would change anything: the person isn't yet someone the assistant may call without asking."""
+    from .outgoing import LOW_TRUST
+    if not contact:
+        return row.get("kind") != "question"   # a quick question's number is never added to contacts
+    return contact["status"] == "pending" or not contact["may_call"] or contact["trust_level"] in LOW_TRUST
+
+
+def _allow_always(db: Database, cfg: Config, contact: dict, actor: str) -> dict:
+    from .gatekeeper import set_status
+    from .outgoing import LOW_TRUST
+    if contact["status"] == "pending":
+        contact = set_status(db, cfg, contact["id"], "active", actor)
+        contact = C.get(db, contact["id"])     # resolving the request may have raised the trust level
+    fields = {"may_call": True}
+    if not contact["may_call"]:                # turning calls on turns texts on too (John, 2026-12-28); opted-out
+        fields["may_text"] = True              # people never get here: approve() refuses their calls first
+    if contact["trust_level"] in LOW_TRUST:    # never lowers "high"
+        fields["trust_level"] = "normal"
+    return C.update(db, contact["id"], fields, actor)
+
+
 def _notify(db: Database, cfg: Config, row: dict, contact: dict | None, why: list[str]) -> None:
     from .gatekeeper import _owner_phone, queue_sms
     from .mailer import queue as queue_email
@@ -378,6 +402,7 @@ def _notify(db: Database, cfg: Config, row: dict, contact: dict | None, why: lis
     funds = any(r in FUNDS for r in (row.get("hold_reasons") or "").split(","))
     topup = f" Add funds first: {cfg.agentline_dashboard_url}" if funds and cfg.agentline_dashboard_url else ""
     who = _who(row, contact)
+    always = always_helps(row, contact)
     texted = False
     if cfg.approval_notify in ("text", "both"):
         own, phone = _owner_phone(db)
@@ -390,7 +415,9 @@ def _notify(db: Database, cfg: Config, row: dict, contact: dict | None, why: lis
                                    to=phone, contact_id=own["id"],
                                    body=f"{cfg.app_name}: {cfg.assistant_name} wants {cfg.voice_name} to call {who}: "
                                         f"{purpose} Held because {'; '.join(why)}.{topup} Reply APPROVED {code} to "
-                                        f"call now or REJECT {code} to decline.")
+                                        + (f"call now, ALWAYS {code} to call now and let {cfg.assistant_name} call and text them "
+                                           f"without asking from now on, or REJECT {code} to decline." if always else
+                                           f"call now or REJECT {code} to decline."))
     if cfg.approval_notify in ("email", "both") or not texted:
         to = cfg.approval_to
         if not (cfg.smtp_configured and to):
@@ -404,7 +431,9 @@ def _notify(db: Database, cfg: Config, row: dict, contact: dict | None, why: lis
                          f"Held because {'; '.join(why)}.\n{funds_note}\nWhy: {row['purpose']}\n\n"
                          f"{cfg.assistant_name}'s notes for the call:\n{row['brief'] or '(none)'}\n\n"
                          f"Approve (calls at once) or decline it on the Approvals page:\n{link}\n"
-                         + (f"\nOr reply to the text notice: APPROVED {code} or REJECT {code}.\n" if texted else "")
+                         + (f"\nOr reply to the text notice: APPROVED {code}"
+                            + (f", ALWAYS {code} (also lets {cfg.assistant_name} call and text them without asking from now on)"
+                               if always else "") + f" or REJECT {code}.\n" if texted else "")
                          + f"\nIf nobody decides within {cfg.call_out_hold_expiry_h} hours, the request expires.\n")
 
 
@@ -413,8 +442,9 @@ def open_held(db: Database, code: str) -> dict | None:
     return dict(r) if r else None
 
 
-def approve(db: Database, cfg: Config, oc_id: int, actor: str) -> dict | None:
-    """John approved: add a bare number to contacts and dial now, whatever the hours or limits."""
+def approve(db: Database, cfg: Config, oc_id: int, actor: str, always: bool = False) -> dict | None:
+    """John approved: add a bare number to contacts and dial now, whatever the hours or limits.
+    always: also let the assistant call this contact without asking from now on (see _allow_always)."""
     now = int(time.time())
     n = db.execute("UPDATE outgoing_calls SET status='approved', decided_at=?, decided_by=?, updated_at=? "
                    "WHERE id=? AND status='held'", (now, actor[:80], now, oc_id)).rowcount
@@ -437,6 +467,9 @@ def approve(db: Database, cfg: Config, oc_id: int, actor: str) -> dict | None:
         _finish(db, row, "refused")
         _event(db, cfg, row, "failed", "the contact's status changed while the call waited; not called")
         return get(db, oc_id)
+    if always and contact:
+        contact = _allow_always(db, cfg, contact, actor)
+        audit(db, actor.replace("admin:", ""), "outgoing_call.always", {"id": oc_id, "contact_id": contact["id"]})
     _dial(db, cfg, row, contact, mode="john")
     return get(db, oc_id)
 

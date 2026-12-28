@@ -248,6 +248,11 @@ Dante asks the phone voice to call someone with `place_call`; the call happens o
 the line. Off until switched on (Settings > Calls > Outgoing calls). Who is called without asking you: Active
 contacts with "May call" on, inside calling hours, under the daily limit and spending cap. Everything else is
 held for you (text APPROVED/REJECT with the code, or Approvals). OPT OUT, Reject and Drop are never called.
+`ALWAYS 1234` (or "Always allow and call" on the Approvals page, v0.31.0+) places the held call and also lets
+Dante call and text that person without asking from then on: the contact becomes Active (a Pending person's held texts
+go through, as when you approve them), "May call" and "May text" go on, and unknown or low trust becomes normal. Calling
+hours, limits and the private-detail checks still apply. It works only for calls; a quick question to a number
+that isn't a contact is just placed.
 Dashboard: use against the limits; Calls page: every call, with Hang up / Cancel.
 
 Go-live:

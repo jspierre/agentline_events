@@ -36,8 +36,8 @@ from .logutil import mask_phone
 log = logging.getLogger("bridge")
 API = "https://api.agentline.cloud"
 NO_RETRY = {400, 401, 403, 404, 409, 410, 422}
-COMMAND_RE = re.compile(r"^(APPROVED?|REJECT(?:ED)?|DROP(?:PED)?)\s+(\d{4})$")
-COMMAND_RESOLUTION = {"APPROVE": "approved", "APPROVED": "approved", "REJECT": "reject", "REJECTED": "reject",
+COMMAND_RE = re.compile(r"^(APPROVED?|ALWAYS|REJECT(?:ED)?|DROP(?:PED)?)\s+(\d{4})$")
+COMMAND_RESOLUTION = {"APPROVE": "approved", "APPROVED": "approved", "ALWAYS": "always", "REJECT": "reject", "REJECTED": "reject",
                       "DROP": "drop", "DROPPED": "drop"}
 POLICY_OUTCOMES = ("forwarded", "held", "join", "opted_out", "ignored_opt_out", "restricted", "dropped",
                    "rate_limited", "flag_held", "loop_paused",
@@ -543,7 +543,9 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
         held_text = None if target else outgoing.open_held_text(db, code)
         from . import outgoing_calls
         held_call = None if (target or held_text) else outgoing_calls.open_held(db, code)
-        if target:
+        if resolution == "always" and (target or held_text):  # ALWAYS is for calls only: change nothing
+            reply = f"ALWAYS works only for calls. Reply APPROVED {code} to approve this one."
+        elif target:
             set_status(db, cfg, target["id"], {"approved": "active"}.get(resolution, resolution), "owner-text")
             reply = f"Done: {target['name']} is now {C.STATUS_LABELS[{'approved': 'active'}.get(resolution, resolution)]}."
         elif held_text:
@@ -555,10 +557,17 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
                 reply = f"Done: {cfg.assistant_name}'s text was cancelled."
             target = True
         elif held_call:
-            if resolution == "approved":
-                done = outgoing_calls.approve(db, cfg, held_call["id"], "owner-text")
+            if resolution in ("approved", "always"):
+                done = outgoing_calls.approve(db, cfg, held_call["id"], "owner-text", always=resolution == "always")
                 reply = (f"Done: {cfg.voice_name} is calling now." if done and done["status"] in ("in_call", "dialling")
                          else f"Approved, but the call couldn't be placed ({(done or {}).get('status', 'already handled')}).")
+                if resolution == "always":
+                    who = C.get(db, done["contact_id"]) if done and done["contact_id"] else None
+                    if who and who["status"] == "active" and who["may_call"]:
+                        reply += (f" From now on {cfg.assistant_name} may call {'and text ' if who['may_text'] else ''}"
+                                  f"{who['name']} without asking, inside your hours and limits.")
+                    elif done and done["status"] != "refused":
+                        reply += " This number isn't a contact, so later calls follow the usual rules."
             else:
                 outgoing_calls.decline(db, cfg, held_call["id"], "owner-text")
                 reply = f"Done: the call was declined and {cfg.assistant_name} has been told."
