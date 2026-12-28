@@ -2,7 +2,8 @@
 :root{--bg:#f7f5f0;--card:#fff;--fg:#1f2420;--soft:#5e665f;--line:#e4e0d6;--main:#0b6e4f;--on:#fff;--tint:#e3f1ea;--bad:#b3261e;--badt:#fbeae8;--warn:#8a5300;--warnt:#fdf1d9;color-scheme:light dark}
 @media (prefers-color-scheme:dark){:root{--bg:#161815;--card:#21241f;--fg:#eceee8;--soft:#a5ada4;--line:#363b34;--main:#6fd3ac;--on:#06281c;--tint:#203a30;--bad:#ff9a90;--badt:#3d2422;--warn:#f3c777;--warnt:#3a3020}}
 *{box-sizing:border-box}[hidden]{display:none!important}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;scroll-padding:16px 0 170px}   /* a focused box is never under Save or the menu */
+.typing{scroll-padding-bottom:16px}.typing .bar{display:none}.typing .save{position:static}.typing main{padding-bottom:24px}
 body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.45 system-ui,Roboto,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
 main{max-width:600px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 16px calc(104px + env(safe-area-inset-bottom))}
 main.alone{min-height:100dvh;display:flex;flex-direction:column;justify-content:center;text-align:center;padding-bottom:32px}

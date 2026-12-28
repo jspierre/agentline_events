@@ -54,6 +54,26 @@
     });
   }
 
+  // --- keyboard open: the menu goes away and Save waits at the end of the form (John, 2026-12-28) ---------
+  const vv = window.visualViewport;
+  if (vv) {
+    let tall = 0, wide = 0;
+    const look = () => {
+      const h = vv.height * vv.scale, w = Math.round(vv.width * vv.scale);   // pinch-zoom isn't a keyboard
+      if (w !== wide) { wide = w; tall = 0; }                                // the phone was turned
+      tall = Math.max(tall, h);
+      const el = document.activeElement, was = document.documentElement.classList.contains("typing");
+      const text = !!el && el.matches("input:not([type=radio],[type=checkbox]),textarea");
+      // Until the keyboard has closed nothing moves, even when the box loses focus: a tap on Save would miss.
+      const open = tall - h > 150 && (was || text);
+      document.documentElement.classList.toggle("typing", open);
+      if (open && text) el.scrollIntoView({block: "nearest"});
+    };
+    vv.addEventListener("resize", look);
+    document.addEventListener("focusin", look);
+    look();
+  }
+
   // --- forms ---------------------------------------------------------------------------------------------
   let changed = false;
   $$("form[data-guard]").forEach(f => f.addEventListener("input", () => { changed = true; }));
