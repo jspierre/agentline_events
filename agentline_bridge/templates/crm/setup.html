@@ -1,0 +1,11 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Set up this phone{% endblock %}{% block body %}
+<img class="logo" src="{{ url_for('crm.static', filename='crm.svg', v=version) }}" alt="" width="88" height="88">
+{% if ok %}<h1>Set up this phone</h1>
+<p class="soft">Next time, your fingerprint or face opens the CRM. No password and no codes.</p>
+<button class="b main wide" data-passkey="setup" data-options="{{ url_for('crm.setup_options', key=key) }}" data-verify="{{ url_for('crm.setup_verify', key=key) }}">Use my fingerprint or face</button>
+<p class="oops" id="oops" role="alert" hidden></p>
+<p class="foot">Your fingerprint stays on your phone.</p>
+{% else %}<h1>This link no longer works</h1>
+<p class="soft">It was already used, or it is more than an hour old. Ask for a new one.</p>
+<a class="b wide" href="{{ url_for('crm.signin') }}">Open the CRM</a>{% endif %}
+{% endblock %}

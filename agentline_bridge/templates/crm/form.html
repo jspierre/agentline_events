@@ -1,0 +1,40 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}{{ 'Edit' if cid else 'Add a person' }}{% endblock %}{% block body %}
+{% macro field(name, label, value='', max=80, hint='', extra='') %}<label class="f"><span>{{ label }}</span><input type="text" name="{{ name }}" value="{{ value or '' }}" maxlength="{{ max }}" autocomplete="off" {{ extra|safe }}>{% if hint %}<small>{{ hint }}</small>{% endif %}</label>{% endmacro %}
+{% macro pick(name, options, value) %}<select name="{{ name }}" aria-label="Type"><option value="">Type</option>{% for o in options %}<option value="{{ o }}"{% if value == o %} selected{% endif %}>{{ o|capitalize }}</option>{% endfor %}</select>{% endmacro %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.person', contact_id=cid) if cid else url_for('crm.today') }}" aria-label="Back">{{ icon('back') }}</a><h1>{{ 'Edit' if cid else 'Add a person' }}</h1></div>
+{% if error %}<div class="card oops" role="alert"><p>{{ error }}</p>{% if same %}<a class="b" href="{{ url_for('crm.person', contact_id=same.id) }}">Open {{ same.name|nice_name }}</a>{% endif %}</div>{% endif %}
+{% if not cid %}<form method="post" action="{{ url_for('crm.import_review') }}" id="picker" hidden><input type="hidden" name="token" value="{{ form_token }}"><input type="hidden" name="people"><button type="button" class="b wide">{{ icon('book') }}Pick from my phone</button></form>{% endif %}
+<form method="post" class="person"{% if cid %} action="{{ url_for('crm.person_edit', contact_id=cid) }}"{% else %} action="{{ url_for('crm.person_new') }}"{% endif %} data-guard>
+<input type="hidden" name="token" value="{{ form_token }}">
+<section class="card"><div class="two">{{ field('first_name', 'First name', c.first_name, 60, '', 'autocapitalize="words"' ~ ('' if cid or error else ' autofocus')) }}{{ field('last_name', 'Last name', c.last_name, 80, '', 'autocapitalize="words"') }}</div>
+{{ field('organisation', 'Company', c.organisation, 120, '', 'autocapitalize="words"') }}
+<label class="f"><span>Phone</span><span class="with"><input type="tel" name="phone0" value="{{ c.phone_rows[0].value }}" autocomplete="off" inputmode="tel">{{ pick('phone0_label', labels.phone, c.phone_rows[0].label or ('mobile' if not c.phone_rows[0].value else '')) }}</span></label></section>
+<section class="card"><fieldset class="kinds"><legend>This person is</legend><label><input type="checkbox" name="is_business"{% if c.is_business %} checked{% endif %}><span>Business</span></label><label><input type="checkbox" name="is_personal"{% if c.is_personal %} checked{% endif %}><span>Personal</span></label></fieldset></section>
+<section class="card"><fieldset class="style"><legend>What should {{ voice }} call them?</legend>
+<label><input type="radio" name="call_style" value="first"{% if c.call_style in (None, '', 'first') %} checked{% endif %}><span data-say="first">First name</span></label>
+<label><input type="radio" name="call_style" value="title"{% if c.call_style == 'title' %} checked{% endif %}><span data-say="title">Mr. or Ms. and last name</span></label>
+<div class="sub" data-for="title"><label class="f"><span>Title</span><select name="title"><option value="">Choose</option>{% for t in titles %}<option{% if c.title == t %} selected{% endif %}>{{ t }}</option>{% endfor %}{% if c.title and c.title not in titles %}<option selected>{{ c.title }}</option>{% endif %}</select></label></div>
+<label><input type="radio" name="call_style" value="custom"{% if c.call_style == 'custom' %} checked{% endif %}><span data-say="custom">Something else</span></label>
+<div class="sub" data-for="custom">{{ field('nickname', 'Call them', c.nickname, 80, 'Such as a nickname.', 'autocapitalize="words"') }}</div></fieldset></section>
+{% if not cid %}<section class="card">{% include "crm/_reach.html" %}</section>{% endif %}
+<details class="more"{% if error or cid %} open{% endif %}><summary>More details</summary>
+<section class="card"><h2>Phone and email</h2>
+{% for r in c.phone_rows[1:] %}<label class="f{{ ' spare' if not r.value }}" data-group="phone"><span>Another phone</span><span class="with"><input type="tel" name="phone{{ loop.index }}" value="{{ r.value }}" autocomplete="off" inputmode="tel">{{ pick('phone' ~ loop.index ~ '_label', labels.phone, r.label) }}</span></label>{% endfor %}
+<button type="button" class="b add" data-add="phone" hidden>+ Another phone</button>
+{% for r in c.email_rows %}<label class="f{{ ' spare' if not r.value and not loop.first }}" data-group="email"><span>{{ 'Email' if loop.first else 'Another email' }}</span><span class="with"><input type="email" name="email{{ loop.index0 }}" value="{{ r.value }}" autocomplete="off" autocapitalize="none">{{ pick('email' ~ loop.index0 ~ '_label', labels.email, r.label) }}</span></label>{% endfor %}
+<button type="button" class="b add" data-add="email" hidden>+ Another email</button></section>
+{% for a in c.addr_rows %}{% set i = loop.index0 %}<section class="card"><h2>{{ 'Address' if loop.first else 'Another address' }}</h2>
+<label class="f"><span>Street</span><textarea name="addr{{ i }}_street" rows="1" maxlength="200" autocapitalize="words" autocomplete="off">{{ a.street or '' }}</textarea></label>{{ field('addr%d_city' % i, 'City', a.city, 200, '', 'autocapitalize="words"') }}
+<div class="two">{{ field('addr%d_region' % i, 'State', a.region, 200, '', 'autocapitalize="words"') }}{{ field('addr%d_postal_code' % i, 'ZIP', a.postal_code, 20, '', 'inputmode="numeric"' if not a.country else '') }}</div>
+<div class="two">{{ field('addr%d_country' % i, 'Country', a.country, 200, 'Leave empty for the US.', 'autocapitalize="words"') }}<label class="f"><span>Type</span>{{ pick('addr%d_label' % i, labels.address, a.label) }}</label></div></section>{% endfor %}
+<section class="card"><h2>About them</h2>{{ field('relationship', 'Who they are to you', c.relationship, 80, 'Such as client, brother or dentist.') }}
+{% for d in c.date_rows %}<div class="two"><label class="f"><span>{{ 'Date' if loop.first else 'Another date' }}</span><input type="text" name="date{{ loop.index0 }}" value="{{ d.date or '' }}" placeholder="MM-DD-YYYY" autocomplete="off" maxlength="10"></label><label class="f"><span>What for</span>{{ pick('date%d_label' % loop.index0, labels.date, d.label or 'birthday') }}</label></div><input type="hidden" name="date{{ loop.index0 }}_note" value="{{ d.note or '' }}">{% endfor %}
+<label class="f"><span>Best way to reach them</span><select name="preferred_channel">{% for v, l in [('any','Any way'),('sms','Text'),('call','Call'),('email','Email'),('none','Don’t contact')] %}<option value="{{ v }}"{% if (c.preferred_channel or 'any') == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+<label class="f"><span>Your notes</span><textarea name="user_notes" rows="3" maxlength="20000">{{ c.user_notes or '' }}</textarea><small>{{ assistant }} can read these.</small></label></section>
+<section class="card"><h2>For {{ assistant }} and {{ voice }}</h2>{{ field('say_as', 'How the name sounds', c.say_as, 80, 'Only if ' ~ voice ~ ' says it wrong. Example: “Shiv-awn” for Siobhan.') }}
+<label class="f"><span>What {{ voice }} should know on calls</span><textarea name="voice_notes" rows="2" maxlength="400">{{ c.voice_notes or '' }}</textarea></label>
+<label class="f"><span>Instructions for {{ assistant }}</span><textarea name="instructions" rows="2" maxlength="5000">{{ c.instructions or '' }}</textarea></label></section>
+<section class="card"><div class="two">{{ field('suffix', 'After the name', c.suffix, 20, 'Jr., Sr. or III') }}</div>
+<label class="tick"><input type="checkbox" name="tidy"{% if not c.keep_typed %} checked{% endif %}><span>Fix capitals for me<small>“al turner” becomes “Al Turner”</small></span></label></section></details>
+<div class="save"><button class="b main wide">Save</button></div></form>
+{% endblock %}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- CRM: a person on a contact card. crm-192/512/maskable PNGs are made from this file. -->
+  <rect width="64" height="64" rx="14" fill="#0b6e4f"/>
+  <rect x="12" y="15" width="40" height="34" rx="6" fill="#fff"/>
+  <circle cx="25" cy="27.5" r="5" fill="#0b6e4f"/>
+  <path d="M16.5 42c0-5 3.8-7.8 8.5-7.8s8.5 2.8 8.5 7.8z" fill="#0b6e4f"/>
+  <path d="M38 26h9M38 32h9M38 38h6" stroke="#0b6e4f" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

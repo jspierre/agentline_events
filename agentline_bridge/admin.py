@@ -13,7 +13,7 @@ from . import auth
 from . import contacts as contacts_mod
 from . import alerts as alerts_mod
 from . import backup as backup_mod
-from . import billing, gatekeeper, incoming, outgoing
+from . import billing, gatekeeper, incoming, outgoing, passkeys
 from .logutil import mask_phone, url_host
 from .subscriptions import iso
 from .web import worker_alive
@@ -78,7 +78,9 @@ def login_required(view):
 # --- login -------------------------------------------------------------------
 
 def _safe_next(value):
-    """Only the OAuth authorize screen may be a post-login destination."""
+    """Only the OAuth authorize screen and the CRM's phone setup may be a post-login destination."""
+    if value == "/crm/setup":
+        return value
     if isinstance(value, str) and value.startswith("/oauth/authorize?") and "\\" not in value and len(value) < 4096:
         return value
     return None
@@ -468,6 +470,26 @@ def audit_log(user):
     return render_template("admin/audit.html", user=user, rows=rows)
 
 
+def _crm_link(user, by_text: bool):
+    """A one-time link that sets up a phone for the CRM: shown as a QR code, or texted to the owner's own phone."""
+    cfg, db = _ctx()
+    if by_text:
+        own, phone = gatekeeper._owner_phone(db)
+        if not phone or not cfg.agentline_api_key:
+            flash("There is no OWNER contact with a phone number to text. Use the QR code instead.")
+            return redirect(url_for("admin.account"))
+        link = passkeys.make_link(cfg, db, user["id"])
+        with db.transaction() as c:
+            gatekeeper.queue_sms(c, cfg=cfg, dedup_key=f"crmlink:{user['id']}:{time.time_ns()}", kind="admin_notice",
+                                 to=phone, contact_id=own["id"],
+                                 body=f"Set up the CRM on this phone (works once, for 1 hour): {link}")
+        flash(f"Link texted to {contacts_mod.format_phone(phone)}. It works once, for 1 hour.")
+    else:
+        session["crm_link"] = passkeys.make_link(cfg, db, user["id"])      # shown once, by the account page
+    auth.audit(db, user["username"], "crm.link_made", {"by_text": by_text}, _ip())
+    return redirect(url_for("admin.account") + "#crm")
+
+
 @admin_bp.route("/account", methods=["GET", "POST"])
 @login_required
 def account(user):
@@ -485,6 +507,12 @@ def account(user):
                 flash("Confirmation link sent to the new address. The change happens when you open it and press "
                       "Confirm (within 24 hours).")
                 return redirect(url_for("admin.account"))
+    elif action in ("crm_link", "crm_text") and cfg.crm_enabled:
+        return _crm_link(user, by_text=action == "crm_text")
+    elif action == "crm_remove":
+        if passkeys.remove(db, request.form.get("id", 0, type=int), user, _ip()):
+            flash("That phone can't open the CRM any more.")
+        return redirect(url_for("admin.account"))
     elif action == "cancel_email":
         auth.cancel_email_change(db, user["id"], user["username"], _ip())
         flash("Email change cancelled. The link already sent no longer works.")
@@ -525,7 +553,12 @@ def account(user):
                   (user["id"],))
     from .settings import owner_row
     owner = owner_row(db)
+    link, qr = session.pop("crm_link", None), None
+    if link:
+        import segno
+        qr = segno.make(link, error="m").svg_data_uri(scale=5, border=2, light="white")
     return render_template("admin/account.html", user=user, acct=acct, smtp_ready=cfg.smtp_ready,
+                           crm=cfg.crm_enabled, crm_phones=passkeys.phones(db, user["id"]), crm_link=link, crm_qr=qr,
                            is_owner=bool(owner and owner["id"] == user["id"]),
                            pending_live=bool(acct["email_pending"] and (acct["email_token_expires"] or 0) > time.time()))
 
@@ -1022,10 +1055,8 @@ def held_call_action(user, oc_id, action):
     return redirect(url_for("admin.approvals"))
 
 
-@admin_bp.get("/approvals")
-@login_required
-def approvals(user):
-    cfg, db = _ctx()
+def waiting(cfg, db) -> dict:
+    """Everything waiting for the owner's decision; the Approvals page and the CRM's Today both show it."""
     rows = []
     for r in db.query("SELECT * FROM approval_requests WHERE resolved_at IS NULL ORDER BY created_at"):
         c = contacts_mod.get(db, r["contact_id"], include_archived=True)
@@ -1037,8 +1068,6 @@ def approvals(user):
     flagged = db.query("SELECT h.contact_id, COUNT(*) n, MIN(h.created_at) since, MAX(c.name) name FROM held_messages h "
                        "LEFT JOIN contacts c ON c.id=h.contact_id WHERE h.reason='flagged' AND h.released_at IS NULL "
                        "AND h.discarded_at IS NULL GROUP BY h.contact_id ORDER BY since")
-    recent = db.query("SELECT a.*, c.name FROM approval_requests a LEFT JOIN contacts c ON c.id=a.contact_id "
-                      "WHERE a.resolved_at IS NOT NULL ORDER BY a.resolved_at DESC LIMIT 30")
     texts_waiting = []
     for h in db.query("SELECT h.*, c.name FROM held_messages h LEFT JOIN contacts c ON c.id=h.contact_id "
                       "WHERE h.reason='outgoing' AND h.released_at IS NULL AND h.discarded_at IS NULL ORDER BY h.id"):
@@ -1054,8 +1083,16 @@ def approvals(user):
         r["funds"] = any(x in OC.FUNDS for x in (r["hold_reasons"] or "").split(","))
         r["always"] = OC.always_helps(r, contacts_mod.get(db, r["contact_id"]) if r["contact_id"] else None)
         calls_waiting.append(r)
-    return render_template("admin/approvals.html", user=user, rows=rows, recent=recent, flagged=flagged,
-                           texts_waiting=texts_waiting, calls_waiting=calls_waiting,
+    return {"rows": rows, "flagged": flagged, "texts_waiting": texts_waiting, "calls_waiting": calls_waiting}
+
+
+@admin_bp.get("/approvals")
+@login_required
+def approvals(user):
+    cfg, db = _ctx()
+    recent = db.query("SELECT a.*, c.name FROM approval_requests a LEFT JOIN contacts c ON c.id=a.contact_id "
+                      "WHERE a.resolved_at IS NOT NULL ORDER BY a.resolved_at DESC LIMIT 30")
+    return render_template("admin/approvals.html", user=user, recent=recent, **waiting(cfg, db),
                            agentline_url=cfg.agentline_dashboard_url,
                            fmt=contacts_mod.format_phone, reasons={k: cfg.name(v) for k, v in gatekeeper.REASON_TEXT.items()})
 

@@ -1,0 +1,11 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Check names{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.today') }}" aria-label="Back">{{ icon('back') }}</a><h1>Check names</h1></div>
+{% if rows %}<p class="soft">Fix any that are wrong, then tap the button once. For a business, tick the box.</p>
+<form method="post"><input type="hidden" name="token" value="{{ form_token }}">
+{% for c in rows %}<section class="card"><input type="hidden" name="id" value="{{ c.id }}"><div class="two">
+<label class="f"><span>First name</span><input type="text" name="first_{{ c.id }}" value="{{ c.name if c.is_company else (c.first_name or '') }}" maxlength="120" autocapitalize="words" autocomplete="off"></label>
+<label class="f"><span>Last name</span><input type="text" name="last_{{ c.id }}" value="{{ '' if c.is_company else (c.last_name or '') }}" maxlength="80" autocapitalize="words" autocomplete="off"></label></div>
+<label class="tick"><input type="checkbox" name="company_{{ c.id }}"{% if c.is_company %} checked{% endif %}><span>This is a business, not a person</span></label>
+<p class="soft">{{ [c.organisation if c.organisation != c.name, c.phones[0].value|nice_phone if c.phones]|select|join(' · ') }}</p></section>{% endfor %}
+<div class="save"><button class="b main wide">These are right</button></div></form>
+{% else %}<div class="none"><p>All names are checked.</p><a class="b main" href="{{ url_for('crm.today') }}">Back to Today</a></div>{% endif %}{% endblock %}

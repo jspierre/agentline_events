@@ -309,6 +309,17 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   emails you when the outgoing-call subscription has lapsed for the alert grace period (30 minutes), once the
   assistant has used outgoing calls. Existing gateways: set "Default subscription lifetime" (System settings >
   Subscriptions) to 2592000 seconds; it takes effect when the assistant next subscribes. No migration.
+- The CRM (v0.33.0, `crm.py`, `passkeys.py`, `tidy.py`; setting "CRM app", on by default): a phone-first app at `/crm`
+  over the same contacts, with the same rules. Today (approvals, unnamed callers, names to check), People (search,
+  Business / Personal), Add (also from the phone's own contacts, in Chrome on Android). A phone is set up on the
+  dashboard's Account page (QR code or texted link, works once for 1 hour) and then opens the CRM by fingerprint or
+  face (passkeys, `webauthn` package). That opens the CRM only, never the dashboard. The CRM is the only part of the
+  site that runs JavaScript, all from `static/crm.js`. Nothing is installed outside the folder for it. See
+  `docs/OPERATIONS.md`, "The CRM".
+- Names (v0.33.0): contacts have title, first and last name, suffix, "a business, not a person", Business / Personal /
+  both, what to call them (first name, Mr. Turner, or a nickname) and how the name sounds. The phone voice greets with
+  that. Capitals are fixed for text typed all in lower case or all in capitals. Migration 0023 splits existing names;
+  the CRM asks the owner to check them. Tool `add_contacts` adds up to 50 people with one notice and one undo code.
 - MCP access (G2, v0.6.0): OAuth 2.1 at `https://dante.jlssrv.com/mcp`. ChatGPT discovers the server
   (RFC 9728 / RFC 8414 metadata), registers itself (RFC 7591, redirect URIs limited to an allowlist), and
   sends John to sign in (password + TOTP) and approve it; authorization code with PKCE S256 only, tokens
@@ -325,7 +336,7 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   `__Host-` session cookie (Secure, HttpOnly, SameSite=Strict) signed out after 30 min idle or 12 h;
   password change or `reset-totp` signs out every session; CSRF tokens on every form; 5 failures per IP
   in 15 min blocks logins in the app, and fail2ban bans the IP; strict Content-Security-Policy, no
-  JavaScript; every admin action is in the audit log.
+  JavaScript in the panel; every admin action is in the audit log.
 
 ## Documents
 

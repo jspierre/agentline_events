@@ -1,0 +1,6 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}People{% endblock %}{% block body %}
+<header class="top"><h1>People</h1></header>
+<form class="search" method="get" action="{{ url_for('crm.people') }}" role="search">{{ icon('find') }}<input type="search" name="q" value="{{ q }}" placeholder="Name, company or number" aria-label="Search" autocomplete="off" enterkeyhint="search">{% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}</form>
+<div class="chips" role="group" aria-label="Show">{% for k, l in [('', 'Everyone'), ('business', 'Business'), ('personal', 'Personal')] %}<a href="{{ url_for('crm.people', q=q or None, kind=k or None) }}"{% if kind == k %} aria-current="true"{% endif %}>{{ l }}</a>{% endfor %}</div>
+<div id="results" aria-live="polite">{% include "crm/_people.html" %}</div>
+{% endblock %}

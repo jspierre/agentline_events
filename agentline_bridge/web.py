@@ -14,7 +14,7 @@ import threading
 import time
 from collections import defaultdict, deque
 
-from flask import Flask, Response, abort, g, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, g, jsonify, render_template, request, send_from_directory
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -111,7 +111,7 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
     @app.context_processor
     def _names():  # the assistant's name is a setting (John, 2026-12-12)
         return {"assistant": cfg.assistant_name, "voice": cfg.voice_name, "app_name": cfg.app_name,
-                "open_booking": cfg.scheduling_open}
+                "open_booking": cfg.scheduling_open, "crm_on": cfg.crm_enabled}
     app.jinja_env.filters["named"] = lambda text: cfg.name(text or "")
     csrf = CSRFProtect(app)
     from . import settings as settings_mod
@@ -138,7 +138,11 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
         # consent page adds exactly one origin: the app's registered, allowlisted return address.
         extra = getattr(g, "form_action_origin", None)
         form_action = "'self'" + (f" {extra}" if extra else "")
+        # Only the CRM runs scripts, and only its own file.
+        app_src = ("script-src 'self'; connect-src 'self'; manifest-src 'self'; "
+                   if request.path.startswith("/crm/") else "")
         resp.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; img-src 'self' data:; "
+                                                   f"{app_src}"
                                                    f"form-action {form_action}; frame-ancestors 'none'; base-uri 'none'")
         if secure:
             resp.headers["Strict-Transport-Security"] = "max-age=31536000"
@@ -150,6 +154,8 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
 
     @app.errorhandler(404)
     def not_found(_):
+        if request.path.startswith("/crm/") and cfg.crm_enabled:
+            return render_template("crm/notfound.html", version=__version__), 404
         return jsonify(error="not found"), 404
 
     # -- public ------------------------------------------------------------
@@ -246,6 +252,9 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
 
     from .admin import admin_bp
     app.register_blueprint(admin_bp)
+    from .crm import crm_bp
+    app.register_blueprint(crm_bp)
+    csrf.exempt(crm_bp)  # it checks its own form tokens and the request's origin (crm.py)
     return app
 
 

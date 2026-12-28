@@ -241,9 +241,11 @@ class SqliteImport(unittest.TestCase):
 
 class Migrations(unittest.TestCase):
     def test_upgrade_is_idempotent_and_at_head(self):
-        from agentline_bridge.db import current_revision, upgrade
+        from agentline_bridge.db import current_revision
+        from tests import _upgrade as upgrade       # the real one, not the copy other tests start from
         cfg = make_config(tempfile.mkdtemp())
-        db = Database(cfg.db_url)
+        db = Database(cfg.db_url, migrate=False)
         upgrade(db.engine)
-        self.assertEqual(current_revision(db.engine), "0022")
+        upgrade(db.engine)
+        self.assertEqual(current_revision(db.engine), "0023")
         db.close()

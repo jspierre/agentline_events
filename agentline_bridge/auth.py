@@ -261,6 +261,14 @@ def notify_account_change(cfg: Config, db: Database, user_id: int, what: str, ip
 
 
 
+def notify_phone_added(cfg: Config, db: Database, user_id: int, name: str, ip: str | None = None) -> None:
+    row = db.one("SELECT email FROM admin_users WHERE id=?", (user_id,))
+    if row and row["email"]:
+        _mail(cfg, db, f"crmphone:{user_id}", row["email"], "a phone can now open the CRM",
+              f"{name} was set up to open the CRM on {_when(cfg)}{' from ' + ip if ip else ''}.\n\nIf this wasn't "
+              f"you, sign in and remove it now:\n{cfg.public_base_url.rstrip('/')}/admin/account\n")
+
+
 # --- login -------------------------------------------------------------------
 
 def throttled(cfg: Config, db: Database, ip: str) -> bool:

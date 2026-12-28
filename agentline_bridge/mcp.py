@@ -59,7 +59,19 @@ def _point(labels: str) -> dict:
         "value": {"type": "string"}, "label": {"type": "string", "description": f"One of: {labels}."}},
         "required": ["value"], "additionalProperties": False}]}
 _CONTACT_FIELDS = {
-    "name": {"type": "string", "description": "Full name (required when creating)."},
+    "name": {"type": "string", "description": "Full name. The gateway splits it into first and last name; give "
+                                              "first_name and last_name instead when you know which is which."},
+    "first_name": {"type": "string"},
+    "last_name": {"type": "string"},
+    "title": {"type": "string", "description": "Mr., Mrs., Ms., Dr. Only if {owner} said it; never guess it."},
+    "suffix": {"type": "string", "description": "Jr., Sr., III."},
+    "is_company": {"type": "boolean", "description": "A business with no person: name is the business's name."},
+    "kind": {"type": "string", "enum": ["business", "personal", "both"]},
+    "call_style": {"type": "string", "enum": ["first", "title", "custom"],
+                   "description": "What you and {voice} call them: first = first name (Al), title = title and last name "
+                                  "(Mr. Turner; needs title), custom = the nickname. call_them shows the result: use it."},
+    "say_as": {"type": "string", "description": "How {voice} should say that name, spelled by sound, only if it gets "
+                                               "it wrong."},
     "nickname": {"type": "string", "description": "What to call the person when talking to them, e.g. Bob."},
     "organisation": {"type": "string"},
     "relationship": {"type": "string", "description": "How the person relates to {owner}, e.g. brother, dentist."},
@@ -258,8 +270,19 @@ CONTACT_WRITE_TOOLS = [
         "description": "Add a contact to {owner}'s database. A phone number already on another contact is refused "
                        "(update that one instead). New contacts start with trust_level 'unknown'; {owner} sets "
                        "permissions and trust in the admin panel. Every change is recorded.",
-        "inputSchema": {"type": "object", "additionalProperties": False, "required": ["name"],
-                        "properties": _CONTACT_FIELDS},
+        "inputSchema": {"type": "object", "additionalProperties": False, "properties": _CONTACT_FIELDS},
+        "annotations": _RW,
+    },
+    {
+        "name": "add_contacts",
+        "title": "Add several contacts",
+        "description": "Add up to 50 people at once, for example from a photo of business cards or a page of names. "
+                       "First show {owner} the names and numbers you read and add only the ones {owner} confirms. "
+                       "{owner} gets one notice for the whole list. A first name and a number are enough. The result "
+                       "says for each person whether they were added, and why not.",
+        "inputSchema": {"type": "object", "additionalProperties": False, "required": ["contacts"], "properties": {
+            "contacts": {"type": "array", "minItems": 1, "maxItems": 50, "items": {
+                "type": "object", "additionalProperties": False, "properties": _CONTACT_FIELDS}}}},
         "annotations": _RW,
     },
     {
@@ -463,7 +486,7 @@ class McpHandler:
         if not enabled(self.cfg):
             return tools
         return [{**t, "description": t["description"] + AUTO_CONTACT_NOTE}
-                if t["name"] in ("create_contact", "send_sms", "place_call") else t for t in tools] + AUTO_CONTACT_TOOLS
+                if t["name"] in ("create_contact", "add_contacts", "send_sms", "place_call") else t for t in tools] + AUTO_CONTACT_TOOLS
 
     def _base_tools(self) -> list:
         access = getattr(self.cfg, "dante_contacts_access", "read_write")
@@ -657,6 +680,9 @@ class McpHandler:
                     result = {"created": C.for_dante(c), **_allowed(why)}
                 else:
                     result = {"created": C.for_dante(c)}
+            elif name == "add_contacts":
+                from . import auto_contacts
+                result = auto_contacts.add_list(db, cfg, args.get("contacts"), **opts)
             elif name == "allow_contact":
                 from . import auto_contacts
                 c = C.get(db, str(args.get("id") or ""))

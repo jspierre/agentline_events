@@ -1,0 +1,3 @@
+{% if rows %}<ul class="list" data-list>{% for c in rows %}{% include "crm/_row.html" %}{% endfor %}</ul>
+{% if more %}<a class="b wide" data-more href="{{ url_for('crm.people', q=q or None, kind=kind or None, **{'from': more}) }}">Show more</a>{% endif %}
+{% elif not start %}<div class="none"><p>{% if q %}Nobody matches “{{ q }}”.{% else %}Nobody here yet.{% endif %}</p><a class="b main" href="{{ url_for('crm.person_new') }}">Add a person</a></div>{% endif %}

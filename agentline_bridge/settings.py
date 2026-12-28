@@ -265,6 +265,10 @@ SETTINGS: list[Setting] = [
                  "Check the notices."),
     Setting("auto_contacts_per_day", "int", "Most contacts allowed automatically per day", advanced=True, min=1, max=500,
             help="Counted over the last 24 hours. After that, new people wait for your approval."),
+    Setting("auto_contacts_batch_per_day", "int", "Most contacts allowed automatically per day when added as a list",
+            advanced=True, min=0, max=2000,
+            help="For lists {assistant} adds in one go, such as a photo of business cards. You get one notice for the "
+                 "whole list. 0: people on a list wait for your approval."),
     Setting("annotate_sender_contact", "bool", "Tell {assistant} who a text or call is from", help="Adds the matching contact (and whether it is the OWNER) to incoming events. Matched by number "
                  "only, so {assistant} is told it is a hint, not proof."),
     Setting("history_visible", "choice", "Whose past texts and calls {assistant} can read", choices={"active": "Active contacts only (recommended)",
@@ -427,6 +431,11 @@ SETTINGS: list[Setting] = [
                  "Daily backups hold copies for as long as backups are kept, and AgentLine keeps its own history."),
     Setting("store_raw_webhooks", "bool", "Keep raw AgentLine webhook bodies", advanced=True,
             help="Useful for troubleshooting; they contain message text."),
+    Setting("crm_enabled", "bool", "CRM app",
+            help="The people app for your phone, at /crm on this site. Set up a phone on the Account page. Off: the "
+                 "app is closed; the contacts stay."),
+    Setting("crm_idle_h", "int", "Ask for the fingerprint again after", advanced=True, min=1, max=720, unit="hours",
+            help="Hours without using the CRM on that phone."),
     Setting("admin_session_idle_s", "int", "Sign out after idle", advanced=True,
             min=60, max=86400, unit="seconds"),
     Setting("admin_session_max_s", "int", "Sign out after (any activity)", advanced=True,
@@ -479,7 +488,9 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ]),
     ("People and privacy", [
         ("Contacts", ["dante_contacts_access", "auto_contacts", "annotate_sender_contact", "history_visible", "new_contact_may_call",
-                      "dante_may_edit_permissions", "auto_contacts_per_day", "default_country_code", "contacts_search_limit"]),
+                      "dante_may_edit_permissions", "auto_contacts_per_day",
+                      "auto_contacts_batch_per_day", "default_country_code", "contacts_search_limit"]),
+        ("CRM", ["crm_enabled", "crm_idle_h"]),
         ("Introductions", ["introduction_default", "introduction_full_days", "introduction_short_days"]),
         ("Trust", ["trust_hold_outgoing", "trust_hold_flagged", "trust_raise_on_approve"]),
         ("Private details", ["private_hold", "private_block", "dante_private_details", "call_question_private"]),

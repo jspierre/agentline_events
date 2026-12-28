@@ -13,3 +13,5 @@ pyotp~=2.12.5
 argon2-cffi~=25.1.0
 gunicorn~=27.0.1
 segno~=1.6.6
+# Opening the CRM by fingerprint or face (passkeys)
+webauthn~=3.1.0

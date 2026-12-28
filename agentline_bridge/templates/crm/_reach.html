@@ -1,0 +1,2 @@
+<fieldset class="seg3"><legend>May {{ assistant }} contact them?</legend>
+{% for v, l, h in [('all','Calls and texts','Without asking you'),('text','Texts only','Asks you before a call'),('none','No','No texts. Asks you before a call')] %}<label><input type="radio" name="reach" value="{{ v }}"{% if reach == v %} checked{% endif %}{% if auto %} data-auto{% endif %}><span><b>{{ l }}</b><small>{{ h }}</small></span></label>{% endfor %}</fieldset>

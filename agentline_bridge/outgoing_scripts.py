@@ -191,7 +191,8 @@ def opening_words(cfg: Config, db: Database, contact: dict | None) -> str:
     if level not in INTRO_LEVELS:
         level = "full"
     name = ((contact or {}).get("name") or "").strip()
-    first = name.split()[0] if name and not name.startswith("+") else ""
+    from .contacts import call_name
+    first = (contact or {}).get("say_as") or call_name(contact)   # "Al", "Mr. Turner", or how it sounds
     words = _fill(getattr(cfg, "call_intro_" + level), {
         "first_name": first, "name": name if not name.startswith("+") else "", "assistant": cfg.assistant_name,
         "owner": owner_first_name(cfg), "owner_full": cfg.owner_full, "voice": cfg.voice_name})
@@ -203,9 +204,15 @@ def render(cfg: Config, db: Database, script: dict, contact: dict | None, purpos
            voice_notes: str | None = None) -> str:
     """The system_prompt sent to AgentLine for one call."""
     name = ((contact or {}).get("name") or "").strip() or "the person you're calling"
+    from .contacts import call_name
+    c = contact or {}
+    call = call_name(c)
+    if call and (call != name.split()[0] or c.get("say_as")) and not c.get("is_company"):
+        said = f', said "{c["say_as"]}"' if c.get("say_as") else ""
+        name = f'{name} (address them as "{call}"{said})'
     text = _fill(script["system_prompt"], {
         "voice": cfg.voice_name, "assistant": cfg.assistant_name, "owner": owner_first_name(cfg), "owner_full": cfg.owner_full, "contact_name": name,
-        "first_name": name.split()[0] if contact and contact.get("name") else name, "purpose": purpose.strip(),
+        "first_name": call or name, "purpose": purpose.strip(),
         "brief": brief.strip(), "voice_notes": (voice_notes or "").strip(), "max_minutes": cfg.call_out_max_minutes})
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 

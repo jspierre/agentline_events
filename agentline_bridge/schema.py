@@ -236,6 +236,17 @@ contacts = Table(
     "contacts", metadata,
     Column("id", String(32), primary_key=True),          # ct_...
     Column("name", String(120), nullable=False),
+    # The parts of a person's name (v0.33.0). `name` stays the full name, put together from them.
+    Column("title", String(20)),                         # Mr., Ms., Dr.
+    Column("first_name", String(60)),
+    Column("last_name", String(80)),
+    Column("suffix", String(20)),
+    Column("is_company", Boolean, nullable=False, server_default="0"),   # a business with no person
+    Column("kind", String(8)),                           # business | personal | both
+    Column("call_style", String(8)),                     # first | title | custom (nickname); NULL: nickname or first
+    Column("say_as", String(80)),                        # how the phone voice says that name
+    Column("keep_typed", Boolean, nullable=False, server_default="0"),   # no automatic capitals (tidy.py)
+    Column("name_checked", Boolean, nullable=False, server_default="0"),
     Column("nickname", String(80)),
     Column("organisation", String(120)),
     Column("relationship", String(80)),
@@ -387,12 +398,38 @@ contact_grants = Table(                                      # automatic contact
     Column("contact_id", String(32), nullable=False),
     Column("code", String(8), nullable=False),             # the owner replies NO <code> to undo
     Column("added", Boolean, nullable=False, server_default="0"),
+    Column("batch", Boolean, nullable=False, server_default="0"),   # added with others: one code for all
     Column("before_json", Text, nullable=False),
     Column("created_at", Ts, nullable=False),
     Column("undone_at", Ts),
     Column("undone_by", String(64)),
     Index("contact_grants_code", "code", "created_at"),
     Index("contact_grants_created", "created_at"),
+)
+
+crm_passkeys = Table(                                        # phones that open the CRM by fingerprint (passkeys.py)
+    "crm_passkeys", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("user_id", Integer, nullable=False),
+    Column("credential_hash", String(64), nullable=False),
+    Column("credential_id", Text, nullable=False),         # base64url
+    Column("public_key", Text, nullable=False),            # base64url
+    Column("sign_count", BigInteger, nullable=False),
+    Column("name", String(80), nullable=False),
+    Column("created_at", Ts, nullable=False),
+    Column("last_used_at", Ts),
+    UniqueConstraint("credential_hash", name="crm_passkeys_cred"),
+)
+
+crm_links = Table(                                           # one-time links that add a phone
+    "crm_links", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("user_id", Integer, nullable=False),
+    Column("token_hash", String(64), nullable=False),
+    Column("created_at", Ts, nullable=False),
+    Column("expires_at", Ts, nullable=False),
+    Column("used_at", Ts),
+    UniqueConstraint("token_hash", name="crm_links_token"),
 )
 
 alerts = Table(

@@ -13,6 +13,7 @@
 <nav aria-label="Main">
 <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if ep=='admin.dashboard' }}">Dashboard</a>
 <a href="{{ url_for('admin.contacts_list') }}" class="{{ 'on' if ep.startswith('admin.contact') }}">Contacts</a>
+{% if crm_on %}<a href="{{ url_for('crm.today') }}">CRM</a>{% endif %}
 <a href="{{ url_for('admin.approvals') }}" class="{{ 'on' if ep=='admin.approvals' }}">Approvals</a>
 <div class="menu"><span class="menu-btn{{ ' on' if logs_on }}" tabindex="0" aria-haspopup="true">Logs &#9662;</span>
 <div class="menu-list">

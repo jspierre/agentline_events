@@ -46,6 +46,8 @@ class Config:
     data_key: str = ""
     admin_session_idle_s: int = 30 * 60
     admin_session_max_s: int = 12 * 3600
+    crm_enabled: bool = True                   # the phone-first app at /crm (crm.py)
+    crm_idle_h: int = 12                       # hours unused before it asks for the fingerprint again
     login_max_failures: int = 5
     login_window_s: int = 15 * 60
     # Set false only for local plain-HTTP development of the admin panel.
@@ -132,6 +134,7 @@ class Config:
     dante_may_edit_permissions: bool = False
     auto_contacts: bool = False                 # people the assistant adds are allowed at once (auto_contacts.py)
     auto_contacts_per_day: int = 20
+    auto_contacts_batch_per_day: int = 200      # people added several at once (add_contacts)
     annotate_sender_contact: bool = True
     default_country_code: str = "1"
     contacts_search_limit: int = 20

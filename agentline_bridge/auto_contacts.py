@@ -85,7 +85,7 @@ def _channels(db: Database, cfg: Config) -> tuple[bool, bool]:
     return text, email
 
 
-def refusal(db: Database, cfg: Config, contact: dict | None, numbers: list[str]) -> str | None:
+def refusal(db: Database, cfg: Config, contact: dict | None, numbers: list[str], batch: bool = False) -> str | None:
     """Why this person can't be allowed automatically (a WHY key), or None."""
     if not enabled(cfg):
         return "off"
@@ -111,7 +111,8 @@ def refusal(db: Database, cfg: Config, contact: dict | None, numbers: list[str])
     if _number_blocked(db, numbers, contact["id"] if contact else None):
         return "blocked"
     since = int(time.time()) - 86400
-    if db.one("SELECT COUNT(*) c FROM contact_grants WHERE created_at>?", (since,))["c"] >= cfg.auto_contacts_per_day:
+    used = db.one("SELECT COUNT(*) c FROM contact_grants WHERE created_at>? AND batch=?", (since, batch))["c"]
+    if used >= (cfg.auto_contacts_batch_per_day if batch else cfg.auto_contacts_per_day):
         return "daily_limit"
     if not any(_channels(db, cfg)):
         return "no_notice"
@@ -119,24 +120,25 @@ def refusal(db: Database, cfg: Config, contact: dict | None, numbers: list[str])
 
 
 def allow(db: Database, cfg: Config, contact: dict | None, *, number: str | None = None, name: str | None = None,
-          added: bool = False) -> tuple[dict | None, str | None]:
+          added: bool = False, batch_code: str | None = None) -> tuple[dict | None, str | None]:
     """Make this person an approved contact and tell the owner. Returns (contact, None) when they are allowed,
-    else (contact, reason): the usual rules then decide. contact None: `number` is added as a new contact."""
+    else (contact, reason): the usual rules then decide. contact None: `number` is added as a new contact.
+    batch_code: one of a list (add_list), which shares a code and is told in one notice."""
     from .auth import audit
     from .gatekeeper import SYSTEM, _new_code, ensure_contact, set_status
     if contact and complete(contact):
         return contact, None
     numbers = [p["value"] for p in contact["phones"]] if contact else [number]
-    why = refusal(db, cfg, contact, numbers)
+    why = refusal(db, cfg, contact, numbers, bool(batch_code))
     if why:
         return contact, why
     if contact is None:
         contact = ensure_contact(db, cfg, number, "pending", name=name)
         added = True
     before = {k: contact[k] for k in ("status", "may_call", "may_text", "trust_level")}
-    code = _new_code(db)
-    db.execute("INSERT INTO contact_grants(contact_id, code, added, before_json, created_at) VALUES (?,?,?,?,?)",
-               (contact["id"], code, added, json.dumps(before), int(time.time())))
+    code = batch_code or _new_code(db)
+    db.execute("INSERT INTO contact_grants(contact_id, code, added, batch, before_json, created_at) VALUES (?,?,?,?,?,?)",
+               (contact["id"], code, added, bool(batch_code), json.dumps(before), int(time.time())))
     fields = {"may_call": True}
     if contact["trust_level"] == "unknown":    # before the status: held texts are checked against the trust level
         fields["trust_level"] = "normal"
@@ -145,7 +147,8 @@ def allow(db: Database, cfg: Config, contact: dict | None, *, number: str | None
         set_status(db, cfg, contact["id"], "active", SYSTEM)   # also sends the assistant's held texts
         contact = C.get(db, contact["id"])
     audit(db, "dante", "contact.auto_allow", {"contact_id": contact["id"], "added": added})
-    _notify(db, cfg, contact, code, added)
+    if not batch_code:
+        _notify(db, cfg, contact, code, added)
     log.info("contact=%s allowed automatically (added=%s)", contact["id"], added)
     return contact, None
 
@@ -155,24 +158,72 @@ def _who(contact: dict) -> str:
     return f"{contact['name']} ({number})" if number and number != contact["name"] else contact["name"]
 
 
+LIST_MAX = 50
+
+
+def add_list(db: Database, cfg: Config, people, **opts) -> dict:
+    """Add several people at once (a photo of cards or a page of names). One notice, one code for the whole list."""
+    from .gatekeeper import _new_code
+    if not isinstance(people, list) or not 1 <= len(people) <= LIST_MAX:
+        raise C.ContactError(f"contacts must be a list of 1 to {LIST_MAX} people")
+    code = _new_code(db) if enabled(cfg) else None
+    rows, allowed = [], []
+    for i, p in enumerate(people):
+        row = {"index": i}
+        try:
+            if not isinstance(p, dict):
+                raise C.ContactError("each person must be an object")
+            c = C.create(db, p, "dante", introduction_default=cfg.introduction_default,
+                         may_call_default=cfg.new_contact_may_call, **opts)
+            why = "off"
+            if code:
+                c, why = allow(db, cfg, c, added=True, batch_code=code)
+            row.update(id=c["id"], name=c["name"], status="allowed" if not why else "added")
+            if not why:
+                allowed.append(c)
+        except C.ContactError as e:
+            row.update(status="not_added", error=cfg.name(str(e)))
+        rows.append(row)
+    if allowed:
+        _notify_list(db, cfg, allowed, code)
+    return {"added": sum(r["status"] != "not_added" for r in rows), "allowed": len(allowed), "people": rows,
+            "detail": cfg.name("allowed: you may call and text them. added: calls and texts wait for {owner}'s "
+                               "approval. not_added: see error; a number that is already on a contact isn't added "
+                               "twice.")}
+
+
+def _notify_list(db: Database, cfg: Config, people: list[dict], code: str) -> None:
+    names = [c["name"] for c in people]
+    shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    n = "1 person was" if len(names) == 1 else f"{len(names)} people were"
+    _tell(db, cfg, f"{n} added to your contacts and can now be called and texted by {cfg.assistant_name}: {shown}.",
+          code, "contacts", "undo them all" if len(names) > 1 else "undo",
+          more="Everyone added:\n" + "\n".join(f"- {_who(c)}" for c in people) + "\n\n")
+
+
 def _notify(db: Database, cfg: Config, contact: dict, code: str, added: bool) -> None:
-    from .gatekeeper import _owner_phone, queue_sms
-    from .mailer import queue as queue_email
-    text, email = _channels(db, cfg)
     can = "called and texted" if contact["may_text"] else "called"
     what = (f"{_who(contact)} was added to your contacts and can now be {can} by {cfg.assistant_name}." if added else
             f"{_who(contact)} can now be {can} by {cfg.assistant_name} without asking you.")
+    _tell(db, cfg, what, code, f"contacts/{contact['id']}", "undo")
+
+
+def _tell(db: Database, cfg: Config, what: str, code: str, page: str, undo_words: str, more: str = "") -> None:
+    from .gatekeeper import _owner_phone, queue_sms
+    from .mailer import queue as queue_email
+    text, email = _channels(db, cfg)
+    key = f"autocontact:{page[-32:]}:{code}:{int(time.time())}"
     if text:
         own, phone = _owner_phone(db)
         with db.transaction() as c:
-            queue_sms(c, cfg=cfg, dedup_key=f"autocontact:{contact['id']}:{code}:{int(time.time())}",
+            queue_sms(c, cfg=cfg, dedup_key=key,
                       kind="admin_notice", to=phone, contact_id=own["id"],
-                      body=f"{what} Reply NO {code} to undo or AUTO OFF to stop automatic adding.")
+                      body=f"{what} Reply NO {code} to {undo_words} or AUTO OFF to stop automatic adding.")
     if email:
-        link = f"{cfg.public_base_url.rstrip('/')}/admin/contacts/{contact['id']}"
-        queue_email(db, dedup_key=f"autocontact:{contact['id']}:{code}:{int(time.time())}", kind="approval",
+        link = f"{cfg.public_base_url.rstrip('/')}/admin/{page}"
+        queue_email(db, dedup_key=key, kind="approval",
                     to_addr=cfg.approval_to, subject="Contact allowed automatically",
-                    body=f"{what}\n\nNothing to do if that's what you wanted. To undo it, change the permissions on the "
+                    body=f"{what}\n\n{more}Nothing to do if that's what you wanted. To undo it, change the permissions on the "
                          f"contact page:\n{link}\n\n"
                          + (f"Or reply to the text notice: NO {code}.\n\n" if text else "")
                          + "To approve new contacts yourself again, switch off \"Contacts {assistant} adds are ready to "
@@ -188,7 +239,20 @@ def find_code(db: Database, code: str) -> dict | None:
 
 
 def undo(db: Database, cfg: Config, grant: dict, actor: str = "owner-text") -> str:
-    """NO <code>: no calls or texts to this person. Returns the reply for the owner."""
+    """NO <code>: no calls or texts to this person, or to everyone on that list. Returns the reply for the owner."""
+    if not grant["batch"]:
+        return _undo_one(db, cfg, grant, actor)
+    rows = [dict(r) for r in db.query("SELECT * FROM contact_grants WHERE code=? AND batch=? AND created_at>? AND "
+                                      "undone_at IS NULL", (grant["code"], True, grant["created_at"] - 3600))]
+    if not rows:
+        return "Already undone."
+    for r in rows:
+        _undo_one(db, cfg, r, actor)
+    who = "that person" if len(rows) == 1 else f"the {len(rows)} people on that list"
+    return f"Done: {cfg.assistant_name} can't call or text {who} any more."
+
+
+def _undo_one(db: Database, cfg: Config, grant: dict, actor: str) -> str:
     from .auth import audit
     contact = C.get(db, grant["contact_id"])
     if not contact:

@@ -1,0 +1,2 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Not found{% endblock %}{% block body %}
+<h1>That isn't here</h1><p class="soft">It may have been removed.</p><a class="b main wide" href="{{ url_for('crm.today') }}">Go to Today</a>{% endblock %}

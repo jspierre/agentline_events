@@ -1,0 +1,32 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Today{% endblock %}{% block body %}
+<header class="top"><h1>Today</h1><p class="soft">{{ hello }}</p></header>
+{% if welcome %}<section class="card tip" id="install"><h2>You're in</h2><p>Put the CRM on your home screen so it opens like any other app.</p>
+<button class="b main" id="install-go" hidden>Add to home screen</button><p class="soft" id="install-how">In Chrome, tap the three dots at the top right, then “Add to home screen”.</p></section>{% endif %}
+{% set n = people|length + texts|length + calls|length + flagged|length %}
+{% if n %}<h2 class="sec">Needs your OK</h2>{% endif %}
+{% for c in calls %}<section class="card ask"><h3>Call {{ (c.name or c.contact_name or c.to_number)|nice_name }}?</h3>
+<p>{% if c.kind == 'question' %}To ask: {{ c.purpose }}?{% else %}{{ c.purpose[:1]|upper }}{{ c.purpose[1:] }}{% endif %}</p>
+<p class="soft">{{ assistant }} wants {{ voice }} to call {{ c.to_number|nice_phone }}. {{ c.plain_why }}</p>
+{% if c.brief %}<details><summary>What {{ voice }} was told</summary><p class="pre">{{ c.brief }}</p></details>{% endif %}
+<div class="acts">{{ post(url_for('crm.decide', what='call', ref=c.id, action='approve'), 'Call now', 'main') }}
+{{ post(url_for('crm.decide', what='call', ref=c.id, action='decline'), 'No') }}
+{% if c.always %}{{ post(url_for('crm.decide', what='call', ref=c.id, action='always'), 'Call, and don’t ask again for this person', 'full') }}{% endif %}</div></section>{% endfor %}
+{% for t in texts %}<section class="card ask"><h3>Send this text to {{ (t.name or t.to)|nice_name }}?</h3><blockquote class="pre">{{ t.body }}</blockquote>
+<p class="soft">{{ t.why }}</p><div class="acts">{{ post(url_for('crm.decide', what='text', ref=t.id, action='send'), 'Send', 'main') }}
+{{ post(url_for('crm.decide', what='text', ref=t.id, action='cancel'), 'Don’t send') }}</div></section>{% endfor %}
+{% for p in people %}<section class="card ask"><h3><a href="{{ url_for('crm.person', contact_id=p.contact.id) }}">{{ p.contact.name|nice_name }}</a></h3>
+<p>{{ reasons.get(p.reason, p.reason) }}</p>{% for b in p.texts if b %}<blockquote class="pre">{{ b }}</blockquote>{% endfor %}
+<p class="soft">{{ p.created_at|when }}</p>
+<div class="acts">{{ post(url_for('crm.decide', what='person', ref=p.contact.id, action='active'), 'Allow', 'main') }}
+{{ post(url_for('crm.decide', what='person', ref=p.contact.id, action='reject'), 'Decline') }}
+{{ post(url_for('crm.decide', what='person', ref=p.contact.id, action='drop'), 'Block', 'bad', 'Block this person? Their calls and texts will be dropped.') }}</div></section>{% endfor %}
+{% for f in flagged %}<section class="card ask"><h3>Suspicious {{ f.kind }} from {{ f.name|nice_name }}</h3><blockquote class="pre">{{ f.body }}</blockquote>
+<p class="soft">{{ f.flags|join('; ') }}</p><div class="acts">{{ post(url_for('crm.decide', what='flagged', ref=f.id, action='release'), 'Pass on to ' ~ assistant) }}
+{{ post(url_for('crm.decide', what='flagged', ref=f.id, action='discard'), 'Throw away') }}</div></section>{% endfor %}
+{% if not n %}<section class="card calm"><p><b>All clear.</b> Nothing needs your OK.</p></section>{% endif %}
+{% if unchecked %}<a class="card row link" href="{{ url_for('crm.names') }}"><span class="grow"><b>Check {{ unchecked }} name{{ 's' if unchecked != 1 }}</b><br><span class="soft">Make sure first and last names are right.</span></span>{{ icon('go') }}</a>{% endif %}
+{% if unknown %}<h2 class="sec">Who is this?</h2><ul class="list">{% for u in unknown %}
+<li><a class="row" href="{{ url_for('crm.person_edit', contact_id=u.id) if u.id else url_for('crm.person_new', phone=u.phone) }}"><span class="face q" aria-hidden="true">?</span><span class="grow"><b>{{ u.phone|nice_phone }}</b><br><span class="soft">{{ u.at|when }}</span></span><span class="pill">Add name</span></a></li>{% endfor %}</ul>{% endif %}
+{% if recent %}<h2 class="sec">Recent</h2><ul class="list">{% for c in recent %}{% include "crm/_row.html" %}{% endfor %}</ul>
+{% else %}<section class="card tip"><h2>Add your first person</h2><p>A first name and a phone number are enough.</p><a class="b main" href="{{ url_for('crm.person_new') }}">Add a person</a></section>{% endif %}
+{% endblock %}

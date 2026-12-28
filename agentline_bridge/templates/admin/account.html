@@ -17,6 +17,21 @@ confirmation link can't be sent. From the server: <code>deploy/admin.sh set-emai
 <input type="email" id="new_email" name="new_email" required maxlength="254" autocomplete="email" spellcheck="false">
 <label for="email_current">Current password</label><input type="password" id="email_current" name="current" required autocomplete="current-password">
 <p><button type="submit" class="primary" {{ 'disabled' if not smtp_ready }}>Send confirmation link</button></p></form></div>
+{% if crm %}<div class="card narrow" id="crm"><h2>Phones that open the CRM</h2>
+<p class="muted small">The CRM is the people app for your phone. A phone you add here opens it with your fingerprint or
+face, without a password or code. It can't open this dashboard.</p>
+{% for p in crm_phones %}<form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="crm_remove"><input type="hidden" name="id" value="{{ p.id }}">
+<p><b>{{ p.name }}</b> <span class="muted small">added {{ p.created_at|ts }}, last used {{ p.last_used_at|ts }}</span>
+<button type="submit">Remove</button></p></form>{% else %}<p>No phones yet.</p>{% endfor %}
+{% if crm_link %}<div class="flash"><p><b>Scan this with the phone's camera.</b> It works once, for 1 hour. Don't share it:
+whoever opens it first can see your people.</p><img src="{{ crm_qr }}" alt="QR code to set up a phone" width="260" height="260">
+<p class="small"><code>{{ crm_link }}</code></p></div>{% endif %}
+<form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="crm_link"><button type="submit" class="primary">Add a phone (QR code)</button></form>
+<form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="crm_text"><button type="submit">Text the link to my phone</button></form>
+</div>{% endif %}
 <div class="card narrow"><h2>Change login name</h2>
 <p>Current login name: <b>{{ user.username }}</b></p>
 <p class="muted small">Pick a name that isn't easy to guess, such as something other than your first name. You'll be

@@ -1,0 +1,33 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}{{ c.name|nice_name }}{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.people') }}" aria-label="Back to people">{{ icon('back') }}</a><a class="ib text" href="{{ url_for('crm.person_edit', contact_id=c.id) }}">{{ icon('edit') }}Edit</a></div>
+{% if typed %}<section class="card tidied"><p>Tidied up to <b>{{ typed.now|join(', ') or c.name }}</b></p>{{ post(url_for('crm.person_action', contact_id=c.id, action='as-typed'), 'Keep what I typed') }}</section>{% endif %}
+<header class="who">{{ face(c, True) }}<h1>{{ c.name|nice_name }}</h1>
+{% if c.organisation and c.organisation != c.name %}<p>{{ c.organisation }}</p>{% endif %}
+<p class="soft">{{ [kinds.get(c.kind), c.relationship]|select|join(' · ') }}</p></header>
+{% if c.archived_at %}<section class="card ask"><p>This person was removed from your list.</p>{{ post(url_for('crm.person_action', contact_id=c.id, action='restore'), 'Bring back', 'main') }}</section>{% endif %}
+<div class="quick">
+{% if c.phones %}<a href="tel:{{ c.phones[0].value }}">{{ icon('call') }}Call</a><a href="sms:{{ c.phones[0].value }}">{{ icon('text') }}Text</a>{% endif %}
+{% if c.emails %}<a href="mailto:{{ c.emails[0].value }}">{{ icon('mail') }}Email</a>{% endif %}
+{% if c.addresses %}<a href="{{ c.addresses[0]|maps }}" target="_blank" rel="noopener noreferrer">{{ icon('map') }}Map</a>{% endif %}</div>
+{% if waiting %}<section class="card ask"><p>Waiting for your OK since {{ waiting.created_at|when }}.</p><div class="acts">{{ post(url_for('crm.decide', what='person', ref=c.id, action='active'), 'Allow', 'main') }}{{ post(url_for('crm.decide', what='person', ref=c.id, action='reject'), 'Decline') }}</div></section>{% endif %}
+{% if c.is_owner %}<section class="card"><p>This is you.</p></section>
+{% elif not c.archived_at %}<section class="card">
+{% if reach == 'opted_out' %}<p><b>They asked not to be contacted.</b></p><p class="soft">{{ assistant }} can't call or text them. If they change their mind, they can text START.</p>
+{% else %}{% if reach == 'blocked' %}<p class="bad-t"><b>Blocked.</b> Choose one of these to unblock.</p>{% elif reach == 'waiting' %}<p><b>Not approved yet.</b> Choose one of these to allow them.</p>{% endif %}
+<form method="post" action="{{ url_for('crm.person_action', contact_id=c.id, action='reach') }}"><input type="hidden" name="token" value="{{ form_token }}">{% with auto = True %}{% include "crm/_reach.html" %}{% endwith %}<button class="b nojs">Save</button></form>
+{% if reach == 'call' %}<p class="soft">Now: calls only.</p>{% elif c.trust_level in ('low','unknown') and reach in ('all','text') %}<p class="soft">Trust is set to {{ c.trust_level }}, so you may still be asked. “Calls and texts” fixes that.</p>{% endif %}{% endif %}</section>{% endif %}
+<section class="card facts"><dl>
+{% if call and not c.is_company %}<div><dt>{{ voice }} calls them</dt><dd>{{ call }}{% if c.say_as %} <span class="soft">(said “{{ c.say_as }}”)</span>{% endif %}</dd></div>{% endif %}
+{% if c.title and not (call or '').startswith(c.title) %}<div><dt>Title</dt><dd>{{ c.title }}</dd></div>{% endif %}
+{% for p in c.phones %}<div><dt>{{ (p.label or 'phone')|capitalize }}</dt><dd><a href="tel:{{ p.value }}">{{ p.value|nice_phone }}</a></dd></div>{% endfor %}
+{% for p in c.emails %}<div><dt>{{ (p.label ~ ' email' if p.label else 'email')|capitalize }}</dt><dd><a href="mailto:{{ p.value }}">{{ p.value }}</a></dd></div>{% endfor %}
+{% for a in c.addresses %}<div><dt>{{ (a.label ~ ' address' if a.label else 'address')|capitalize }}</dt><dd><a href="{{ a|maps }}" target="_blank" rel="noopener noreferrer">{{ a|one_line }}</a></dd></div>{% endfor %}
+{% for d in c.dates %}<div><dt>{{ d.label|capitalize }}</dt><dd>{{ address_date(d.date) }}{% if d.note %} <span class="soft">{{ d.note }}</span>{% endif %}</dd></div>{% endfor %}
+{% if c.last_conversation_at %}<div><dt>Last in touch</dt><dd>{{ c.last_conversation_at|when }}</dd></div>{% endif %}
+</dl>{% if not (c.phones or c.emails or c.addresses or c.dates) %}<p class="soft">No phone or email yet. <a href="{{ url_for('crm.person_edit', contact_id=c.id) }}">Add one</a></p>{% endif %}</section>
+{% for t, label in [(c.user_notes, 'Your notes'), (c.agent_notes, assistant ~ '’s notes'), (c.voice_notes, 'What ' ~ voice ~ ' should know'), (c.instructions, 'Instructions for ' ~ assistant)] if t %}<section class="card"><h2>{{ label }}</h2><p class="pre">{{ t }}</p></section>{% endfor %}
+{% if not c.is_owner and not c.archived_at %}<details class="more"><summary>Block or remove</summary><div class="acts">
+{% if reach not in ('blocked','opted_out') %}{{ post(url_for('crm.person_action', contact_id=c.id, action='block'), 'Block', 'bad', 'Block this person? Their calls and texts will be dropped.') }}{% endif %}
+{{ post(url_for('crm.person_action', contact_id=c.id, action='remove'), 'Remove from my list', 'bad', 'Remove this person from your list? You can bring them back from this page or the dashboard.') }}</div></details>{% endif %}
+<p class="soft tiny">Added {{ c.created_at|when }}{% if c.created_by == 'dante' %} by {{ assistant }}{% endif %}</p>
+{% endblock %}

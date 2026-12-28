@@ -585,3 +585,22 @@ only gives him the level, as `introduction_needed` in `get_contact`, and `introd
 - Migration 0014 filled in `last_conversation_at` from the history still kept (30 days).
 - Dante can read the level but not change it. ChatGPT needs a connector refresh to see the new field
   descriptions.
+
+## The CRM (v0.33.0+)
+
+The people app for the owner's phone, at `https://<site>/crm`. It shows the gateway's own contacts, so anything changed
+there applies to calls and texts at once.
+
+- **Set up a phone:** dashboard > Account > "Phones that open the CRM" > "Add a phone (QR code)", then scan it with the
+  phone's camera; or "Text the link to my phone" (goes to the OWNER contact's first number). The link works once, for
+  1 hour. On the phone, open it in Chrome, tap the button and use the fingerprint, then "Add to home screen".
+- **Phone lost or replaced:** dashboard > Account > Remove. It is locked out at once.
+- **Every phone out:** change the dashboard password. Each phone then asks for the fingerprint again; remove the
+  phones that shouldn't have it.
+- **"Set it up" on the sign-in page** uses the dashboard password and code instead of a link.
+- **Fingerprint asked too often or not often enough:** System settings > People and privacy > CRM (12 hours unused).
+  It is always asked for again after 90 days.
+- **"Pick from my phone" is missing:** only Chrome on Android offers it. Samsung's browser doesn't.
+- **The site address changed:** fingerprints belong to the address they were set up on. Add the phones again.
+- Wrong sign-ins count toward the same limits and fail2ban jail as the dashboard's.
+- After upgrading, refresh the connector in ChatGPT so the assistant sees `add_contacts` and the new name fields.

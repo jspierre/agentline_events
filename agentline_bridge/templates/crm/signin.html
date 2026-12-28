@@ -1,0 +1,8 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Open the CRM{% endblock %}{% block body %}
+<img class="logo" src="{{ url_for('crm.static', filename='crm.svg', v=version) }}" alt="" width="88" height="88">
+<h1>CRM</h1><p class="soft">Your people, in one place.</p>
+<button class="b main wide" data-passkey="signin" data-options="{{ url_for('crm.signin_options') }}" data-verify="{{ url_for('crm.signin_verify') }}">Open with fingerprint or face</button>
+<p class="oops" id="oops" role="alert" hidden></p>
+<p class="foot">First time on this phone? <a href="{{ url_for('crm.setup') }}">Set it up</a></p>
+<noscript><p class="oops">Please turn on JavaScript in the browser to open the CRM.</p></noscript>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Add from my phone{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.person_new') }}" aria-label="Back">{{ icon('back') }}</a><h1>Add {{ rows|length }} people</h1></div>
+<p class="soft">Fix any names that are wrong. Untick anyone you don't want.</p>
+<form method="post" action="{{ url_for('crm.import_save') }}" data-guard><input type="hidden" name="token" value="{{ form_token }}"><input type="hidden" name="count" value="{{ rows|length }}">
+<section class="card"><fieldset class="kinds"><legend>These people are</legend><label><input type="checkbox" name="is_business"><span>Business</span></label><label><input type="checkbox" name="is_personal"><span>Personal</span></label></fieldset></section>
+<section class="card">{% include "crm/_reach.html" %}</section>
+{% for r in rows %}{% set i = loop.index0 %}<section class="card{{ ' dim' if r.same }}">
+{% if r.same %}<p>{{ r.same.name|nice_name }} <span class="pill">Already here</span></p>
+{% else %}<label class="tick"><input type="checkbox" name="use{{ i }}" checked><span>{{ (r.phones[0]|nice_phone) if r.phones else (r.emails[0] if r.emails else 'No number') }}</span></label>
+<div class="two"><label class="f"><span>First name</span><input type="text" name="first{{ i }}" value="{{ r.first_name or '' }}" maxlength="60" autocapitalize="words" autocomplete="off"></label>
+<label class="f"><span>Last name</span><input type="text" name="last{{ i }}" value="{{ r.last_name or '' }}" maxlength="80" autocapitalize="words" autocomplete="off"></label></div>
+<label class="f"><span>Company</span><input type="text" name="org{{ i }}" value="{{ r.organisation or '' }}" maxlength="120" autocapitalize="words" autocomplete="off"></label>
+{% for v in r.phones %}<input type="hidden" name="phone{{ i }}" value="{{ v }}">{% endfor %}{% for v in r.emails %}<input type="hidden" name="email{{ i }}" value="{{ v }}">{% endfor %}{% endif %}</section>{% endfor %}
+<div class="save"><button class="b main wide">Add them</button></div></form>{% endblock %}
