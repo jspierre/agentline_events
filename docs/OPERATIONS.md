@@ -325,6 +325,19 @@ each time someone opts out.
 - Panel > Texts lists every text the gateway sent or tried (Dante's and the system's), with AgentLine's result.
 - Keywords are under Settings > Texts > Approvals and opt-outs > More options; every system text is under Settings > Texts > Automatic texts.
 
+## Automatic contacts (v0.32.0+)
+
+Settings > People and privacy > Contacts > "Contacts Dante adds are ready to use" (off by default). On: when you tell
+Dante to add, call or text someone, they become an approved contact at once: Active, "May call" on, trust normal.
+You get a notice by text and/or email (your approval setting).
+- `NO 1234` (the notice's code, for 7 days) turns calls and texts to that person off and puts the status and trust
+  back. It can't take back a call that has already gone out. Dante can't allow them again; you can, in the panel.
+- `AUTO OFF` switches the setting off. Switch it back on in the panel.
+- The usual approval still applies to people who contacted you first and are waiting, opted out, Reject or Drop
+  (archived contacts count), low trust, calls you turned off yourself, more than the daily limit, or when no
+  notice can be sent. "May share private details" is never turned on.
+- After switching it on, refresh the connector in ChatGPT so Dante sees the new instructions and `allow_contact`.
+
 ## Contacts (v0.7.0+)
 
 - Panel > Contacts: search, New contact, open one to edit. Phones and emails one per line as

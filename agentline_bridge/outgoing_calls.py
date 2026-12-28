@@ -287,6 +287,12 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
         raise CallRefused("already_requested", f"a call to this number is already {busy['status']} "
                                                f"(outgoingCallId {busy['id']}); don't ask again")
 
+    from . import auto_contacts
+    if kind == "person" and auto_contacts.enabled(cfg):
+        contact, why_not = auto_contacts.allow(db, cfg, contact, number=number, name=name)
+        if not why_not:                        # the trust level may have changed
+            private = outgoing.check(cfg, contact, purpose + "\n" + brief)
+
     reasons = []
     if not contact:
         if kind == "person" or cfg.quick_call_needs_approval:

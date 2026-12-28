@@ -381,6 +381,20 @@ send_pauses = Table(                                         # loop protection (
     Index("send_pauses_number", "number", "until_at"),
 )
 
+contact_grants = Table(                                      # automatic contacts (auto_contacts.py)
+    "contact_grants", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32), nullable=False),
+    Column("code", String(8), nullable=False),             # the owner replies NO <code> to undo
+    Column("added", Boolean, nullable=False, server_default="0"),
+    Column("before_json", Text, nullable=False),
+    Column("created_at", Ts, nullable=False),
+    Column("undone_at", Ts),
+    Column("undone_by", String(64)),
+    Index("contact_grants_code", "code", "created_at"),
+    Index("contact_grants_created", "created_at"),
+)
+
 alerts = Table(
     "alerts", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),

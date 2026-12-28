@@ -187,6 +187,8 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   live), the Calls page list with Hang up / Cancel; go-live steps in docs/OPERATIONS.md.
 - Always allow (v0.31.0): replying "ALWAYS 1234" to a held call's notice (or "Always allow and call" on the
   Approvals page) places the call and lets Dante call and text that contact without asking from then on.
+- Automatic contacts (v0.32.0, `auto_contacts.py`, off by default): people John tells Dante to add, call or text are
+  allowed at once; John gets a notice and can reply "NO 1234" (undo) or "AUTO OFF". Tool `allow_contact`.
 - Names (v0.21.0): "Your name", "Chat assistant's name (ChatGPT)" and "Phone voice's name (AgentLine agent)" are
   settings (General > Your assistant). Text for Dante, callers, texts and events uses {owner}, {assistant}
   and {voice}, filled from the settings; no name is fixed in the code.

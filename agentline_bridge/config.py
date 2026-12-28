@@ -130,6 +130,8 @@ class Config:
     # Contacts (G3)
     dante_contacts_access: str = "read_write"   # off | read | read_write
     dante_may_edit_permissions: bool = False
+    auto_contacts: bool = False                 # people the assistant adds are allowed at once (auto_contacts.py)
+    auto_contacts_per_day: int = 20
     annotate_sender_contact: bool = True
     default_country_code: str = "1"
     contacts_search_limit: int = 20

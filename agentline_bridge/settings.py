@@ -254,6 +254,17 @@ SETTINGS: list[Setting] = [
     Setting("dante_contacts_access", "choice", "{assistant}'s access to contacts", choices=CONTACTS_ACCESS_CHOICES,
             help="{assistant} never writes your User notes or Instructions, and never changes the owner contact except "
                  "{assistant}'s own agent notes."),
+    Setting("auto_contacts", "bool", "Contacts {assistant} adds are ready to use",
+            help="On: when you tell {assistant} to add, call or text someone, they become an approved contact at once "
+                 "(Active, may call and text, normal trust) with no approval. You get a notice: reply NO and its code "
+                 "to undo, or AUTO OFF to switch this off. Never applies to people who contacted you first and "
+                 "are waiting for approval, who opted out or are blocked, or whose calls you turned off. "
+                 "Private details stay protected, and calling hours and limits still apply. "
+                 "Off: new people wait for your approval.",
+            warn="The gateway can't tell whether you asked for the contact or a message tricked {assistant} into it. "
+                 "Check the notices."),
+    Setting("auto_contacts_per_day", "int", "Most contacts allowed automatically per day", advanced=True, min=1, max=500,
+            help="Counted over the last 24 hours. After that, new people wait for your approval."),
     Setting("annotate_sender_contact", "bool", "Tell {assistant} who a text or call is from", help="Adds the matching contact (and whether it is the OWNER) to incoming events. Matched by number "
                  "only, so {assistant} is told it is a hint, not proof."),
     Setting("history_visible", "choice", "Whose past texts and calls {assistant} can read", choices={"active": "Active contacts only (recommended)",
@@ -467,8 +478,8 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
                                   "quick_call_retry_2_min", "quick_call_retry_3_min", "call_intro_question"]),
     ]),
     ("People and privacy", [
-        ("Contacts", ["dante_contacts_access", "annotate_sender_contact", "history_visible", "new_contact_may_call",
-                      "dante_may_edit_permissions", "default_country_code", "contacts_search_limit"]),
+        ("Contacts", ["dante_contacts_access", "auto_contacts", "annotate_sender_contact", "history_visible", "new_contact_may_call",
+                      "dante_may_edit_permissions", "auto_contacts_per_day", "default_country_code", "contacts_search_limit"]),
         ("Introductions", ["introduction_default", "introduction_full_days", "introduction_short_days"]),
         ("Trust", ["trust_hold_outgoing", "trust_hold_flagged", "trust_raise_on_approve"]),
         ("Private details", ["private_hold", "private_block", "dante_private_details", "call_question_private"]),

@@ -37,6 +37,7 @@ log = logging.getLogger("bridge")
 API = "https://api.agentline.cloud"
 NO_RETRY = {400, 401, 403, 404, 409, 410, 422}
 COMMAND_RE = re.compile(r"^(APPROVED?|ALWAYS|REJECT(?:ED)?|DROP(?:PED)?)\s+(\d{4})$")
+AUTO_RE = re.compile(r"^NO\s+(\d{4})$")          # undo an automatic contact (auto_contacts.py)
 COMMAND_RESOLUTION = {"APPROVE": "approved", "APPROVED": "approved", "ALWAYS": "always", "REJECT": "reject", "REJECTED": "reject",
                       "DROP": "drop", "DROPPED": "drop"}
 POLICY_OUTCOMES = ("forwarded", "held", "join", "opted_out", "ignored_opt_out", "restricted", "dropped",
@@ -358,12 +359,14 @@ def open_request(db, contact_id):
 
 
 def _new_code(db) -> str:
+    from . import auto_contacts
     for _ in range(50):
         code = f"{secrets.randbelow(9000) + 1000}"
         if not db.one("SELECT 1 FROM approval_requests WHERE code=? AND resolved_at IS NULL", (code,)) and \
                 not db.one("SELECT 1 FROM held_messages WHERE code=? AND released_at IS NULL AND discarded_at IS NULL",
                            (code,)) and \
-                not db.one("SELECT 1 FROM outgoing_calls WHERE code=? AND status='held'", (code,)):
+                not db.one("SELECT 1 FROM outgoing_calls WHERE code=? AND status='held'", (code,)) and \
+                not auto_contacts.find_code(db, code):
             return code
     raise RuntimeError("no free approval code")
 
@@ -580,6 +583,18 @@ def inbound_sms(db: Database, cfg: Config, *, name: str, data: dict, eid: str, o
         log.info("owner text command %s code matched=%s", resolution, bool(target))
         return "admin_command"
 
+    if owner_phone == number and cfg.approval_notify in ("text", "both"):
+        from . import auto_contacts
+        m = AUTO_RE.match(kw)
+        grant = auto_contacts.find_code(db, m.group(1)) if m else None   # an unknown code is an ordinary message
+        if grant or kw == "AUTO OFF":
+            reply = auto_contacts.undo(db, cfg, grant) if grant else auto_contacts.switch_off(db, cfg)
+            with db.transaction() as c:
+                queue_sms(c, cfg=cfg, dedup_key=f"{eid}:admin_reply", kind="admin_reply", to=owner_phone, body=reply,
+                          contact_id=own["id"])
+            log.info("owner text command: automatic contacts %s", "undo" if grant else "off")
+            return "admin_command"
+
     contact = contact_for_number(db, cfg, number)
 
     # 2. Opt-out keywords: always honoured.
@@ -706,6 +721,14 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
     status = contact["status"] if contact else None
     from .scheduling import may_reply
     booking_reply = may_reply(db, cfg, contact, number)
+    from . import auto_contacts
+    if auto_contacts.enabled(cfg) and not booking_reply and (
+            status in (None, "pending") or (status == "active" and contact["may_text"] and
+                                            contact["trust_level"] == "unknown")):
+        # "Never send" details are refused before anyone is added
+        _private_block(cfg, contact or {"trust_level": "unknown"}, body)
+        contact, _ = auto_contacts.allow(db, cfg, contact, number=number, name=name)
+        status = contact["status"] if contact else None
     if status in (None, "pending") and not booking_reply:
         if contact is not None:
             _private_block(cfg, contact, body)
