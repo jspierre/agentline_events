@@ -75,18 +75,75 @@
   }
 
   // --- forms ---------------------------------------------------------------------------------------------
-  let changed = false;
-  $$("form[data-guard]").forEach(f => f.addEventListener("input", () => { changed = true; }));
-  addEventListener("beforeunload", e => { if (changed) e.preventDefault(); });
+  // The app's own question instead of the browser's (John, 2026-12-28). Resolves to true for the second button.
+  const sheet = $("#ask");
+  const ask = (title, text, no, yes, look) => new Promise(done => {
+    const [n, y] = $$("button", sheet);
+    $("h2", sheet).textContent = title; $("p", sheet).textContent = text;
+    n.textContent = no; y.textContent = yes; y.className = "b " + look;
+    sheet.returnValue = "";
+    n.onclick = y.onclick = e => sheet.close(e.currentTarget.value);
+    sheet.onclick = e => { if (e.target === sheet) {                       // a tap beside it means no
+      const r = sheet.getBoundingClientRect();
+      if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) sheet.close("no"); } };
+    sheet.onclose = () => done(sheet.returnValue === "yes");
+    if (document.activeElement) document.activeElement.blur();
+    sheet.showModal();
+  });
+
+  // Leaving a form: ask only if something typed or chosen would be lost, whether by a link or the phone's back
+  // button. The back button is caught with one extra history entry, added at the first change.
+  const guarded = $$("form[data-guard]");
+  const differs = i => i.type === "checkbox" || i.type === "radio" ? i.checked !== i.defaultChecked
+    : i.tagName === "SELECT" ? i.selectedIndex !== Math.max(0, [...i.options].findIndex(o => o.defaultSelected))
+    : i.type !== "hidden" && "defaultValue" in i && i.value !== i.defaultValue;
+  let leaving = false, extra = false, asking = false;
+  const unsaved = () => !leaving && guarded.some(f => "unsaved" in f.dataset || [...f.elements].some(differs));
+  const mayLeave = async () => {
+    if (asking) return false;
+    asking = true;
+    const yes = await ask("Leave without saving?", "What you typed will be lost.", "Keep editing", "Leave", "bad");
+    asking = false;
+    return yes;
+  };
+  const hold = () => { if (!extra && unsaved()) { history.pushState({held: true}, ""); extra = true; } };
+  if (guarded.length) {
+    if (history.state && history.state.held) history.back();             // came back to the extra entry: skip it
+    guarded.forEach(f => f.addEventListener("input", hold));
+    addEventListener("popstate", async () => {
+      if (!extra) return;
+      extra = false;
+      if (unsaved() && !await mayLeave()) return hold();
+      leaving = true;
+      history.back();
+    });
+    document.addEventListener("click", async e => {
+      const a = e.target.closest("a[href]");
+      if (!a || a.target || !a.href.startsWith("http") || e.ctrlKey || e.metaKey || !unsaved()) return;
+      e.preventDefault();
+      if (!await mayLeave()) return;
+      leaving = true;
+      if (extra) location.replace(a.href); else location.href = a.href;
+    });
+    // Closing or reloading the app: here a page can only ask the browser to warn.
+    addEventListener("beforeunload", e => { if (unsaved()) e.preventDefault(); });
+  }
   document.addEventListener("submit", e => {
     const f = e.target;
-    if (f.dataset.confirm && !confirm(f.dataset.confirm)) return e.preventDefault();
+    if (f.dataset.confirm && !f.dataset.sure) {
+      e.preventDefault();
+      const [title, ...rest] = f.dataset.confirm.split("? "), b = $("button", f);
+      ask(title + (rest.length ? "?" : ""), rest.join("? "), "Cancel", b.textContent, "bad").then(yes => {
+        if (yes) { f.dataset.sure = "1"; f.requestSubmit(); }
+      });
+      return;
+    }
     if (f.method === "post") {
-      changed = false;
+      leaving = true;
       setTimeout(() => $$("button", f).forEach(b => { b.disabled = true; }));   // no double taps
     }
   });
-  addEventListener("pageshow", e => { if (e.persisted) $$("button:disabled").forEach(b => { b.disabled = false; }); });
+  addEventListener("pageshow", e => { if (e.persisted) leaving = false; if (e.persisted) $$("button:disabled").forEach(b => { b.disabled = false; }); });
   $$("[data-auto]").forEach(r => r.addEventListener("change", () => r.form.requestSubmit()));
 
   for (const b of $$("[data-add]")) {

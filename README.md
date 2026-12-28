@@ -317,6 +317,8 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   site that runs JavaScript, all from `static/crm.js`. Nothing is installed outside the folder for it. See
   `docs/OPERATIONS.md`, "The CRM".
 - v0.33.1: in the CRM, the bottom menu and the floating Save button get out of the way while the phone's keyboard is open.
+- v0.33.2: the CRM asks "Leave without saving?" itself, only when something would be lost, also for the phone's back button;
+  Block and Remove ask the same way.
 - Names (v0.33.0): contacts have title, first and last name, suffix, "a business, not a person", Business / Personal /
   both, what to call them (first name, Mr. Turner, or a nickname) and how the name sounds. The phone voice greets with
   that. Capitals are fixed for text typed all in lower case or all in capitals. Migration 0023 splits existing names;

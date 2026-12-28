@@ -3,8 +3,8 @@
 {% macro pick(name, options, value) %}<select name="{{ name }}" aria-label="Type"><option value="">Type</option>{% for o in options %}<option value="{{ o }}"{% if value == o %} selected{% endif %}>{{ o|capitalize }}</option>{% endfor %}</select>{% endmacro %}
 <div class="crumb"><a class="ib" href="{{ url_for('crm.person', contact_id=cid) if cid else url_for('crm.today') }}" aria-label="Back">{{ icon('back') }}</a><h1>{{ 'Edit' if cid else 'Add a person' }}</h1></div>
 {% if error %}<div class="card oops" role="alert"><p>{{ error }}</p>{% if same %}<a class="b" href="{{ url_for('crm.person', contact_id=same.id) }}">Open {{ same.name|nice_name }}</a>{% endif %}</div>{% endif %}
-{% if not cid %}<form method="post" action="{{ url_for('crm.import_review') }}" id="picker" hidden><input type="hidden" name="token" value="{{ form_token }}"><input type="hidden" name="people"><button type="button" class="b wide">{{ icon('book') }}Pick from my phone</button></form>{% endif %}
-<form method="post" class="person"{% if cid %} action="{{ url_for('crm.person_edit', contact_id=cid) }}"{% else %} action="{{ url_for('crm.person_new') }}"{% endif %} data-guard>
+{% if not cid %}<form method="post" action="{{ url_for('crm.import_review') }}" id="picker" class="pick" hidden><input type="hidden" name="token" value="{{ form_token }}"><input type="hidden" name="people"><button type="button" class="b wide">{{ icon('book') }}Pick from my phone</button></form>{% endif %}
+<form method="post" class="person"{% if cid %} action="{{ url_for('crm.person_edit', contact_id=cid) }}"{% else %} action="{{ url_for('crm.person_new') }}"{% endif %} data-guard{% if error %} data-unsaved{% endif %}>
 <input type="hidden" name="token" value="{{ form_token }}">
 <section class="card"><div class="two">{{ field('first_name', 'First name', c.first_name, 60, '', 'autocapitalize="words"' ~ ('' if cid or error else ' autofocus')) }}{{ field('last_name', 'Last name', c.last_name, 80, '', 'autocapitalize="words"') }}</div>
 {{ field('organisation', 'Company', c.organisation, 120, '', 'autocapitalize="words"') }}
