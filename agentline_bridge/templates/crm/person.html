@@ -7,7 +7,7 @@
 {% if c.stage or c.tags %}<p class="tags">{% if c.stage %}<a class="pill" href="{{ url_for('crm.people', show='s:' ~ c.stage) }}">{{ stages[c.stage] }}</a>{% endif %}{% for t in c.tags %}<a class="pill plain" href="{{ url_for('crm.people', show='t:' ~ t) }}">{{ t }}</a>{% endfor %}</p>{% endif %}
 {% if c.archived_at %}<section class="card ask"><p>This person was removed from your list.</p>{{ post(url_for('crm.person_action', contact_id=c.id, action='restore'), 'Bring back', 'main') }}</section>{% endif %}
 <div class="quick">
-{% if c.phones %}<a href="{{ c.phones[0].value|tel_link(c) }}"{{ gv }}>{{ icon('call') }}Call</a><a href="{{ c.phones[0].value|sms_link(c) }}"{{ gv }}>{{ icon('text') }}Text</a>{% endif %}
+{% if c.phones %}<a href="{{ c.phones[0].value|tel_link(c) }}">{{ icon('call') }}Call</a><a href="{{ c.phones[0].value|sms_link(c) }}"{{ gv }}>{{ icon('text') }}Text</a>{% endif %}
 {% if can_voice %}<a href="{{ url_for('crm.call', contact_id=c.id) }}">{{ icon('voice') }}{{ voice }}</a>{% endif %}
 {% if c.emails %}<a href="mailto:{{ c.emails[0].value }}">{{ icon('mail') }}Email</a>{% endif %}
 {% if c.addresses %}<a href="{{ c.addresses[0]|maps }}" target="_blank" rel="noopener noreferrer">{{ icon('map') }}Map</a>{% endif %}</div>
@@ -28,7 +28,7 @@
 <section class="card facts"><dl>
 {% if call and not c.is_company %}<div><dt>{{ voice }} calls them</dt><dd>{{ call }}{% if c.say_as %} <span class="soft">(said “{{ c.say_as }}”)</span>{% endif %}</dd></div>{% endif %}
 {% if c.title and not (call or '').startswith(c.title) %}<div><dt>Title</dt><dd>{{ c.title }}</dd></div>{% endif %}
-{% for p in c.phones %}<div><dt>{{ (p.label or 'phone')|capitalize }}</dt><dd><a href="{{ p.value|tel_link(c) }}"{{ gv }}>{{ p.value|nice_phone }}</a></dd></div>{% endfor %}
+{% for p in c.phones %}<div><dt>{{ (p.label or 'phone')|capitalize }}</dt><dd><a href="{{ p.value|tel_link(c) }}">{{ p.value|nice_phone }}</a></dd></div>{% endfor %}
 {% for p in c.emails %}<div><dt>{{ (p.label ~ ' email' if p.label else 'email')|capitalize }}</dt><dd><a href="mailto:{{ p.value }}">{{ p.value }}</a></dd></div>{% endfor %}
 {% for a in c.addresses %}<div><dt>{{ (a.label ~ ' address' if a.label else 'address')|capitalize }}</dt><dd><a href="{{ a|maps }}" target="_blank" rel="noopener noreferrer">{{ a|one_line }}</a></dd></div>{% endfor %}
 {% if c.website %}<div><dt>Website</dt><dd><a href="{{ c.website }}" target="_blank" rel="noopener noreferrer">{{ c.website|replace('https://','')|replace('http://','') }}</a></dd></div>{% endif %}

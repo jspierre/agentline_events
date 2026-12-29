@@ -1,7 +1,0 @@
-{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Google Voice test{% endblock %}{% block body %}
-<div class="crumb"><a class="ib" href="{{ url_for('crm.settings_page') }}" aria-label="Back">{{ icon('back') }}</a><h1>Google Voice test</h1></div>
-{% if refused %}<div class="card oops" role="alert"><p><b>{{ refused }}:</b> Google Voice doesn't accept this one. Try the next.</p></div>{% endif %}
-<p>Tap each button, see what opens, then come back here. A good one opens the <b>Google Voice app</b> with {{ number|nice_phone }} filled in, without asking you to sign in.</p>
-<p class="soft">That is {{ assistant }}'s own number. Don't press call or send in Google Voice; seeing the number is enough.</p>
-{% for title, tests in groups %}<section class="card"><h2>{{ title }}</h2>{% for name, link in tests %}<p><a class="b wide" href="{{ link }}">{{ name }}</a></p>{% endfor %}</section>{% endfor %}
-<p class="soft">This screen goes away once we know which ones work.</p>{% endblock %}
