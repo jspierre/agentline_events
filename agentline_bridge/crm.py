@@ -1076,8 +1076,22 @@ def import_save(user):
 @crm_bp.get("/me")
 @signed_in
 def me(user):
-    _, db = _ctx()
-    return page("me.html", tab="me", phones=passkeys.phones(db, user["id"]), this=g.get("crm_phone"))
+    cfg, db = _ctx()
+    return page("me.html", tab="me", gv_use=cfg.crm_google_voice, phones=passkeys.phones(db, user["id"]), this=g.get("crm_phone"))
+
+
+@crm_bp.post("/google-voice")
+@signed_in
+def google_voice_save(user):
+    from . import settings
+    cfg, db = _ctx()
+    use = request.form.get("use")
+    if use not in settings.BY_NAME["crm_google_voice"].choices:
+        abort(400)
+    settings.put(cfg, db, "crm_google_voice", use, user["username"])
+    auth.audit(db, user["username"], "crm.google_voice", {"use": use}, _ip())
+    flash("Saved.")
+    return redirect(url_for("crm.me"))
 
 
 @crm_bp.post("/phones/<int:passkey_id>/remove")

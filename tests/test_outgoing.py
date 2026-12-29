@@ -302,7 +302,7 @@ class SettingsLayout(TG.Panel):
         from agentline_bridge import settings as S
         page = self.page()
         ids = _re.findall(r'<label for="f_([a-z0-9_]+)"', page)
-        self.assertEqual(sorted(ids), sorted(S.BY_NAME))
+        self.assertEqual(sorted(ids), sorted(set(S.BY_NAME) - S.IN_CRM))
         self.assertEqual(len(ids), len(set(ids)))
         layout = [n for _, secs in S.LAYOUT for _, names in secs for n in names]
         self.assertEqual(ids, layout)

@@ -611,6 +611,6 @@ there applies to calls and texts at once.
   set for approvals. A follow-up added for today after that hour isn't texted; it is on the Today screen.
 - **Merged the wrong two people:** the second one is archived, not deleted. Take its numbers off the first person in the
   CRM, then restore it from the dashboard's archived contacts. Notes and activity stay with the first.
-- **Google Voice buttons:** they use voice.google.com addresses that Google doesn't document, so they may stop working one
-  day. Set the setting back to "No" for the phone's own apps.
+- **Google Voice buttons:** set in the CRM under More, not on the dashboard. They use voice.google.com addresses that Google doesn't document, so they may stop working one
+  day. Set it back to "No" for the phone's own apps.
 - After upgrading to v0.34.0, refresh the connector in ChatGPT again: there are five new tools.

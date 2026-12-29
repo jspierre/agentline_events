@@ -596,6 +596,8 @@ def settings_page(user):
         changes = []
         pending = []
         for s in S.SETTINGS:
+            if s.name in S.IN_CRM:
+                continue
             if request.form.get(f"reset_{s.name}"):
                 pending.append(("reset", s, None))
                 continue

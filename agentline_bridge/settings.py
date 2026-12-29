@@ -497,7 +497,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("Contacts", ["dante_contacts_access", "auto_contacts", "annotate_sender_contact", "history_visible", "new_contact_may_call",
                       "dante_may_edit_permissions", "auto_contacts_per_day",
                       "auto_contacts_batch_per_day", "default_country_code", "contacts_search_limit"]),
-        ("CRM", ["crm_enabled", "follow_up_reminders", "crm_google_voice", "crm_idle_h", "follow_up_reminder_hour"]),
+        ("CRM", ["crm_enabled", "follow_up_reminders", "crm_idle_h", "follow_up_reminder_hour"]),
         ("Introductions", ["introduction_default", "introduction_full_days", "introduction_short_days"]),
         ("Trust", ["trust_hold_outgoing", "trust_hold_flagged", "trust_raise_on_approve"]),
         ("Private details", ["private_hold", "private_block", "dante_private_details", "call_question_private"]),
@@ -524,14 +524,17 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
 ]
 
 
+IN_CRM = {"crm_google_voice"}        # changed in the CRM itself (More), where it is used, not on the dashboard
+
+
 def _apply_layout() -> None:
     import dataclasses
     placed = [n for _, secs in LAYOUT for _, names in secs for n in names]
-    if sorted(placed) != sorted(BY_NAME) or len(placed) != len(set(placed)):
-        missing = set(BY_NAME) - set(placed)
+    if sorted(placed) != sorted(set(BY_NAME) - IN_CRM) or len(placed) != len(set(placed)):
+        missing = set(BY_NAME) - IN_CRM - set(placed)
         raise RuntimeError(f"settings LAYOUT must list every setting once (missing: {sorted(missing)})")
     for i, s in enumerate(SETTINGS):
-        sec = next(sec for _, secs in LAYOUT for sec, names in secs if s.name in names)
+        sec = next(sec for _, secs in LAYOUT for sec, names in secs if s.name in names or s.name in IN_CRM and sec == "CRM")
         SETTINGS[i] = dataclasses.replace(s, section=sec)
     BY_NAME.update({s.name: s for s in SETTINGS})
 

@@ -186,7 +186,7 @@ class SettingsPanel(unittest.TestCase):
 
     def test_page_lists_every_setting(self):
         html = self.c.get("/admin/settings").get_data(as_text=True)
-        for s in S.SETTINGS:
+        for s in [x for x in S.SETTINGS if x.name not in S.IN_CRM]:
             self.assertIn(f'name="{s.name}"', html, s.name)
         self.assertIn("More options", html)
 

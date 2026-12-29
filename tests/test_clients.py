@@ -4,7 +4,7 @@ import time
 from datetime import timedelta
 from unittest import mock
 
-from agentline_bridge import auto_contacts, clients as K, contacts as C, gatekeeper as G, outgoing_calls as OC
+from agentline_bridge import auto_contacts, clients as K, contacts as C, gatekeeper as G, outgoing_calls as OC, settings as S
 from agentline_bridge.mcp import McpHandler
 from tests.test_crm import CrmBase
 
@@ -251,6 +251,16 @@ class Call(Base):
         C.update(self.db, self.al["id"], {"may_call": False}, ME)
         r = self.tool("place_call", contact_id=self.al["id"], purpose="Hi", owner=ME)
         self.assertEqual(r["status"], "held")
+
+    def test_google_voice_is_set_in_the_crm(self):
+        self.assertIn("Open Google Voice when you tap", self.text("/crm/me"))
+        self.assertEqual(self.post("/crm/google-voice", use="business").status_code, 302)
+        self.assertEqual(self.cfg.crm_google_voice, "business")
+        self.assertRegex(self.text("/crm/me"), r'value="business" data-auto checked')
+        self.assertEqual(self.post("/crm/google-voice", use="nonsense").status_code, 400)
+        self.browser().post("/crm/google-voice", data={"use": "off"})        # not signed in
+        self.assertEqual(self.cfg.crm_google_voice, "business")
+        self.assertNotIn("crm_google_voice", [n for _, secs in S.LAYOUT for _, names in secs for n in names])
 
     def test_google_voice(self):
         pal = self.add("Pat Pal", "+15045550131", kind="personal")
