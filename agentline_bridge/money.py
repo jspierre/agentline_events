@@ -255,7 +255,9 @@ def mentions(db: Database, cfg: Config, text: str, *, voice: bool = False) -> bo
             continue
     if not said:
         return False
-    if db.one(f"SELECT 1 FROM crm_money WHERE voided_at IS NULL AND cents IN ({','.join('?' * len(said))})", tuple(said)):
+    these = f"cents IN ({','.join('?' * len(said))})"
+    if db.one(f"SELECT 1 FROM crm_money WHERE voided_at IS NULL AND {these}", tuple(said)) or \
+            db.one(f"SELECT 1 FROM crm_jobs WHERE removed_at IS NULL AND {these}", tuple(said)):
         return True
     o = overview(db, cfg)
     return bool(said & {o["total"], o["overdue"], *(abs(p["balance"]) for p in o["owing"] + o["ahead"]), *(p["overdue"] for p in o["owing"])})

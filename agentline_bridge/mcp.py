@@ -98,6 +98,9 @@ _CONTACT_FIELDS = {
                   "label": {"type": "string", "description": "One of: birthday, anniversary, spouse birthday, client since, other."},
                   "date": {"type": "string", "description": "YYYY-MM-DD, or --MM-DD when the year is unknown"},
                   "note": {"type": "string"}}}},
+    "own_fields": {"type": "object", "additionalProperties": {"type": ["string", "null"], "maxLength": 200},
+                   "description": "Extra fields {owner} made and named, as {name: value}. Only the ones you give change; null empties one. "
+                                  "get_contact shows which exist; you can't make new ones."},
     "agent_notes": {"type": "string", "description": "Your own notes about this person (replaces them all; "
                                                      "use add_agent_note to append). {owner} can read and edit them."},
 }
@@ -126,6 +129,15 @@ CONTACT_READ_TOOLS = [
         "inputSchema": {"type": "object", "additionalProperties": False, "required": ["id"], "properties": {
             "id": {"type": "string", "description": "Contact id (ct_...)."},
             "limit": {"type": "integer", "minimum": 1, "maximum": 100}}},
+        "annotations": _RO,
+    },
+    {
+        "name": "list_jobs",
+        "title": "List jobs",
+        "description": "{owner}'s open jobs (quoted, agreed or in progress), for one contact or for everybody; with closed=true the ones "
+                       "that are done or not going ahead. Amounts are shown only when {owner} lets you see money; they are private.",
+        "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
+            "contact_id": {"type": "string"}, "closed": {"type": "boolean"}}},
         "annotations": _RO,
     },
     {
@@ -344,6 +356,22 @@ CONTACT_WRITE_TOOLS = [
         "inputSchema": {"type": "object", "additionalProperties": False, "required": ["id", "note"],
                         "properties": {"id": {"type": "string", "description": "Contact id (ct_...)."},
                                        "note": {"type": "string", "maxLength": 4000}}},
+        "annotations": _RW,
+    },
+    {
+        "name": "save_job",
+        "title": "Add or change a job",
+        "description": "A job (project) for a contact in {owner}'s CRM: what it is, what it is worth and where it stands. Without job_id "
+                       "it adds one (contact_id and name needed); with job_id only the fields you give change. Use it when {owner} says so, "
+                       "such as \"Al agreed to the walnut table for $1,200\". It is a record: it doesn't bill or tell anyone, and the amount "
+                       "isn't owed until {owner} says so (record_money).",
+        "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
+            "job_id": {"type": "integer"}, "contact_id": {"type": "string"}, "name": {"type": "string", "maxLength": 120},
+            "status": {"type": "string", "enum": ["quoted", "agreed", "in_progress", "done", "not_going_ahead"]},
+            "amount": {"type": ["number", "null"], "description": "What the job is worth, in dollars. Refused when {owner} hasn't let you "
+                                                                   "record money; save the job without it then."},
+            "due": {"type": ["string", "null"], "description": "YYYY-MM-DD: when it should be finished."},
+            "note": {"type": ["string", "null"], "maxLength": 2000}}},
         "annotations": _RW,
     },
     {
@@ -732,6 +760,27 @@ class McpHandler:
             until = K.parse_due(args["until"], cfg) if args.get("until") else None
             return {"followUps": [_follow_up(f) for f in K.follow_ups(db, args.get("contact_id") or None, until)],
                     "today": K.today(cfg).isoformat()}
+        if name in ("list_jobs", "save_job"):
+            from . import jobs as J
+            sees = cfg.assistant_money != "off"
+            line = lambda j: {k: v for k, v in {
+                "jobId": j["id"], "contactId": j["contact_id"], "contact": j["who"], "name": j["name"], "status": j["status"], "due": j["due"],
+                "note": j["note"], "amount": j["cents"] / 100 if sees and j["cents"] is not None else None,
+                "addedBy": "you" if j["created_by"] == "dante" else "{owner}"}.items() if v is not None}
+            if name == "list_jobs":
+                return {"jobs": [line(j) for j in J.listed(db, args.get("contact_id") or None, args.get("closed") is True, 200)],
+                        "today": K.today(cfg).isoformat()}
+            if "amount" in args and cfg.assistant_money != "write":
+                raise C.ContactError(_not_allowed("{owner} hasn't let you record clients' money, and that includes what a job is worth",
+                                                  "in the CRM, under More > Settings"))
+            fields = {k: args[k] for k in ("name", "status", "amount", "due", "note") if k in args}
+            if args.get("job_id") is not None:
+                return {"status": "saved", "job": line(J.change(db, cfg, args["job_id"], fields, "dante"))}
+            same = " ".join(str(args.get("name") or "").split()).lower()
+            for j in J.listed(db, str(args.get("contact_id") or "-")):
+                if j["name"].lower() == same:
+                    raise C.ContactError(f"there is already an open job with that name (job_id {j['id']}); change that one, or use another name")
+            return {"status": "added", "job": line(J.add(db, cfg, args.get("contact_id"), fields, "dante"))}
         if name == "add_note":
             n = K.add_note(db, args.get("id"), args.get("note"), "dante")
             return {"noteId": n["id"], "status": "saved"}
@@ -758,6 +807,8 @@ class McpHandler:
                  "transcript": a.get("turns") or None}
             if a["type"] == "money":
                 e.update(what="payment" if a["kind"] == "paid" else "amount due", amount=a["cents"] / 100, date=a["day"])
+            if a["type"] == "job":
+                e["status"] = a["status"]
             if a["kind"] == "booking":
                 e["starts"] = _iso(a["seconds"]) if a["seconds"] else None
             elif a.get("seconds"):
@@ -819,6 +870,7 @@ class McpHandler:
         cfg, db = self.cfg, self.db
         if not isinstance(args, dict):
             return _tool_error("arguments must be an object")
+        show = lambda c: {**C.for_dante(c), "own_fields": C.own_values(db, c)}
         opts = dict(country_code=cfg.default_country_code, dante_may_edit_permissions=cfg.dante_may_edit_permissions)
         try:
             if name == "search_contacts":
@@ -836,7 +888,7 @@ class McpHandler:
                     return _tool_error("give id or phone")
                 if not found:
                     return _tool_error("no such contact")
-                result = {"contact": C.for_dante(found[0])}
+                result = {"contact": show(found[0])}
                 if len(found) > 1:
                     result["otherMatches"] = [C.summary(c) for c in found[1:]]
             elif name == "create_contact":
@@ -845,9 +897,9 @@ class McpHandler:
                 from . import auto_contacts
                 if auto_contacts.enabled(cfg):
                     c, why = auto_contacts.allow(db, cfg, c, added=True)
-                    result = {"created": C.for_dante(c), **_allowed(why)}
+                    result = {"created": show(c), **_allowed(why)}
                 else:
-                    result = {"created": C.for_dante(c)}
+                    result = {"created": show(c)}
             elif name == "add_contacts":
                 from . import auto_contacts
                 result = auto_contacts.add_list(db, cfg, args.get("contacts"), **opts)
@@ -857,7 +909,7 @@ class McpHandler:
                 if not c:
                     return _tool_error("no such contact")
                 c, why = auto_contacts.allow(db, cfg, c)
-                result = {"contact": C.for_dante(c), **_allowed(why)}
+                result = {"contact": show(c), **_allowed(why)}
             elif name in MONEY_TOOLS:
                 result = self.money_tool(name, args)
             elif name in CLIENT_TOOLS:
@@ -865,10 +917,10 @@ class McpHandler:
             elif name == "update_contact":
                 fields = {k: v for k, v in args.items() if k != "id"}
                 c = C.update(db, str(args.get("id") or ""), fields, "dante", **opts)
-                result = {"updated": C.for_dante(c)}
+                result = {"updated": show(c)}
             else:  # add_agent_note
                 c = C.add_agent_note(db, str(args.get("id") or ""), args.get("note"), "dante", cfg.timezone)
-                result = {"updated": C.for_dante(c)}
+                result = {"updated": show(c)}
         except C.ContactError as e:
             log.info("contact tool %s refused", name)  # the reason may contain contact data: the assistant sees it, logs don't
             return _tool_error(str(e))
@@ -936,7 +988,7 @@ def _not_allowed(why: str, where: str) -> str:
     return f"not allowed: {why}. {{owner}} can change it {where}; it works at once. Tell {{owner}}, and don't look for another way."
 
 
-CLIENT_TOOLS = ("get_activity", "list_follow_ups", "add_note", "add_follow_up", "update_follow_up")
+CLIENT_TOOLS = ("list_jobs", "save_job", "get_activity", "list_follow_ups", "add_note", "add_follow_up", "update_follow_up")
 
 
 def _iso(ts) -> str:

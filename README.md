@@ -336,6 +336,8 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   outgoing calls, private details, appointments, automatic contacts) refuses and says where to allow it, so changing a
   setting needs no connector refresh. Upgrades that add tools still do. While allowed, its texts that mention money wait for approval, and calls and
   mid-call answers that would tell the phone voice what someone owes are refused.
+- v0.37.0: CRM jobs (name, value, status from Quoted to Done, date, notes) and up to five fields the owner names; assistant tools
+  `list_jobs` and `save_job`, and `own_fields` on contacts (one connector refresh). Values follow the money setting.
 - v0.36.1: backups now include money entries, their changes and saved calls (left out since v0.35.0); a test guards it.
 - v0.36.0: the words of texts and calls are kept for 3 years (CRM > More > Settings: 1, 3, 5 or 10 years) instead of 30 days;
   technical records (deliveries, emails, webhook records) still go after 30 days. The CRM keeps its own whole copy of each

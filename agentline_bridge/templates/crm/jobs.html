@@ -1,0 +1,5 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% from "crm/_jobs.html" import job_row with context %}{% block title %}Jobs{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.me') }}" aria-label="Back">{{ icon('back') }}</a><h1>Jobs</h1></div>
+{% for s, rows, total in groups %}<h2 class="sec">{{ job_words[s] }}{% if total %} · {{ total|usd }}{% endif %}</h2><ul class="list">{% for j in rows %}{{ job_row(j, True) }}{% endfor %}</ul>
+{% else %}<section class="card tip"><h2>{{ 'No open jobs' if old else 'Keep track of your jobs' }}</h2><p>Open a person and tap Job to add a quote or a project.</p><a class="b main" href="{{ url_for('crm.people') }}">Choose a person</a></section>{% endfor %}
+{% if old %}<details class="more"><summary>Finished jobs</summary><ul class="list">{% for j in old %}{{ job_row(j, True) }}{% endfor %}</ul></details>{% endif %}{% endblock %}

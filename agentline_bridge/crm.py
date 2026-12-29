@@ -25,7 +25,7 @@ from flask import (Blueprint, abort, after_this_request, current_app, flash, g, 
                    render_template, request, session, url_for)
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from . import __version__, auth, clients, gatekeeper, incoming, money, outgoing, passkeys, tidy
+from . import __version__, auth, clients, gatekeeper, incoming, jobs, money, outgoing, passkeys, tidy
 from . import contacts as C
 from . import outgoing_calls as OC
 
@@ -217,7 +217,7 @@ def signed_in(view):
 
 def page(template: str, status: int = 200, **kw):
     return make_response(render_template(f"crm/{template}", user=current(), form_token=form_token(),
-                                         version=__version__, kinds=KIND_LABELS, stages=C.STAGES, sources=C.SOURCES,
+                                         version=__version__, kinds=KIND_LABELS, stages=C.STAGES, sources=C.SOURCES, job_words=jobs.STATUSES,
                                          today_iso=clients.today(_ctx()[0]).isoformat(), **kw), status)
 
 
@@ -445,7 +445,7 @@ def today(user):
         "ORDER BY COALESCE(last_conversation_at, created_at) DESC LIMIT 6", (False,))]
     todo, t = clients.follow_ups(db), clients.today(cfg).isoformat()
     later = [f for f in todo if f["due"] > t]
-    return page("today.html", tab="today", money=money.overview(db, cfg), due=[f for f in todo if f["due"] <= t], later=len(later),
+    return page("today.html", tab="today", money=money.overview(db, cfg), late_jobs=jobs.late(db, cfg), due=[f for f in todo if f["due"] <= t], later=len(later),
                 next_up=later[0] if later else None, dates=clients.coming_dates(db, cfg),
                 doubles=len(clients.possible_duplicates(db)), people=people, texts=w["texts_waiting"], calls=w["calls_waiting"],
                 flagged=flagged, recent=recent, unknown=unknown_callers(db, cfg),
@@ -583,7 +583,7 @@ def _posted(form) -> dict:
     c = {k: form.get(k, "") for k in ("first_name", "last_name", "organisation", "title", "suffix", "nickname", "say_as",
                                       "call_style", "relationship", "preferred_channel", "user_notes", "voice_notes",
                                       "instructions", "stage", "source", "source_note", "website")}
-    c.update(tags_text=form.get("tags", ""), phone_rows=_rows(form, "phone"), email_rows=_rows(form, "email"), keep_typed=not form.get("tidy"),
+    c.update(own={str(i): form.get(f"own{i}", "") for i in range(1, C.OWN_FIELDS + 1)}, tags_text=form.get("tags", ""), phone_rows=_rows(form, "phone"), email_rows=_rows(form, "email"), keep_typed=not form.get("tidy"),
              is_business=bool(form.get("is_business")), is_personal=bool(form.get("is_personal")),
              addr_rows=[{k: form.get(f"addr{i}_{k}", "") for k in C.ADDRESS_KEYS} for i in range(C.MAX_ADDRESSES)
                         if f"addr{i}_street" in form] or [{}],
@@ -612,7 +612,7 @@ def _default_reach(cfg) -> str:
 
 def _render_form(c, *, cid=None, reach=None, error=None, same=None, status=200, back=None):
     return page("form.html", status, tab="people" if cid else "add", c=c, cid=cid, reach=reach, error=error, same=same,
-                titles=TITLES, labels=C.LABELS, all_tags=C.all_tags(_ctx()[1]), max_dates=C.MAX_DATES, back=back)
+                titles=TITLES, labels=C.LABELS, all_tags=C.all_tags(_ctx()[1]), own_names=C.own_names(_ctx()[1]), max_dates=C.MAX_DATES, back=back)
 
 
 TYPED = ("first_name", "last_name", "organisation", "nickname")
@@ -650,6 +650,9 @@ def _save(user, cid=None):
         if same and (data["phones"] or not request.form.get("anyway")):
             return _render_form(_posted(request.form), cid=cid, reach=reach, same=same, status=409,
                                 error="That phone number or email already belongs to someone.")
+        named = {s: request.form["own" + s] for s in C.own_names(db) if "own" + s in request.form}
+        if named:                                      # what a field without a name holds stays as it is
+            data["own"] = {**(before["own"] if before else {}), **named}
         if cid:
             c = C.update(db, cid, data, actor, country_code=cfg.default_country_code)
         else:
@@ -706,6 +709,7 @@ def person(user, contact_id):
                 items=items[:SHOWN], more_items=len(items) > SHOWN, pinned=pinned,
                 follow_ups=clients.follow_ups(db, c["id"]), colleagues=_colleagues(db, c), can_voice=_can_voice(cfg, c),
                 copy_text=google_voice(c), account=money.account(db, cfg, c["id"]),
+                jobs=jobs.listed(db, c["id"]), old_jobs=jobs.listed(db, c["id"], True), own_names=C.own_names(db),
                 typed=typed if typed and typed.get("id") == c["id"] else None,
                 waiting=_approval_view(db, c["id"])["approval"], address_date=C.format_us_date)
 
@@ -929,6 +933,9 @@ def _money_form(user, c, kind, e):
     v = {"amount": money.dollars(e["cents"]).lstrip("$"), **{k: e[k] or "" for k in ("what", "day", "due", "invoice", "method")},
          "when": "date" if e["due"] else "none"} if e else \
         {"amount": "", "what": "", "day": t.isoformat(), "due": "", "invoice": "", "method": "", "when": "none"}
+    j = jobs.get(db, request.args.get("job", 0, type=int)) if kind == "due" and not e else None
+    if j and j["contact_id"] == c["id"]:               # from a job's page: its name and value are filled in
+        v.update(what=j["name"], amount=money.dollars(j["cents"]).lstrip("$") if j["cents"] else "")
     if request.method == "POST":
         v = {k: form.get(k, "") for k in v}
     return page("money_entry.html", 400 if error else 200, tab="money", c=c, e=e, kind=kind, v=v, error=error, methods=money.METHODS,
@@ -947,6 +954,85 @@ def money_void(user, mid, action):
     auth.audit(db, user["username"], "crm.money", {"id": mid, "contact_id": e["contact_id"], "action": action}, _ip())
     flash("Voided. It no longer counts." if action == "void" else "It counts again.")
     return redirect(url_for("crm.account", contact_id=e["contact_id"]))
+
+
+# --- jobs (v0.37.0) ------------------------------------------------------------------------------------------
+
+@crm_bp.get("/jobs")
+@signed_in
+def job_list(user):
+    _, db = _ctx()
+    rows = jobs.listed(db)
+    return page("jobs.html", tab="me", old=jobs.listed(db, closed=True, limit=50),
+                groups=[(s, rs, sum(r["cents"] or 0 for r in rs)) for s in jobs.OPEN if (rs := [r for r in rows if r["status"] == s])])
+
+
+@crm_bp.route("/people/<contact_id>/job", methods=["GET", "POST"])
+@signed_in
+def job_new(user, contact_id):
+    c = _find(contact_id)
+    if c["is_owner"] or c["merged_into"]:
+        abort(404)
+    return _job_form(user, c, None)
+
+
+@crm_bp.route("/jobs/<int:jid>", methods=["GET", "POST"])
+@signed_in
+def job_edit(user, jid):
+    j = jobs.get(_ctx()[1], jid)
+    if not j:
+        abort(404)
+    return _job_form(user, _find(j["contact_id"]), j)
+
+
+def _job_form(user, c, j):
+    cfg, db = _ctx()
+    form, error, keys = request.form, None, ("name", "amount", "status", "due", "note")
+    if request.method == "POST":
+        try:
+            fields, actor = {k: form.get(k) for k in keys}, "admin:" + user["username"]
+            j = jobs.change(db, cfg, j["id"], fields, actor) if j else jobs.add(db, cfg, c["id"], fields, actor, form.get("once"))
+            auth.audit(db, user["username"], "crm.job", {"id": j["id"], "contact_id": c["id"], "action": "save"}, _ip())
+            flash("Saved.")
+            return redirect(url_for("crm.person", contact_id=c["id"]))
+        except C.ContactError as e:
+            error = _sorry(e)
+    v = {k: form.get(k, "") for k in keys} if error else \
+        {**{k: j[k] or "" for k in ("name", "status", "due", "note")}, "amount": money.dollars(j["cents"]).lstrip("$") if j["cents"] else ""} \
+        if j else {**dict.fromkeys(keys, ""), "status": "quoted"}
+    return page("job.html", 400 if error else 200, tab="people", c=c, j=j, v=v, error=error, once=form.get("once") or secrets.token_hex(16),
+                changes=jobs.history(db, j["id"]) if j else [])
+
+
+@crm_bp.post("/jobs/<int:jid>/<any(remove, restore):action>")
+@signed_in
+def job_remove(user, jid, action):
+    _, db = _ctx()
+    j = jobs.get(db, jid)
+    if not j:
+        abort(404)
+    jobs.remove(db, jid, action == "remove")
+    auth.audit(db, user["username"], "crm.job", {"id": jid, "contact_id": j["contact_id"], "action": action}, _ip())
+    flash("Removed." if action == "remove" else "It's back.")
+    return redirect(url_for("crm.person", contact_id=j["contact_id"]))
+
+
+@crm_bp.route("/fields", methods=["GET", "POST"])
+@signed_in
+def own_fields(user):
+    """Up to five fields that the owner names."""
+    _, db = _ctx()
+    names, error = C.own_names(db), None
+    if request.method == "POST":
+        typed = [request.form.get(f"name{i}", "") for i in range(1, C.OWN_FIELDS + 1)]
+        try:
+            C.set_own_names(db, typed)
+            auth.audit(db, user["username"], "crm.fields", {}, _ip())
+            flash("Saved.")
+            return redirect(url_for("crm.settings_page"))
+        except C.ContactError as e:
+            error, names = _sorry(e), {str(i): n for i, n in enumerate(typed, 1)}
+    return page("fields.html", 400 if error else 200, tab="me", names=names, slots=range(1, C.OWN_FIELDS + 1), error=error)
 
 
 @crm_bp.route("/people/<contact_id>/call", methods=["GET", "POST"])

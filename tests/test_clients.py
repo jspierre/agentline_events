@@ -34,7 +34,7 @@ class Base(CrmBase):
         self.db.execute("INSERT INTO events(event_id,source,provider_event_id,name,occurred_at,data_json,received_at) "
                         "VALUES (?,?,?,?,?,?,?)", (eid, "agentline", "p" + eid, name, "x", json.dumps(data), at))
 
-    def tool(self, name, **args):
+    def tool(self, name, /, **args):
         r = McpHandler(self.cfg, self.db, None).tools_call({"name": name, "arguments": args})
         return r.get("structuredContent") or r
 

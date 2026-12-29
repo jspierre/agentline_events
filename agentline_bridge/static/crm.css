@@ -85,3 +85,6 @@ input[type=date]{width:100%;min-height:50px;padding:12px 14px;font:inherit;color
 .amt{font-variant-numeric:tabular-nums;white-space:nowrap}.amt.in{color:var(--main)}.gone{opacity:.65}.gone .amt{text-decoration:line-through}
 .cash{display:flex;align-items:center;gap:8px;font-size:28px;font-weight:600}.cash input[type=text]{font-size:28px;font-weight:600;min-height:62px}.fill{margin:0 0 4px}
 .hist p+p{margin-top:12px}.b.wide+.b.wide{margin-top:10px}.bar a{min-width:0}
+
+/* jobs (v0.37.0) */
+.dot.job{background:var(--tint);color:var(--main)}.cash.small,.cash.small input[type=text]{font-size:20px}.cash.small input[type=text]{min-height:50px}.two-b{flex-wrap:nowrap;gap:8px}.two-b .b{padding:10px 6px;gap:6px;white-space:nowrap;flex:1 1 auto;width:auto}.two-b:has(:nth-child(3)) .b{font-size:16px}.b.wide+form{margin-top:10px}

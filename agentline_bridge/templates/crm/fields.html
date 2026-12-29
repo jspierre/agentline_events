@@ -1,0 +1,7 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Your own fields{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.settings_page') }}" aria-label="Back">{{ icon('back') }}</a><h1>Your own fields</h1></div>
+{% if error %}<div class="card oops" role="alert"><p>{{ error }}</p></div>{% endif %}
+<p class="soft">Give a name to anything else you want to keep about people, such as Gate code or Favorite wood. It then shows when you add or edit someone.</p>
+<form method="post" data-guard{% if error %} data-unsaved{% endif %}><input type="hidden" name="token" value="{{ form_token }}"><section class="card">{% for i in slots %}<label class="f"><span>Field {{ i }}</span><input type="text" name="name{{ i }}" value="{{ names.get(i|string, '') }}" maxlength="40" autocomplete="off" autocapitalize="sentences"></label>{% endfor %}</section>
+<p class="soft">Renaming a field keeps what you filled in. Emptying a name hides the field; the same line brings it back. {{ assistant }} can read and fill in these fields.</p>
+<div class="save"><button class="b main wide">Save</button></div></form>{% endblock %}

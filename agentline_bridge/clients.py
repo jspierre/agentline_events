@@ -386,6 +386,10 @@ def activity(db: Database, cfg: Config, c: dict, limit: int = 30, words: bool = 
     out += [{"type": "done", "kind": "done", "at": f["done_at"], "text": f["what"], "id": f["id"], "by": f["done_by"]}
             for f in db.query("SELECT * FROM crm_followups WHERE contact_id=? AND done_at IS NOT NULL AND removed_at IS "
                               "NULL AND done_at<? ORDER BY done_at DESC LIMIT ?", (c["id"], before, limit))]
+    out += [{"type": "job", "kind": "job", "at": r["at"], "text": None, "title": r["name"], "id": r["job_id"], "by": r["by_whom"],
+             "status": r["status"]}
+            for r in db.query("SELECT h.*, j.name FROM crm_job_changes h JOIN crm_jobs j ON j.id=h.job_id WHERE j.contact_id=? AND "
+                              "j.removed_at IS NULL AND h.at<? ORDER BY h.at DESC, h.id DESC LIMIT ?", (c["id"], before, limit))]
     if money:
         out += [{"type": "money", "kind": m["kind"], "at": m["created_at"], "text": None, "title": m["what"], "id": m["id"],
                  "by": m["created_by"], "cents": m["cents"], "day": m["day"]}
@@ -463,6 +467,8 @@ def merged_fields(keep: dict, other: dict) -> tuple[dict, list[str]]:
             out[f] = other[f]
     if not keep["call_style"] and other["call_style"]:
         out["call_style"] = other["call_style"]
+    if any(k not in keep["own"] for k in other["own"]):
+        out["own"] = {**other["own"], **keep["own"]}
     for f in LONG:
         a, b = keep[f], other[f]
         if b and b != a:
@@ -496,7 +502,7 @@ def merged_fields(keep: dict, other: dict) -> tuple[dict, list[str]]:
     return {k: v for k, v in out.items() if v != keep.get(k)}, spill
 
 
-MOVE = ("crm_money", "crm_notes", "crm_followups", "crm_activity", "outgoing_calls", "held_messages", "sms_outbox")
+MOVE = ("crm_jobs", "crm_money", "crm_notes", "crm_followups", "crm_activity", "outgoing_calls", "held_messages", "sms_outbox")
 
 
 def merge(db: Database, cfg: Config, keep_id: str, other_id: str, actor: str) -> dict:

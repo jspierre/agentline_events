@@ -92,7 +92,7 @@ DATE_RE = re.compile(r"^(?:(\d{4})-|--)(\d{2})-(\d{2})$")
 FIELDS = ("name", "title", "first_name", "last_name", "suffix", "is_company", "kind", "call_style", "say_as",
           "keep_typed", "name_checked", "nickname", "organisation", "relationship", "preferred_channel", "tags", "phones", "emails",
           "addresses", "dates", "user_notes", "agent_notes", "instructions", "status", "voice_notes",
-          "introduction_needed", "stage", "source", "source_note", "website") + PERMISSION_FIELDS
+          "introduction_needed", "stage", "source", "source_note", "website", "own") + PERMISSION_FIELDS
 
 
 class ContactError(ValueError):
@@ -268,6 +268,55 @@ def _website(value) -> str | None:
     return v
 
 
+OWN_FIELDS, OWN_NAME_MAX, OWN_MAX = 5, 40, 200
+
+
+def own_names(db) -> dict[str, str]:
+    """The fields the owner named, by slot. A value belongs to its slot, so renaming a field keeps what was filled in."""
+    return {str(r["slot"]): r["name"] for r in db.query("SELECT slot, name FROM crm_fields ORDER BY slot")}
+
+
+def set_own_names(db, names: list) -> None:
+    clean = [" ".join((_clean_text(n, "the field's name", OWN_NAME_MAX) or "").split()) for n in names[:OWN_FIELDS]]
+    used = [n.lower() for n in clean if n]
+    if len(used) != len(set(used)):
+        raise ContactError("two fields have the same name")
+    with db.transaction() as c:
+        c.execute("DELETE FROM crm_fields")
+        for i, n in enumerate(clean, 1):
+            if n:
+                c.execute("INSERT INTO crm_fields(slot, name) VALUES (?,?)", (i, n))
+
+
+def own_values(db, contact: dict) -> dict:
+    """The owner's fields for this person, by name; None where nothing is filled in."""
+    return {n: contact["own"].get(slot) for slot, n in own_names(db).items()}
+
+
+def _own_by_name(db, data: dict, before: dict | None) -> dict:
+    """The assistant gives own_fields by name, and only the ones that change."""
+    if "own_fields" not in data:
+        return data
+    given = data["own_fields"]
+    if not isinstance(given, dict):
+        raise ContactError("own_fields must be an object of name and value")
+    slots, own = {n.lower(): s for s, n in own_names(db).items()}, dict((before or {}).get("own") or {})
+    for n, v in given.items():
+        slot = slots.get(" ".join(str(n).split()).lower())
+        if not slot:
+            raise ContactError(f"there is no own field {str(n)[:40]!r}; " + ("the fields are: " + ", ".join(own_names(db).values())
+                               if slots else "{owner} hasn't made any (CRM, More > Settings)"))
+        own[slot] = v
+    return {**{k: v for k, v in data.items() if k != "own_fields"}, "own": own}
+
+
+def _own(value) -> dict:
+    if not isinstance(value, dict) or set(value) - {str(i) for i in range(1, OWN_FIELDS + 1)}:
+        raise ContactError("bad own fields")
+    clean = {k: _clean_text(v if v is None or isinstance(v, str) else str(v), "that field", OWN_MAX) for k, v in sorted(value.items())}
+    return {k: v for k, v in clean.items() if v}
+
+
 def _bool(value, field):
     if isinstance(value, bool):
         return value
@@ -303,6 +352,8 @@ def clean_fields(data: dict, country_code: str = "1") -> dict:
             out[f] = v
         elif f == "website":
             out[f] = _website(v)
+        elif f == "own":
+            out[f] = _own(v)
         elif f in ("kind", "call_style", "stage", "source"):
             allowed = {"kind": KINDS, "call_style": CALL_STYLES, "stage": STAGES, "source": SOURCES}[f]
             if v not in (None, "") and v not in allowed:
@@ -420,6 +471,7 @@ def _row_to_dict(row, points) -> dict:
         "phones": [{"value": p["value"], "label": p["label"]} for p in points if p["kind"] == "phone"],
         "emails": [{"value": p["value"], "label": p["label"]} for p in points if p["kind"] == "email"],
         "addresses": json.loads(row["addresses_json"] or "[]"), "dates": json.loads(row["dates_json"] or "[]"),
+        "own": json.loads(row["own_json"] or "{}"),
         "user_notes": row["user_notes"], "agent_notes": row["agent_notes"], "instructions": row["instructions"],
         "voice_notes": row["voice_notes"], "voice_notes_error": row["voice_notes_error"],
         "may_text": bool(row["may_text"]), "may_call": bool(row["may_call"]),
@@ -468,7 +520,7 @@ def search(db, query: str = "", limit: int = 20, include_archived: bool = False,
         like = _like(q.lower())
         alts = ["LOWER(c.name) LIKE ? ESCAPE '!'", "LOWER(c.nickname) LIKE ? ESCAPE '!'",
                 "LOWER(c.organisation) LIKE ? ESCAPE '!'", "LOWER(c.relationship) LIKE ? ESCAPE '!'",
-                "LOWER(c.tags_json) LIKE ? ESCAPE '!'",
+                "LOWER(c.tags_json) LIKE ? ESCAPE '!'", *(["LOWER(c.own_json) LIKE ? ESCAPE '!'"] if len(q) >= 3 else []),
                 "c.id IN (SELECT contact_id FROM contact_points WHERE kind='email' AND value LIKE ? ESCAPE '!')"]
         params += [like] * len(alts)
         digits = re.sub(r"\D", "", q)
@@ -551,12 +603,12 @@ COLUMN_FIELDS = ("name", "title", "first_name", "last_name", "suffix", "is_compa
                  "keep_typed", "name_checked", "nickname", "organisation", "relationship", "preferred_channel", "user_notes",
                  "agent_notes", "instructions", "voice_notes", "may_text", "may_call", "may_share_private", "trust_level", "status",
                  "introduction_needed", "stage", "source", "source_note", "website")
-JSON_FIELDS = {"tags": "tags_json", "addresses": "addresses_json", "dates": "dates_json"}
+JSON_FIELDS = {"tags": "tags_json", "addresses": "addresses_json", "dates": "dates_json", "own": "own_json"}
 
 
 def create(db, data: dict, actor: str, *, country_code="1", dante_may_edit_permissions=False,
            introduction_default="full", may_call_default=False) -> dict:
-    fields = clean_fields(data, country_code)
+    fields = clean_fields(_own_by_name(db, data, None), country_code)
     _check_actor(fields, actor, dante_may_edit_permissions)
     fields = _with_names(_tidied(fields, bool(fields.get("keep_typed"))), None)
     if not fields.get("name"):
@@ -572,10 +624,10 @@ def create(db, data: dict, actor: str, *, country_code="1", dante_may_edit_permi
     now = int(time.time())
     with db.transaction() as c:
         _phone_taken(c, fields.get("phones", []))
-        cols = ["id", *row.keys(), "tags_json", "addresses_json", "dates_json", "created_at", "created_by",
+        cols = ["id", *row.keys(), "tags_json", "addresses_json", "dates_json", "own_json", "created_at", "created_by",
                 "updated_at", "updated_by"]
         vals = [cid, *row.values(), json.dumps(fields.get("tags", [])), json.dumps(fields.get("addresses", [])),
-                json.dumps(fields.get("dates", [])), now, actor, now, actor]
+                json.dumps(fields.get("dates", [])), json.dumps(fields.get("own", {})), now, actor, now, actor]
         c.execute(f"INSERT INTO contacts({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", tuple(vals))
         _write_points(c, cid, "phone", fields.get("phones", []))
         _write_points(c, cid, "email", fields.get("emails", []))
@@ -586,10 +638,10 @@ def create(db, data: dict, actor: str, *, country_code="1", dante_may_edit_permi
 
 def update(db, contact_id: str, data: dict, actor: str, *, country_code="1", dante_may_edit_permissions=False,
            action="update") -> dict:
-    fields = clean_fields(data, country_code)
     before = get(db, contact_id, include_archived=(actor != "dante"))
     if not before:
         raise ContactError("no such contact")
+    fields = clean_fields(_own_by_name(db, data, before), country_code)
     _check_actor(fields, actor, dante_may_edit_permissions, before)
     fields = _with_names(_tidied(fields, fields.get("keep_typed", before["keep_typed"])), before)
     changes = {f: [before[f], v] for f, v in fields.items() if before.get(f) != v}
@@ -771,7 +823,7 @@ def set_archived(db, contact_id: str, archived: bool, actor: str) -> bool:
 
 def for_dante(contact: dict) -> dict:
     """What a tool returns: everything Dante may read, with display-formatted numbers added."""
-    out = {k: v for k, v in contact.items() if k not in ("archived_at", "introduction_manual", "name_checked", "keep_typed", "merged_into")}
+    out = {k: v for k, v in contact.items() if k not in ("archived_at", "introduction_manual", "name_checked", "keep_typed", "merged_into", "own")}
     out["call_them"] = call_name(contact) or None
     out["phones"] = [dict(p, display=format_phone(p["value"])) for p in contact["phones"]]
     out["last_conversation_at"] = (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(contact["last_conversation_at"]))
@@ -781,7 +833,7 @@ def for_dante(contact: dict) -> dict:
     if contact["is_owner"]:
         out["editable_by_you"] = ["agent_notes"]
     else:
-        out["editable_by_you"] = [f for f in FIELDS if f not in JOHN_ONLY_FIELDS and f not in PERMISSION_FIELDS
+        out["editable_by_you"] = ["own_fields" if f == "own" else f for f in FIELDS if f not in JOHN_ONLY_FIELDS and f not in PERMISSION_FIELDS
                                   and not (contact["trust_level"] == "high" and f in ("phones", "emails"))]
     return out
 

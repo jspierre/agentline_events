@@ -1,10 +1,11 @@
-{% set said = {'call_in': 'Called you' , 'call_out': voice ~ ' called', 'text_in': 'Texted', 'text_out': assistant ~ ' texted', 'booking': 'Appointment', 'note': 'Note', 'done': 'Done', 'due': 'Amount due', 'paid': 'Payment'} %}
+{% set said = {'call_in': 'Called you' , 'call_out': voice ~ ' called', 'text_in': 'Texted', 'text_out': assistant ~ ' texted', 'booking': 'Appointment', 'note': 'Note', 'done': 'Done', 'due': 'Amount due', 'job': 'Job', 'paid': 'Payment'} %}
 {% set how = {'voicemail': 'left a voicemail', 'no_answer': 'no answer', 'busy': 'busy', 'failed': "didn't go through"} %}
-<ul class="acty">{% for a in items %}<li><span class="dot {{ a.type }}">{{ icon({'call':'call','text':'text','note':'edit','done':'check','date':'cal','money':'money'}[a.type]) }}</span><div class="grow">
-<p class="soft"><b>{{ said[a.kind] }}{% if a.type == 'money' %}: {{ a.cents|usd }}{% endif %}{% if a.type in ('note', 'money') and a.by == 'dante' %} from {{ assistant }}{% endif %}</b>{% if how.get(a.outcome) %}, {{ how[a.outcome] }}{% elif a.type == 'call' and a.seconds %}, {{ a.seconds|length_of }}{% endif %} · {{ a.at|when }}</p>
+<ul class="acty">{% for a in items %}<li><span class="dot {{ a.type }}">{{ icon({'call':'call','text':'text','note':'edit','done':'check','date':'cal','money':'money','job':'job'}[a.type]) }}</span><div class="grow">
+<p class="soft"><b>{{ said[a.kind] }}{% if a.type == 'money' %}: {{ a.cents|usd }}{% elif a.type == 'job' %}: {{ job_words[a.status]|lower }}{% endif %}{% if a.type in ('note', 'money', 'job') and a.by == 'dante' %} from {{ assistant }}{% endif %}</b>{% if how.get(a.outcome) %}, {{ how[a.outcome] }}{% elif a.type == 'call' and a.seconds %}, {{ a.seconds|length_of }}{% endif %} · {{ a.at|when }}</p>
 {% if a.kind == 'booking' %}<p>{{ a.title }}, {{ a.seconds|when_exact }}</p>{% elif a.title %}<p>{{ a.title }}</p>{% endif %}
 {% if a.text %}<p class="pre">{{ a.text }}</p>{% endif %}
 {% if a.turns %}<details><summary>What was said</summary>{% for t in a.turns %}<p><b>{{ t.who }}:</b> {{ t.text }}</p>{% endfor %}</details>{% endif %}
 {% if a.type == 'money' %}<a class="tiny-link" href="{{ url_for('crm.money_edit', mid=a.id) }}">Change</a>{% endif %}
+{% if a.type == 'job' %}<a class="tiny-link" href="{{ url_for('crm.job_edit', jid=a.id) }}">Open</a>{% endif %}
 {% if a.kind == 'note' %}<a class="tiny-link" href="{{ url_for('crm.note_edit', note_id=a.id) }}">Change</a>{% endif %}
 {% if a.kind == 'done' %}{{ post(url_for('crm.follow_up_action', fid=a.id, action='undo'), 'Not done yet', 'linkish') }}{% endif %}</div></li>{% endfor %}</ul>

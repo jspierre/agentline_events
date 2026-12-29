@@ -283,6 +283,7 @@ contacts = Table(
     Column("source_note", String(120)),                    # who referred them
     Column("website", String(200)),
     Column("merged_into", String(32)),                     # archived because it was the same person as this one
+    Column("own_json", Text),                              # {"1": "..."}: the owner's own fields, by slot (crm_fields)
     Index("contacts_name", "name"),
 )
 
@@ -377,6 +378,41 @@ crm_money = Table(                                           # amounts due and p
     UniqueConstraint("once", name="crm_money_once"),
     Index("crm_money_contact", "contact_id", "day"),
     Index("crm_money_day", "kind", "day"),
+)
+
+crm_jobs = Table(                                            # several projects for one client (jobs.py)
+    "crm_jobs", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32), nullable=False),
+    Column("name", String(120), nullable=False),
+    Column("cents", Ts),                                   # what it is worth, if known
+    Column("status", String(16), nullable=False),          # quoted | agreed | in_progress | done | not_going_ahead
+    Column("due", String(10)),
+    Column("note", Text),
+    Column("once", String(32)),
+    Column("created_at", Ts, nullable=False),
+    Column("created_by", String(80), nullable=False),
+    Column("updated_at", Ts, nullable=False),
+    Column("removed_at", Ts),
+    UniqueConstraint("once", name="crm_jobs_once"),
+    Index("crm_jobs_contact", "contact_id", "status"),
+    Index("crm_jobs_status", "status", "due"),
+)
+
+crm_job_changes = Table(                                     # each status a job had, for the activity list
+    "crm_job_changes", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("job_id", Integer, nullable=False),
+    Column("at", Ts, nullable=False),
+    Column("by_whom", String(80), nullable=False),
+    Column("status", String(16), nullable=False),
+    Index("crm_job_changes_job", "job_id", "at"),
+)
+
+crm_fields = Table(                                          # names of the owner's own fields, slots 1 to 5
+    "crm_fields", metadata,
+    Column("slot", Integer, primary_key=True, autoincrement=False),
+    Column("name", String(40), nullable=False),
 )
 
 crm_money_changes = Table(                                   # what an entry said before each change

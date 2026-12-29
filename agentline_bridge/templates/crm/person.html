@@ -1,4 +1,4 @@
-{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% from "crm/_followups.html" import follow with context %}{% block title %}{{ c.name|nice_name }}{% endblock %}{% block body %}
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% from "crm/_followups.html" import follow with context %}{% from "crm/_jobs.html" import job_row with context %}{% block title %}{{ c.name|nice_name }}{% endblock %}{% block body %}
 <div class="crumb"><a class="ib" href="{{ url_for('crm.people') }}" aria-label="Back to people">{{ icon('back') }}</a><a class="ib text" href="{{ url_for('crm.person_edit', contact_id=c.id) }}">{{ icon('edit') }}Edit</a></div>
 {% if typed %}<section class="card tidied"><p>Tidied up to <b>{{ typed.now|join(', ') or c.name }}</b></p>{{ post(url_for('crm.person_action', contact_id=c.id, action='as-typed'), 'Keep what I typed') }}</section>{% endif %}
 <header class="who">{{ face(c, True) }}<h1>{{ c.name|nice_name }}</h1>
@@ -20,9 +20,11 @@
 {% if reach == 'call' %}<p class="soft">Now: calls only.</p>{% elif c.trust_level in ('low','unknown') and reach in ('all','text') %}<p class="soft">Trust is set to {{ c.trust_level }}, so you may still be asked. “Calls and texts” fixes that.</p>{% endif %}{% endif %}</section>{% endif %}{% endset %}
 {% if reach in ('opted_out','blocked','waiting') or c.is_owner %}{{ reach_card }}{% endif %}
 {% if not c.archived_at %}{% if follow_ups %}<h2 class="sec">Follow-ups</h2><ul class="list">{% for f in follow_ups %}{{ follow(f) }}{% endfor %}</ul>{% endif %}
-<div class="acts two-b"><a class="b" href="{{ url_for('crm.follow_up_new', contact_id=c.id) }}">{{ icon('add') }}Follow-up</a><a class="b" href="#note" data-open="note">{{ icon('edit') }}Note</a></div>
+<div class="acts two-b"><a class="b" href="{{ url_for('crm.follow_up_new', contact_id=c.id) }}">{{ icon('add') }}Follow-up</a><a class="b" href="#note" data-open="note">{{ icon('edit') }}Note</a>{% if not c.is_owner and (jobs or old_jobs or c.kind != 'personal') %}<a class="b" href="{{ url_for('crm.job_new', contact_id=c.id) }}">{{ icon('job') }}Job</a>{% endif %}</div>
 <form method="post" action="{{ url_for('crm.note_new', contact_id=c.id) }}" class="card noter" id="note" data-guard><input type="hidden" name="token" value="{{ form_token }}"><label class="f"><span>New note</span><textarea name="body" rows="3" maxlength="4000" autocapitalize="sentences"></textarea></label><button class="b main wide">Save note</button></form>{% endif %}
 {% if not c.is_owner and (account.count or (c.kind != 'personal' and not c.archived_at)) %}<a class="card row link" href="{{ url_for('crm.account', contact_id=c.id) }}">{{ icon('money') }}<span class="grow"><b>{% if account.balance > 0 %}Owes {{ account.balance|usd }}{% elif account.balance < 0 %}Paid {{ account.balance|usd }} ahead{% elif account.count %}Nothing owed{% else %}Money{% endif %}</b>{% if account.overdue %}<br><span class="bad-t">{{ account.overdue|usd }} overdue</span>{% elif account.next_due %}<br><span class="soft">Due {{ account.next_due|due }}</span>{% elif not account.count %}<br><span class="soft">Amounts due and payments</span>{% endif %}</span>{{ icon('go') }}</a>{% endif %}
+{% if jobs or old_jobs %}<h2 class="sec">Jobs</h2>{% if jobs %}<ul class="list">{% for j in jobs %}{{ job_row(j) }}{% endfor %}</ul>{% endif %}
+{% if old_jobs %}<details class="more"><summary>{{ old_jobs|length }} finished</summary><ul class="list">{% for j in old_jobs %}{{ job_row(j) }}{% endfor %}</ul></details>{% endif %}{% endif %}
 {% if pinned %}<section class="card pin"><p class="pre">{{ pinned.body }}</p><a class="tiny-link" href="{{ url_for('crm.note_edit', note_id=pinned.id) }}">Change</a></section>{% endif %}
 {% if items %}<h2 class="sec">Notes and activity</h2><section class="card">{% include "crm/_activity.html" %}{% if more_items %}<a class="b wide" href="{{ url_for('crm.activity', contact_id=c.id) }}">Show everything</a>{% endif %}</section>{% endif %}
 <h2 class="sec">Details</h2>
@@ -35,6 +37,7 @@
 {% if c.website %}<div><dt>Website</dt><dd><a href="{{ c.website }}" target="_blank" rel="noopener noreferrer">{{ c.website|replace('https://','')|replace('http://','') }}</a></dd></div>{% endif %}
 {% if c.source or c.source_note %}<div><dt>How they found you</dt><dd>{{ [sources.get(c.source), c.source_note]|select|join(': ') }}</dd></div>{% endif %}
 {% if colleagues %}<div><dt>{{ 'People there' if c.is_company else 'Also at ' ~ c.organisation }}</dt><dd>{% for o in colleagues %}<a href="{{ url_for('crm.person', contact_id=o.id) }}">{{ o.name|nice_name }}</a>{{ ', ' if not loop.last }}{% endfor %}</dd></div>{% endif %}
+{% for s, n in own_names.items() if c.own.get(s) %}<div><dt>{{ n }}</dt><dd>{{ c.own[s] }}</dd></div>{% endfor %}
 {% for d in c.dates %}<div><dt>{{ d.label|capitalize }}</dt><dd>{{ address_date(d.date) }}{% if d.note %} <span class="soft">{{ d.note }}</span>{% endif %}</dd></div>{% endfor %}
 {% if c.last_conversation_at %}<div><dt>Last in touch</dt><dd>{{ c.last_conversation_at|when }}</dd></div>{% endif %}
 </dl>{% if not (c.phones or c.emails or c.addresses or c.dates) %}<p class="soft">No phone or email yet. <a href="{{ url_for('crm.person_edit', contact_id=c.id) }}">Add one</a></p>{% endif %}</section>

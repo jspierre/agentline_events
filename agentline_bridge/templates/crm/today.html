@@ -26,6 +26,7 @@
 {% if due %}<h2 class="sec">To do</h2><ul class="list">{% for f in due %}{{ follow(f, True) }}{% endfor %}</ul>{% endif %}
 {% if not n and not due %}<section class="card calm"><p><b>All clear.</b> Nothing needs you right now.</p></section>{% endif %}
 {% if money.overdue %}<a class="card row link" href="{{ url_for('crm.money_page') }}">{{ icon('money') }}<span class="grow"><b>{{ money.overdue|usd }} overdue</b><br><span class="soft">{{ money.late }} {{ 'person' if money.late == 1 else 'people' }}</span></span>{{ icon('go') }}</a>{% endif %}
+{% if late_jobs %}<a class="card row link" href="{{ url_for('crm.job_list') }}">{{ icon('job') }}<span class="grow"><b>{{ late_jobs }} job{{ 's' if late_jobs != 1 }} past the date</b></span>{{ icon('go') }}</a>{% endif %}
 {% if later %}<a class="card row link" href="{{ url_for('crm.follow_up_list') }}"><span class="grow"><b>{{ later }} later follow-up{{ 's' if later != 1 }}</b><br><span class="soft">Next: {{ next_up.due|due }}, {{ next_up.name|nice_name }}</span></span>{{ icon('go') }}</a>{% endif %}
 {% for d in dates %}<a class="card row link" href="{{ url_for('crm.person', contact_id=d.id) }}">{{ icon('cal') }}<span class="grow"><b>{{ d.name|nice_name }}</b><br><span class="soft">{{ d.label|capitalize }}, {{ d.due|due }}</span></span></a>{% endfor %}
 {% if unchecked %}<a class="card row link" href="{{ url_for('crm.names') }}"><span class="grow"><b>Check {{ unchecked }} name{{ 's' if unchecked != 1 }}</b><br><span class="soft">Make sure first and last names are right.</span></span>{{ icon('go') }}</a>{% endif %}
