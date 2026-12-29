@@ -21,7 +21,7 @@ from functools import wraps
 from urllib.parse import quote, quote_plus
 from zoneinfo import ZoneInfo
 
-from flask import (Blueprint, abort, after_this_request, current_app, flash, g, jsonify, make_response, redirect,
+from flask import (Response, Blueprint, abort, after_this_request, current_app, flash, g, jsonify, make_response, redirect,
                    render_template, request, session, url_for)
 from markupsafe import Markup
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -1124,6 +1124,29 @@ def settings_page(user):
     idles = dict(sorted({**{cfg.crm_idle_h: f"{cfg.crm_idle_h} hours"}, **IDLE_CHOICES}.items()))
     return page("settings.html", tab="me", s=cfg, idles=idles.items(),
                 hours=[(h, f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}") for h in range(24)])
+
+
+@crm_bp.get("/voice-test")
+@signed_in
+def voice_test(user):
+    """Temporary (v0.34.6): two links not tried on 2026-12-28. No action in the link means VIEW to Android."""
+    cfg, _ = _ctx()
+    try:
+        number = C.normalize_phone(cfg.agentline_number or "", cfg.default_country_code)
+    except C.ContactError:
+        abort(404)
+    end = "package=com.google.android.apps.googlevoice;S.browser_fallback_url=" \
+          f"{quote(url_for('crm.voice_refused', _external=True), safe='')};end"
+    return page("voicetest.html", tab="me", number=number, tests=[
+        ("Text test", "Good: a new message in Google Voice with the number filled in.", f"intent:{number}#Intent;scheme=smsto;{end}"),
+        ("Open test", "Good: Google Voice opens as if you tapped its own icon.",
+         f"intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;{end}")])
+
+
+@crm_bp.get("/voice-refused")
+def voice_refused():
+    """Where Chrome goes when the app refuses a test link. No sign-in: it may open outside the CRM's window."""
+    return Response("Google Voice refused this link. Close this page and go back to the CRM.", mimetype="text/plain")
 
 
 @crm_bp.post("/phones/<int:passkey_id>/remove")
