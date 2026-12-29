@@ -272,6 +272,15 @@ class Call(Base):
         self.assertFalse(placed & S.IN_CRM)
         self.assertIn("crm_enabled", placed)
 
+    def test_a_tap_on_a_follow_up_opens_the_person(self):
+        f = K.add_follow_up(self.db, self.cfg, self.al["id"], "Ring", self.day(), ME)
+        change, person = f'href="/crm/follow-ups/{f["id"]}"', f'href="/crm/people/{self.al["id"]}"'
+        for url in ("/crm/", "/crm/follow-ups"):
+            html = self.text(url)
+            self.assertNotIn(change, html, url)
+            self.assertIn('<a class="grow" ' + person, html, url)
+        self.assertIn(change, self.page(self.al))
+
     def test_google_voice(self):
         pal = self.add("Pat Pal", "+15045550131", kind="personal")
         gv = "https://voice.google.com/u/0/"
