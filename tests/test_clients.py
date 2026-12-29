@@ -252,15 +252,25 @@ class Call(Base):
         r = self.tool("place_call", contact_id=self.al["id"], purpose="Hi", owner=ME)
         self.assertEqual(r["status"], "held")
 
-    def test_google_voice_is_set_in_the_crm(self):
-        self.assertIn("Open Google Voice when you tap", self.text("/crm/me"))
-        self.assertEqual(self.post("/crm/google-voice", use="business").status_code, 302)
+    def test_settings_are_in_the_crm(self):
+        save = lambda name, value, **kw: self.post("/crm/settings", name=name, value=value, **kw)
+        for name, value, want in (("crm_google_voice", "business", "business"), ("follow_up_reminder_hour", "7", 7),
+                                  ("crm_idle_h", "168", 168), ("follow_up_reminders", "false", False)):
+            self.assertEqual(save(name, value).status_code, 302)
+            self.assertEqual(getattr(self.cfg, name), want)
+        page = self.text("/crm/settings")
+        self.assertRegex(page, r'value="business" data-auto checked')
+        self.assertRegex(page, r'value="168" selected')
+        self.assertNotIn("Send the reminder at", page)
+        for name, value in (("crm_google_voice", "nonsense"), ("follow_up_reminder_hour", "24"), ("crm_idle_h", "0"),
+                            ("crm_enabled", "false"), ("auto_contacts", "true"), ("nope", "1")):
+            self.assertEqual(save(name, value).status_code, 400, name)
+        self.assertTrue(self.cfg.crm_enabled)
+        self.browser().post("/crm/settings", data={"name": "crm_google_voice", "value": "off"})   # not signed in
         self.assertEqual(self.cfg.crm_google_voice, "business")
-        self.assertRegex(self.text("/crm/me"), r'value="business" data-auto checked')
-        self.assertEqual(self.post("/crm/google-voice", use="nonsense").status_code, 400)
-        self.browser().post("/crm/google-voice", data={"use": "off"})        # not signed in
-        self.assertEqual(self.cfg.crm_google_voice, "business")
-        self.assertNotIn("crm_google_voice", [n for _, secs in S.LAYOUT for _, names in secs for n in names])
+        placed = {n for _, secs in S.LAYOUT for _, names in secs for n in names}
+        self.assertFalse(placed & S.IN_CRM)
+        self.assertIn("crm_enabled", placed)
 
     def test_google_voice(self):
         pal = self.add("Pat Pal", "+15045550131", kind="personal")

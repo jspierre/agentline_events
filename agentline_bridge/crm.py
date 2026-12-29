@@ -1076,22 +1076,34 @@ def import_save(user):
 @crm_bp.get("/me")
 @signed_in
 def me(user):
-    cfg, db = _ctx()
-    return page("me.html", tab="me", gv_use=cfg.crm_google_voice, phones=passkeys.phones(db, user["id"]), this=g.get("crm_phone"))
+    _, db = _ctx()
+    return page("me.html", tab="me", phones=passkeys.phones(db, user["id"]), this=g.get("crm_phone"))
 
 
-@crm_bp.post("/google-voice")
+IDLE_CHOICES = {1: "1 hour", 4: "4 hours", 12: "12 hours", 24: "1 day", 72: "3 days", 168: "1 week", 720: "30 days"}
+
+
+@crm_bp.route("/settings", methods=["GET", "POST"])
 @signed_in
-def google_voice_save(user):
+def settings_page(user):
+    """The settings that belong to the CRM (settings.IN_CRM), one form each, saved when tapped."""
     from . import settings
     cfg, db = _ctx()
-    use = request.form.get("use")
-    if use not in settings.BY_NAME["crm_google_voice"].choices:
-        abort(400)
-    settings.put(cfg, db, "crm_google_voice", use, user["username"])
-    auth.audit(db, user["username"], "crm.google_voice", {"use": use}, _ip())
-    flash("Saved.")
-    return redirect(url_for("crm.me"))
+    if request.method == "POST":
+        name = request.form.get("name")
+        if name not in settings.IN_CRM:
+            abort(400)
+        try:
+            value = settings.parse(settings.BY_NAME[name], request.form.get("value", ""))
+        except settings.SettingError:
+            abort(400)
+        settings.put(cfg, db, name, value, user["username"])
+        auth.audit(db, user["username"], "crm.setting", {"name": name, "value": value}, _ip())
+        flash("Saved.")
+        return redirect(url_for("crm.settings_page"))
+    idles = dict(sorted({**{cfg.crm_idle_h: f"{cfg.crm_idle_h} hours"}, **IDLE_CHOICES}.items()))
+    return page("settings.html", tab="me", s=cfg, idles=idles.items(),
+                hours=[(h, f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}") for h in range(24)])
 
 
 @crm_bp.post("/phones/<int:passkey_id>/remove")

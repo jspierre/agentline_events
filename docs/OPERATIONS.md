@@ -598,7 +598,7 @@ there applies to calls and texts at once.
 - **Every phone out:** change the dashboard password. Each phone then asks for the fingerprint again; remove the
   phones that shouldn't have it.
 - **"Set it up" on the sign-in page** uses the dashboard password and code instead of a link.
-- **Fingerprint asked too often or not often enough:** System settings > People and privacy > CRM (12 hours unused).
+- **Fingerprint asked too often or not often enough:** CRM > More > Settings (12 hours unused).
   It is always asked for again after 90 days.
 - **"Pick from my phone" is missing:** only Chrome on Android offers it. Samsung's browser doesn't.
 - **The site address changed:** fingerprints belong to the address they were set up on. Add the phones again.
@@ -607,10 +607,10 @@ there applies to calls and texts at once.
 - **Activity (v0.34.0+):** the worker copies one line per call, text and appointment into `crm_activity` every 15 seconds
   and keeps it. The words stay in the usual tables and go after "Keep message text and call transcripts for"
   (30 days); the list then shows only that it happened. Notes and follow-ups are kept until the owner deletes them.
-- **No reminder arrived:** it goes out once a day from "Send it at" (8 o'clock), only when something is due, by the way
+- **No reminder arrived:** it goes out once a day from the hour set in the CRM under More > Settings (8 AM), only when something is due, by the way
   set for approvals. A follow-up added for today after that hour isn't texted; it is on the Today screen.
 - **Merged the wrong two people:** the second one is archived, not deleted. Take its numbers off the first person in the
   CRM, then restore it from the dashboard's archived contacts. Notes and activity stay with the first.
-- **Google Voice buttons:** set in the CRM under More, not on the dashboard. They use voice.google.com addresses that Google doesn't document, so they may stop working one
+- **Google Voice buttons:** set in the CRM under More > Settings, not on the dashboard. They use voice.google.com addresses that Google doesn't document, so they may stop working one
   day. Set it back to "No" for the phone's own apps.
 - After upgrading to v0.34.0, refresh the connector in ChatGPT again: there are five new tools.

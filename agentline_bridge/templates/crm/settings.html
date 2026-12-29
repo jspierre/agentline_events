@@ -1,0 +1,11 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Settings{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.me') }}" aria-label="Back">{{ icon('back') }}</a><h1>Settings</h1></div>
+{% macro start(name) %}<form method="post" class="card"><input type="hidden" name="token" value="{{ form_token }}"><input type="hidden" name="name" value="{{ name }}">{% endmacro %}
+{{ start('crm_google_voice') }}<fieldset class="seg3"><legend>Open Google Voice when you tap Call or Text?</legend>
+{% for v, l, h in [('off', 'No', 'Use the phone’s own apps'), ('business', 'For business contacts', 'Anyone marked Business'), ('everyone', 'For everyone', '')] %}<label><input type="radio" name="value" value="{{ v }}" data-auto{% if s.crm_google_voice == v %} checked{% endif %}><span><b>{{ l }}</b>{% if h %}<small>{{ h }}</small>{% endif %}</span></label>{% endfor %}</fieldset>
+<p class="soft">Google Voice must be signed in on this phone.</p><button class="b nojs">Save</button></form>
+{{ start('follow_up_reminders') }}<fieldset class="seg3"><legend>Remind me of follow-ups in the morning?</legend>
+{% for v, l, h in [('true', 'Yes', 'One text or email, only on days when something is due'), ('false', 'No', 'They still show on Today')] %}<label><input type="radio" name="value" value="{{ v }}" data-auto{% if s.follow_up_reminders == (v == 'true') %} checked{% endif %}><span><b>{{ l }}</b><small>{{ h }}</small></span></label>{% endfor %}</fieldset><button class="b nojs">Save</button></form>
+{% if s.follow_up_reminders %}{{ start('follow_up_reminder_hour') }}<label class="f"><span>Send the reminder at</span><select name="value" data-auto>{% for h, l in hours %}<option value="{{ h }}"{% if s.follow_up_reminder_hour == h %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label><button class="b nojs">Save</button></form>{% endif %}
+{{ start('crm_idle_h') }}<label class="f"><span>Ask for the fingerprint again after</span><select name="value" data-auto>{% for h, l in idles %}<option value="{{ h }}"{% if s.crm_idle_h == h %} selected{% endif %}>{{ l }}</option>{% endfor %}</select><small>Without using the CRM. This is for every phone.</small></label><button class="b nojs">Save</button></form>
+{% endblock %}

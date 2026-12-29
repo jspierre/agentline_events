@@ -323,7 +323,8 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   owner's own labels, how they found the owner, website; dated notes with one pinned; follow-ups with one reminder a
   morning (text or email, as set for approvals); an activity list of calls, texts and appointments; "listed twice?"
   with merging, where the stricter permission stays; a button that has the phone voice call someone at once.
-  Call and Text can open Google Voice (off, business contacts, everyone): set in the CRM under More (v0.34.1). Tools `get_activity`,
+  Call and Text can open Google Voice (off, business contacts, everyone): set in the CRM. The CRM's own settings (Google Voice, reminders, fingerprint) are
+  in the CRM under More > Settings since v0.34.2; only the CRM on/off switch is on the dashboard. Tools `get_activity`,
   `list_follow_ups`, `add_note`, `add_follow_up`, `update_follow_up`. There is no address checking (John, 2026-12-28).
 - Names (v0.33.0): contacts have title, first and last name, suffix, "a business, not a person", Business / Personal /
   both, what to call them (first name, Mr. Turner, or a nickname) and how the name sounds. The phone voice greets with

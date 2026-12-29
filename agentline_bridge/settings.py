@@ -433,7 +433,7 @@ SETTINGS: list[Setting] = [
             help="Useful for troubleshooting; they contain message text."),
     Setting("crm_enabled", "bool", "CRM app",
             help="The people app for your phone, at /crm on this site. Set up a phone on the Account page. Off: the "
-                 "app is closed; the contacts stay."),
+                 "app is closed; the contacts stay. Its other settings are in the CRM, under More."),
     Setting("follow_up_reminders", "bool", "Remind me of follow-ups in the morning",
             help="One text or email a day (as set for approvals) with what is due, only when something is."),
     Setting("follow_up_reminder_hour", "int", "Send it at", advanced=True, min=0, max=23, unit="o'clock (24-hour)",
@@ -497,7 +497,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("Contacts", ["dante_contacts_access", "auto_contacts", "annotate_sender_contact", "history_visible", "new_contact_may_call",
                       "dante_may_edit_permissions", "auto_contacts_per_day",
                       "auto_contacts_batch_per_day", "default_country_code", "contacts_search_limit"]),
-        ("CRM", ["crm_enabled", "follow_up_reminders", "crm_idle_h", "follow_up_reminder_hour"]),
+        ("CRM", ["crm_enabled"]),
         ("Introductions", ["introduction_default", "introduction_full_days", "introduction_short_days"]),
         ("Trust", ["trust_hold_outgoing", "trust_hold_flagged", "trust_raise_on_approve"]),
         ("Private details", ["private_hold", "private_block", "dante_private_details", "call_question_private"]),
@@ -524,7 +524,9 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
 ]
 
 
-IN_CRM = {"crm_google_voice"}        # changed in the CRM itself (More), where it is used, not on the dashboard
+# Changed in the CRM itself (More > Settings), where they are used, not on the dashboard (John, 2026-12-28).
+# crm_enabled stays on the dashboard: a closed CRM can't open itself.
+IN_CRM = {"crm_google_voice", "follow_up_reminders", "follow_up_reminder_hour", "crm_idle_h"}
 
 
 def _apply_layout() -> None:
