@@ -95,19 +95,30 @@ def google_voice(c: dict) -> bool:
     return way == "everyone" or (way == "business" and c.get("kind") in ("business", "both"))
 
 
+def on_android() -> bool:
+    return "Android" in request.headers.get("User-Agent", "")
+
+
+def voice_text(c: dict) -> bool:
+    """Text by copying the number and opening the Google Voice app. Tried on John's phone 2026-12-28: the app takes
+    call links but refuses every kind of text link, and its website's text link shows an empty page."""
+    return google_voice(c) and on_android()
+
+
 def tel_link(number: str, c: dict) -> str:
-    """On Android the link names the Google Voice app; elsewhere, or without the app, it is Google's website. Tried on
-    John's phone 2026-12-28: the app takes call links and refuses every kind of text link, so texts use the website."""
+    """On Android the link names the Google Voice app; elsewhere, or without the app, it is Google's website."""
     if not google_voice(c):
         return f"tel:{number}"
     web = f"https://voice.google.com/u/0/calls?a=nc,{quote_plus(number)}"
-    if "Android" not in request.headers.get("User-Agent", ""):
+    if not on_android():
         return web
     return f"intent:{number}#Intent;scheme=tel;action=android.intent.action.DIAL;package=com.google.android.apps.googlevoice;" \
            f"S.browser_fallback_url={quote(web, safe='')};end"
 
 
 def sms_link(number: str, c: dict) -> str:
+    if voice_text(c):
+        return tel_link(number, c)
     return f"https://voice.google.com/u/0/messages?itemId=t.{quote_plus(number)}" if google_voice(c) else f"sms:{number}"
 
 
@@ -709,7 +720,8 @@ def person(user, contact_id):
     return page("person.html", tab="people", c=c, reach=reach_of(c), call=C.call_name(c),
                 items=items[:SHOWN], more_items=len(items) > SHOWN, pinned=pinned,
                 follow_ups=clients.follow_ups(db, c["id"]), colleagues=_colleagues(db, c), can_voice=_can_voice(cfg, c),
-                gv=Markup(' target="_blank" rel="noopener noreferrer"') if google_voice(c) else "",
+                voice_text=voice_text(c),
+                gv=Markup(' target="_blank" rel="noopener noreferrer"') if google_voice(c) and not on_android() else "",
                 typed=typed if typed and typed.get("id") == c["id"] else None,
                 waiting=_approval_view(db, c["id"])["approval"], address_date=C.format_us_date)
 
