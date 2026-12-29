@@ -73,8 +73,9 @@ class Auto(CallBase):
     # -- what it doesn't --
     def test_off_changes_nothing(self):
         self.cfg.auto_contacts = False
-        self.assertNotIn("allow_contact", [t["name"] for t in self.mcp.tools()])
-        self.assertEqual(self.state(self.add()["created"]["id"]), ("pending", False, True, "unknown"))
+        cid = self.add()["created"]["id"]
+        self.assertEqual(self.tool("allow_contact", id=cid)["structuredContent"]["status"], "not_allowed")
+        self.assertEqual(self.state(cid), ("pending", False, True, "unknown"))
         self.assertEqual(self.place(contact_id=None, to=TG.STRANGER)["structuredContent"]["status"], "held")
 
     def test_came_first_still_waits(self):
@@ -192,6 +193,6 @@ class Auto(CallBase):
     def test_tool_descriptions(self):
         t = {x["name"]: x["description"] for x in self.mcp.tools()}
         for n in ("create_contact", "send_sms", "place_call"):
-            self.assertIn("AUTOMATIC CONTACTS ARE ON", t[n])
+            self.assertIn("AUTOMATIC CONTACTS", t[n])
         self.assertIn("allow_contact", t)
         self.assertNotIn("{owner}", " ".join(t.values()))

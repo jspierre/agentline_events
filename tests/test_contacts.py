@@ -178,13 +178,29 @@ class DanteTools(Base):
     def test_access_setting(self):
         names = lambda: {t["name"] for t in self.mcp.handle({"jsonrpc": "2.0", "id": 1,
                                                              "method": "tools/list"})["result"]["tools"]}
-        self.assertIn("create_contact", names())
+        all_of_them = names()
+        self.assertIn("create_contact", all_of_them)
         S.put(self.cfg, self.db, "dante_contacts_access", "read", "test")
-        self.assertEqual(names(), {"bridge_status", "send_sms", "answer_call_question", "search_contacts", "get_contact", "get_activity", "list_follow_ups"} | HIST)
-        self.assertIn("error", self.mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-            "name": "create_contact", "arguments": {"name": "x"}}}))
+        self.assertEqual(names(), all_of_them)
+        no = self.tool("create_contact", name="x")
+        self.assertTrue(no["isError"])
+        self.assertIn("not allowed", str(no))
+        self.assertFalse(C.search(self.db, "x"))
+        self.assertFalse(self.tool("search_contacts", query="x")["isError"])
         S.put(self.cfg, self.db, "dante_contacts_access", "off", "test")
-        self.assertEqual(names(), {"bridge_status", "send_sms", "answer_call_question"} | HIST)
+        self.assertEqual(names(), all_of_them)
+        for t in ("search_contacts", "get_contact", "get_activity", "list_follow_ups", "add_note", "update_contact"):
+            self.assertIn("not allowed", str(self.tool(t, id="x")), t)
+
+    def test_the_tool_list_never_changes(self):
+        """ChatGPT keeps the list it was given: a setting that changed it would need a connector refresh."""
+        listed = json.dumps(self.mcp.tools())
+        for name, values in (("outgoing_calls_enabled", (True, False)), ("dante_private_details", (True, False)),
+                             ("scheduling_enabled", (True, False)), ("scheduling_open", (True, False)), ("auto_contacts", (True, False)),
+                             ("dante_contacts_access", ("off", "read", "read_write")), ("assistant_money", ("off", "read", "write"))):
+            for v in values:
+                setattr(self.cfg, name, v)
+                self.assertEqual(json.dumps(self.mcp.tools()), listed, f"{name}={v}")
 
     def test_contact_data_stays_out_of_logs(self):
         with self.assertLogs("bridge", level="INFO") as cm:

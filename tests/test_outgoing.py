@@ -231,10 +231,12 @@ class PrivateLookup(Base):
         r = self.tool("send_sms", contact_id=self.bro["id"], body="the word is bluebird")
         self.assertEqual(r["structuredContent"]["error"], "private_detail")
 
-    def test_setting_hides_tools_and_unique_labels(self):
+    def test_setting_refuses_tools_and_unique_labels(self):
         S.put(self.cfg, self.db, "dante_private_details", False, "test")
-        names = {t["name"] for t in self.mcp.tools()}
-        self.assertNotIn("get_private_detail", names)
+        for n in ("get_private_detail", "list_private_details"):
+            r = self.tool(n, label="home address", contact_id=self.bro["id"])
+            self.assertTrue(r["isError"])
+            self.assertNotIn("structuredContent", r)
         with self.assertRaises(S.SettingError):
             S.parse(S.BY_NAME["private_hold"], "a b c | home\nd e f | Home")
 

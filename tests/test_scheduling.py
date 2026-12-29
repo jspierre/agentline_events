@@ -32,7 +32,11 @@ class Scheduling(TG.Base):
     def test_tools_only_when_switched_on(self):
         self.assertTrue({"get_scheduling_rules", "appointment_booked"} <= self.names())
         self.cfg.scheduling_enabled = False
-        self.assertFalse({"get_scheduling_rules", "appointment_booked"} & self.names())
+        self.assertTrue({"get_scheduling_rules", "appointment_booked"} <= self.names())      # listed, but refused
+        for n in ("get_scheduling_rules", "appointment_booked"):
+            r = self.call(n, contact_id=self.ann["id"])
+            self.assertTrue(r["isError"])
+            self.assertNotIn(RULES, str(r))
 
     def test_rules_for_allowed_contacts_only(self):
         r = self.call("get_scheduling_rules", contact_id=self.ann["id"])

@@ -221,9 +221,10 @@ class PlaceCall(CallBase):
 
     def test_disabled_and_hidden(self):
         self.cfg.outgoing_calls_enabled = False
-        names = [t["name"] for t in self.mcp.tools()]
-        self.assertNotIn("place_call", names)
-        self.assertEqual(OC.CallRefused, OC.CallRefused)
+        for n in ("place_call", "check_call", "cancel_call"):
+            r = self.mcp.tools_call({"name": n, "arguments": {"contact_id": self.ann["id"], "purpose": "x"}})
+            self.assertTrue(r["isError"])
+            self.assertIn("switched outgoing calls on", str(r))
         with self.assertRaises(OC.CallRefused) as e:
             OC.place_call(self.db, self.cfg, contact_id=self.ann["id"], purpose="x")
         self.assertEqual(e.exception.code, "disabled")

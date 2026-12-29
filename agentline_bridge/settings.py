@@ -50,7 +50,7 @@ class Setting:
 CONTACTS_ACCESS_CHOICES = {
     "read_write": "Search, read, add and edit (agent notes too)",
     "read": "Search and read only",
-    "off": "No access (contact tools hidden)",
+    "off": "No access (contact tools refuse)",
 }
 
 CALL_ROUTING_CHOICES = {

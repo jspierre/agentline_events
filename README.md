@@ -331,7 +331,10 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   history; a spreadsheet file (CSV) per year. Payments cover the oldest amounts first. It is a record: no invoices, no
   taking payments, no tax, and card or account numbers are refused. The assistant sees none of it unless allowed in the
   CRM's Settings (`assistant_money`: no / look / look and add; off at first), with the tools `get_money`, `record_money` and
-  `void_money_entry` (its own entries only). While allowed, its texts that mention money wait for approval, and calls and
+  `void_money_entry` (its own entries only). 
+- v0.35.1: the assistant's tool list no longer depends on settings. A tool that is switched off (money, contacts access,
+  outgoing calls, private details, appointments, automatic contacts) refuses and says where to allow it, so changing a
+  setting needs no connector refresh. Upgrades that add tools still do. While allowed, its texts that mention money wait for approval, and calls and
   mid-call answers that would tell the phone voice what someone owes are refused.
 - Names (v0.33.0): contacts have title, first and last name, suffix, "a business, not a person", Business / Personal /
   both, what to call them (first name, Mr. Turner, or a nickname) and how the name sounds. The phone voice greets with

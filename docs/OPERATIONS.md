@@ -258,7 +258,7 @@ Dashboard: use against the limits; Calls page: every call, with Hang up / Cancel
 Go-live:
 1. Settings > Calls > Outgoing calls: switch on. Check the names (General > Your assistant), the opening words,
    calling hours, tries, and where results go.
-2. ChatGPT > Settings > Connectors: refresh "Dante Bridge" so Dante sees place_call and cancel_call.
+2. No connector refresh is needed: place_call and cancel_call are always listed, and refuse until this is on (v0.35.1).
 3. Ask Dante to subscribe to `call.outgoing` (the dashboard warns while he isn't).
 4. Add to Dante's instructions: "To have someone phoned, use place_call with a contact_id, a one-line purpose
    and a brief of what the phone voice may say. For a quick question to a business, use place_call with
@@ -336,7 +336,6 @@ You get a notice by text and/or email (your approval setting).
 - The usual approval still applies to people who contacted you first and are waiting, opted out, Reject or Drop
   (archived contacts count), low trust, calls you turned off yourself, more than the daily limit, or when no
   notice can be sent. "May share private details" is never turned on.
-- After switching it on, refresh the connector in ChatGPT so Dante sees the new instructions and `allow_contact`.
 
 ## Contacts (v0.7.0+)
 
@@ -347,6 +346,7 @@ You get a notice by text and/or email (your approval setting).
 - Each contact page lists its history (who changed what, Dante or you, with before and after values).
 - Settings > People and privacy > Contacts: Dante's access (read and write, read only, off), whether events name the sender,
   and (Advanced) whether Dante may change permissions, the default country code, the search result limit.
+- Changing a setting never needs a connector refresh (v0.35.1): a tool that is switched off refuses and says why.
 - After an upgrade that adds tools, ChatGPT may need the connector refreshed (Settings > Connectors >
   Dante Bridge > refresh) before Dante sees them.
 
@@ -457,7 +457,8 @@ into MySQL at the cutover; see `docs/PLAN.md` for the earlier phases.
 
 Settings > General > Your assistant > "Assistant's name" (default Dante). It is used on every panel page, in emails, text
 notices, alerts, the authenticator-app label for new sign-ins, and in the tool descriptions and
-instructions the assistant reads through the connector (refresh the connector in ChatGPT after a change).
+instructions the assistant reads through the connector (ChatGPT shows the new name after a connector refresh; everything
+works without one).
 The "From name" for email defaults to "{assistant} Gateway", which follows the name. The site address,
 server paths, service names and database names keep "dante" and are not affected.
 
@@ -618,7 +619,8 @@ there applies to calls and texts at once.
 - After upgrading to v0.34.0, refresh the connector in ChatGPT again: there are five new tools.
 - **Money (v0.35.0+):** kept in `crm_money`, every change in `crm_money_changes`; both are in the daily backup and are never
   cleaned up. A wrong entry is voided in the CRM and can be counted again from the "voided" list on that person's Money page.
-- **The assistant can't see money:** CRM > More > Settings, "May ... see clients' money?", then refresh the connector in ChatGPT.
+- **The assistant can't see money:** CRM > More > Settings, "May ... see clients' money?". It works at once. If the assistant
+  doesn't know the money tools at all, refresh the connector in ChatGPT once (needed after upgrading to v0.35.1).
 - **The assistant's texts suddenly wait for approval ("mentions money"):** that comes with letting it see money. It looks for
   words such as owe, balance, overdue, invoice and payment, and for dollar amounts that match something recorded. Other
   prices go through.

@@ -26,11 +26,10 @@ class OpenBooking(TG.Base):
 
     def test_tools_shown_with_open_booking_alone(self):
         self.cfg.scheduling_enabled = False
-        names = {t["name"] for t in self.mcp.tools()}
-        self.assertTrue({"get_scheduling_rules", "appointment_booked"} <= names)
+        off = lambda: [bool(self.mcp._switched_off(n)) for n in ("get_scheduling_rules", "appointment_booked")]
+        self.assertEqual(off(), [False, False])
         self.cfg.scheduling_open = False
-        names = {t["name"] for t in self.mcp.tools()}
-        self.assertFalse({"get_scheduling_rules", "appointment_booked"} & names)
+        self.assertEqual(off(), [True, True])
 
     def test_stranger_text_reaches_the_assistant_marked_booking_only(self):
         self.assertEqual(self.text_in(STRANGER, "Hi, can I book a haircut Friday?"), "accepted")

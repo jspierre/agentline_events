@@ -154,15 +154,28 @@ class Assistant(MoneyBase):
 
     def test_off_until_the_owner_says_so(self):
         self.due("5")
-        self.assertFalse(self.tools() & self.MONEY)
+        pay = dict(contact_id=self.al["id"], type="payment", amount=1)
+        def allowed():
+            """What each tool does now; the list of tools never changes, so no connector refresh is needed."""
+            self.assertEqual(self.tools() & self.MONEY, self.MONEY)
+            look, add = self.tool("get_money"), self.tool("record_money", **pay, again=True)
+            return not look.get("isError"), not add.get("isError")
         self.assertNotIn("amount due", str(self.tool("get_activity", id=self.al["id"])))
+        self.assertEqual(allowed(), (False, False))
+        no = str(self.tool("get_money", contact_id=self.al["id"]))
+        self.assertIn("More > Settings", no)
+        self.assertNotIn("5.0", no)
+        self.assertTrue(self.tool("void_money_entry", entry_id=1)["isError"])
+        self.assertEqual(self.acc()["count"], 1)
         self.post("/crm/settings", name="assistant_money", value="read")
-        self.assertEqual(self.tools() & self.MONEY, {"get_money"})
+        self.assertEqual(allowed(), (True, False))
         self.assertIn("amount due", str(self.tool("get_activity", id=self.al["id"])))
         self.post("/crm/settings", name="assistant_money", value="write")
-        self.assertEqual(self.tools() & self.MONEY, self.MONEY)
+        self.assertEqual(allowed(), (True, True))
         self.cfg.dante_contacts_access = "read"
-        self.assertEqual(self.tools() & self.MONEY, {"get_money"})
+        self.assertEqual(allowed(), (True, False))
+        self.cfg.dante_contacts_access = "off"
+        self.assertEqual(allowed(), (False, False))
         self.assertIn("assistant_money", S.IN_CRM)
 
     def test_recording(self):
