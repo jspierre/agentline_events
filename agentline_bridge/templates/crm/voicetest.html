@@ -1,6 +1,0 @@
-{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Google Voice test{% endblock %}{% block body %}
-<div class="crumb"><a class="ib" href="{{ url_for('crm.settings_page') }}" aria-label="Back">{{ icon('back') }}</a><h1>Google Voice test</h1></div>
-<p>Tap each button, see what opens, then come back here.</p>
-{% for name, good, link in tests %}<section class="card"><p><a class="b wide" href="{{ link }}">{{ name }}</a></p><p class="soft">{{ good }}</p></section>{% endfor %}
-<p class="soft">The number is {{ assistant }}'s own, {{ number|nice_phone }}. Don't send anything; seeing it is enough. If a page says “Google Voice refused this link”, that one doesn't work.</p>
-<p class="soft">This screen goes away once we know.</p>{% endblock %}

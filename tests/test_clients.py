@@ -272,16 +272,6 @@ class Call(Base):
         self.assertFalse(placed & S.IN_CRM)
         self.assertIn("crm_enabled", placed)
 
-    def test_voice_test_page(self):
-        end = "package=com.google.android.apps.googlevoice;S.browser_fallback_url=http%3A%2F%2Flocalhost%2Fcrm%2Fvoice-refused;end"
-        p = self.text("/crm/voice-test")
-        self.assertIn(f'href="intent:{self.cfg.agentline_number}#Intent;scheme=smsto;{end}"', p)
-        self.assertIn(f"category=android.intent.category.LAUNCHER;{end}", p)
-        out = self.browser()
-        self.assertEqual(out.get("/crm/voice-test").status_code, 302)
-        r = out.get("/crm/voice-refused")
-        self.assertEqual((r.status_code, "refused this link" in r.get_data(as_text=True)), (200, True))
-
     def test_google_voice(self):
         pal = self.add("Pat Pal", "+15045550131", kind="personal")
         gv = "https://voice.google.com/u/0/"
@@ -289,17 +279,18 @@ class Call(Base):
         self.cfg.crm_google_voice = "business"
         p = self.page(self.al)
         self.assertIn(gv + "calls?a=nc,%2B15045550111", p)
-        self.assertIn(gv + "messages?itemId=t.%2B15045550111", p)
+        self.assertIn('data-copy="+15045550111"', p)
+        self.assertNotIn("sms:", p)
         self.assertNotIn("tel:", p)
         self.c.environ_base["HTTP_USER_AGENT"] = "Mozilla/5.0 (Linux; Android 16) Chrome/143"
         p = self.page(self.al)
         self.assertEqual(p.count('href="intent:+15045550111#Intent;scheme=tel;action=android.intent.action.DIAL;package=com.google.android.apps.'
-                                 'googlevoice;S.browser_fallback_url=https%3A%2F%2Fvoice.google.com%2Fu%2F0%2Fcalls%3Fa%3Dnc%2C%252B15045550111;end"'), 4)
+                                 'googlevoice;S.browser_fallback_url=https%3A%2F%2Fvoice.google.com%2Fu%2F0%2Fcalls%3Fa%3Dnc%2C%252B15045550111;end"'), 2)
         self.assertNotIn(gv + "messages", p)
-        self.assertIn('data-voice-text="+15045550111"', p)
-        self.assertIn('id="voice-text"', p)
+        self.assertIn('data-copy="+15045550111"', p)
         self.assertNotIn("tel:", p)
-        self.assertNotIn("voice-text", self.page(pal))
+        self.assertNotIn("data-copy", self.page(pal))
+        self.assertIn("sms:+15045550131", self.page(pal))
         self.assertIn("tel:+15045550131", self.page(pal))
         self.cfg.crm_google_voice = "everyone"
         self.assertNotIn("tel:", self.page(pal))

@@ -21,9 +21,8 @@ from functools import wraps
 from urllib.parse import quote, quote_plus
 from zoneinfo import ZoneInfo
 
-from flask import (Response, Blueprint, abort, after_this_request, current_app, flash, g, jsonify, make_response, redirect,
+from flask import (Blueprint, abort, after_this_request, current_app, flash, g, jsonify, make_response, redirect,
                    render_template, request, session, url_for)
-from markupsafe import Markup
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from . import __version__, auth, clients, gatekeeper, incoming, outgoing, passkeys, tidy
@@ -95,31 +94,17 @@ def google_voice(c: dict) -> bool:
     return way == "everyone" or (way == "business" and c.get("kind") in ("business", "both"))
 
 
-def on_android() -> bool:
-    return "Android" in request.headers.get("User-Agent", "")
-
-
-def voice_text(c: dict) -> bool:
-    """Text by copying the number and opening the Google Voice app. Tried on John's phone 2026-12-28: the app takes
-    call links but refuses every kind of text link, and its website's text link shows an empty page."""
-    return google_voice(c) and on_android()
-
-
 def tel_link(number: str, c: dict) -> str:
-    """On Android the link names the Google Voice app; elsewhere, or without the app, it is Google's website."""
+    """On Android the link names the Google Voice app; elsewhere, or without the app, it is Google's website.
+    Texts have no link: on John's phone (2026-12-28) the app refused all five kinds tried and the website's showed an
+    empty page, so the Text button copies the number instead (John's choice)."""
     if not google_voice(c):
         return f"tel:{number}"
     web = f"https://voice.google.com/u/0/calls?a=nc,{quote_plus(number)}"
-    if not on_android():
+    if "Android" not in request.headers.get("User-Agent", ""):
         return web
     return f"intent:{number}#Intent;scheme=tel;action=android.intent.action.DIAL;package=com.google.android.apps.googlevoice;" \
            f"S.browser_fallback_url={quote(web, safe='')};end"
-
-
-def sms_link(number: str, c: dict) -> str:
-    if voice_text(c):
-        return tel_link(number, c)
-    return f"https://voice.google.com/u/0/messages?itemId=t.{quote_plus(number)}" if google_voice(c) else f"sms:{number}"
 
 
 def length_of(seconds) -> str:
@@ -131,7 +116,7 @@ def when_exact(ts) -> str:
     return datetime.fromtimestamp(int(ts), ZoneInfo(_ctx()[0].timezone)).strftime("%a, %b %-d at %-I:%M %p") if ts else ""
 
 
-for _f, _n in ((tel_link, "tel_link"), (sms_link, "sms_link"), (length_of, "length_of"), (when_exact, "when_exact"),
+for _f, _n in ((tel_link, "tel_link"), (length_of, "length_of"), (when_exact, "when_exact"),
                (lambda d: clients.due_words(d, _ctx()[0]), "due"), (nice_phone, "nice_phone"), (nice_name, "nice_name"), (when, "when"), (initials, "initials"),
                (one_line, "one_line"), (lambda c: sum(map(ord, c.get("id") or "x")) % 6, "tone"),
                (lambda a: "https://www.google.com/maps/search/?api=1&query=" + quote_plus(one_line(a)), "maps")):
@@ -720,8 +705,7 @@ def person(user, contact_id):
     return page("person.html", tab="people", c=c, reach=reach_of(c), call=C.call_name(c),
                 items=items[:SHOWN], more_items=len(items) > SHOWN, pinned=pinned,
                 follow_ups=clients.follow_ups(db, c["id"]), colleagues=_colleagues(db, c), can_voice=_can_voice(cfg, c),
-                voice_text=voice_text(c),
-                gv=Markup(' target="_blank" rel="noopener noreferrer"') if google_voice(c) and not on_android() else "",
+                copy_text=google_voice(c),
                 typed=typed if typed and typed.get("id") == c["id"] else None,
                 waiting=_approval_view(db, c["id"])["approval"], address_date=C.format_us_date)
 
@@ -1124,29 +1108,6 @@ def settings_page(user):
     idles = dict(sorted({**{cfg.crm_idle_h: f"{cfg.crm_idle_h} hours"}, **IDLE_CHOICES}.items()))
     return page("settings.html", tab="me", s=cfg, idles=idles.items(),
                 hours=[(h, f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}") for h in range(24)])
-
-
-@crm_bp.get("/voice-test")
-@signed_in
-def voice_test(user):
-    """Temporary (v0.34.6): two links not tried on 2026-12-28. No action in the link means VIEW to Android."""
-    cfg, _ = _ctx()
-    try:
-        number = C.normalize_phone(cfg.agentline_number or "", cfg.default_country_code)
-    except C.ContactError:
-        abort(404)
-    end = "package=com.google.android.apps.googlevoice;S.browser_fallback_url=" \
-          f"{quote(url_for('crm.voice_refused', _external=True), safe='')};end"
-    return page("voicetest.html", tab="me", number=number, tests=[
-        ("Text test", "Good: a new message in Google Voice with the number filled in.", f"intent:{number}#Intent;scheme=smsto;{end}"),
-        ("Open test", "Good: Google Voice opens as if you tapped its own icon.",
-         f"intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;{end}")])
-
-
-@crm_bp.get("/voice-refused")
-def voice_refused():
-    """Where Chrome goes when the app refuses a test link. No sign-in: it may open outside the CRM's window."""
-    return Response("Google Voice refused this link. Close this page and go back to the CRM.", mimetype="text/plain")
 
 
 @crm_bp.post("/phones/<int:passkey_id>/remove")

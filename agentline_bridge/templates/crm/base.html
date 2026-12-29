@@ -18,5 +18,6 @@
 <a href="{{ url_for('crm.person_new') }}"{% if tab=='add' %} aria-current="page"{% endif %} class="plus">{{ icon('add') }}Add</a>
 <a href="{{ url_for('crm.me') }}"{% if tab=='me' %} aria-current="page"{% endif %}>{{ icon('me') }}More</a>
 </nav>{% endif %}
+<div id="toast" role="status"></div>
 <dialog id="ask" aria-labelledby="ask-title"><h2 id="ask-title"></h2><p></p><div class="acts"><button type="button" class="b" value="no"></button><button type="button" class="b" value="yes"></button></div></dialog>
 </body></html>

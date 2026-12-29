@@ -146,20 +146,18 @@
   addEventListener("pageshow", e => { if (e.persisted) leaving = false; if (e.persisted) $$("button:disabled").forEach(b => { b.disabled = false; }); });
   $$("[data-auto]").forEach(r => r.addEventListener("change", () => r.form.requestSubmit()));
 
-  // Google Voice's app takes no text links: copy the number, say what to do, then open the app (John, 2026-12-28).
-  const vt = $("#voice-text"), vtGo = $("[data-voice-text]");
-  if (vt && vtGo) {
-    vtGo.addEventListener("click", async e => {
-      e.preventDefault();
-      const said = $("#vt-copied");
-      said.textContent = "";
-      vt.showModal();
-      try { await navigator.clipboard.writeText(vtGo.dataset.voiceText); said.textContent = "Copied"; }
-      catch { said.textContent = "Press and hold to copy"; }
-    });
-    $("button", vt).onclick = () => vt.close();
-    $("a", vt).addEventListener("click", () => setTimeout(() => vt.close(), 500));
-  }
+  // A short message above the menu that goes away by itself.
+  let toastTimer;
+  const toast = text => {
+    const t = $("#toast");
+    t.textContent = text; t.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("on"), 4000);
+  };
+  for (const b of $$("[data-copy]")) b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Phone number copied"); }
+    catch { toast("Couldn't copy. The number is " + b.dataset.shown); }
+  };
 
   for (const a of $$("[data-open]")) a.addEventListener("click", e => {
     e.preventDefault();

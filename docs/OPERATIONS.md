@@ -612,7 +612,7 @@ there applies to calls and texts at once.
 - **Merged the wrong two people:** the second one is archived, not deleted. Take its numbers off the first person in the
   CRM, then restore it from the dashboard's archived contacts. Notes and activity stay with the first.
 - **Google Voice buttons:** set in the CRM under More > Settings, not on the dashboard. Call opens the Google Voice app on
-  Android; Text copies the number and opens the app, because the app refuses text links and the website's shows an
-  empty page there (tried 2026-12-28). On a computer both open voice.google.com. Google documents neither, so they may stop working one
+  Android; Text only copies the number ("Phone number copied"), because the app refuses text links
+  and the website's shows an empty page on a phone (tried 2026-12-28). On a computer Call opens voice.google.com. Google doesn't document the links, so they may stop working one
   day. Set it back to "No" for the phone's own apps.
 - After upgrading to v0.34.0, refresh the connector in ChatGPT again: there are five new tools.
