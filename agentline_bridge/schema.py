@@ -1,6 +1,7 @@
 """Database schema (SQLAlchemy Core). Alembic migrations are generated from this.
 
-Works on MySQL 8 (production) and SQLite (development and tests).
+Works on MySQL 8 (production) and SQLite (development and tests). Backups and restores cover exactly the tables named
+here, so a table that only a migration knows is not backed up (tests/test_schema.py checks that none is).
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ events = Table(
     Column("data_json", BigText, nullable=False),
     Column("received_at", Ts, nullable=False),
     UniqueConstraint("source", "provider_event_id", name="events_provider"),
+    Index("events_name_received", "name", "received_at"),
 )
 
 deliveries = Table(
@@ -343,6 +345,51 @@ crm_activity = Table(                                        # one line per call
     Index("crm_activity_at", "at"),
 )
 
+crm_calls = Table(                                           # each finished call whole, for the owner (clients.keep_call)
+    "crm_calls", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("call_id", String(80), nullable=False),
+    Column("direction", String(10), nullable=False),       # inbound | outbound
+    Column("number", String(40)),
+    Column("at", Ts, nullable=False),
+    Column("seconds", Ts),
+    Column("summary", Text),
+    Column("transcript_json", BigText, nullable=False),
+    UniqueConstraint("call_id", name="crm_calls_call"),
+    Index("crm_calls_at", "at"),
+)
+
+crm_money = Table(                                           # amounts due and payments (money.py)
+    "crm_money", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32), nullable=False),
+    Column("kind", String(4), nullable=False),             # due | paid
+    Column("cents", Ts, nullable=False),
+    Column("what", String(200)),
+    Column("day", String(10), nullable=False),
+    Column("due", String(10)),
+    Column("invoice", String(40)),
+    Column("method", String(10)),
+    Column("once", String(32)),                            # stops the same form being saved twice
+    Column("created_at", Ts, nullable=False),
+    Column("created_by", String(80), nullable=False),
+    Column("voided_at", Ts),
+    UniqueConstraint("once", name="crm_money_once"),
+    Index("crm_money_contact", "contact_id", "day"),
+    Index("crm_money_day", "kind", "day"),
+)
+
+crm_money_changes = Table(                                   # what an entry said before each change
+    "crm_money_changes", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("money_id", Integer, nullable=False),
+    Column("at", Ts, nullable=False),
+    Column("by_whom", String(80), nullable=False),
+    Column("action", String(8), nullable=False),
+    Column("was_json", Text, nullable=False),
+    Index("crm_money_changes_entry", "money_id", "id"),
+)
+
 crm_not_same = Table(                                        # pairs the owner said are different people
     "crm_not_same", metadata,
     Column("a", String(32), primary_key=True),
@@ -422,6 +469,7 @@ sms_outbox = Table(
     Index("sms_outbox_due", "status", "next_attempt_at"),
     Index("sms_outbox_to", "to_number", "kind", "created_at"),
     Index("sms_outbox_group", "group_key", "part"),
+    Index("sms_outbox_sent", "kind", "sent_at"),
 )
 
 
