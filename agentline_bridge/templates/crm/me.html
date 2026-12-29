@@ -3,7 +3,7 @@
 <a class="card row link" href="{{ url_for('crm.names') }}"><span class="grow"><b>Check names</b><br><span class="soft">First and last names added by {{ assistant }}</span></span>{{ icon('go') }}</a>
 <a class="card row link" href="{{ url_for('crm.follow_up_list') }}"><span class="grow"><b>All follow-ups</b></span>{{ icon('go') }}</a>
 <a class="card row link" href="{{ url_for('crm.duplicates') }}"><span class="grow"><b>Listed twice?</b><br><span class="soft">Find people who are in the list two times</span></span>{{ icon('go') }}</a>
-<a class="card row link" href="{{ url_for('crm.settings_page') }}"><span class="grow"><b>Settings</b><br><span class="soft">Google Voice, reminders, money, fingerprint</span></span>{{ icon('go') }}</a>
+<a class="card row link" href="{{ url_for('crm.settings_page') }}"><span class="grow"><b>Settings</b><br><span class="soft">Google Voice, reminders, money, history, fingerprint</span></span>{{ icon('go') }}</a>
 <a class="card row link" href="{{ url_for('admin.dashboard') }}"><span class="grow"><b>Gateway dashboard</b><br><span class="soft">Technical settings. Needs your password and code.</span></span>{{ icon('go') }}</a>
 <section class="card"><h2>Phones that open the CRM</h2>{% for p in phones %}<div class="row"><span class="grow"><b>{{ p.name }}</b>{% if p.id == this %} <span class="pill">This one</span>{% endif %}<br><span class="soft">Last used {{ p.last_used_at|when }}</span></span>{{ post(url_for('crm.phone_remove', passkey_id=p.id), 'Remove', 'bad', 'Stop this phone from opening the CRM?') }}</div>{% else %}<p class="soft">None yet. <a href="{{ url_for('crm.setup') }}">Set up this phone</a></p>{% endfor %}
 <p class="soft">To add another phone, open the dashboard's Account page.</p></section>

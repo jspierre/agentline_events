@@ -103,6 +103,9 @@ class Retention(TG.Base):
         self.db.execute("INSERT INTO outgoing_call_tries(outgoing_call_id, try_no, started_at, status) VALUES (?,?,?,?)",
                         (oid, 1, old, "answered"))
         DeliveryWorker(self.cfg, self.db, None).cleanup()
+        self.assertEqual(len(self.db.query("SELECT id FROM outgoing_calls")), 2)      # kept as long as conversations
+        self.cfg.conversation_keep_days = 30
+        DeliveryWorker(self.cfg, self.db, None).cleanup()
         self.assertEqual([r["status"] for r in self.db.query("SELECT status FROM outgoing_calls")], ["held"])
         self.assertIsNone(self.db.one("SELECT id FROM outgoing_call_tries"))
 

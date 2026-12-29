@@ -736,7 +736,9 @@ def _sorry(e) -> str:
 def activity(user, contact_id):
     cfg, db = _ctx()
     c = _find(contact_id)
-    return page("activity.html", tab="people", c=c, items=clients.activity(db, cfg, c, 300), keep_days=cfg.event_retention_days)
+    before = request.args.get("before", type=int)
+    items, older = clients.activity_page(db, cfg, c, before)
+    return page("activity.html", tab="people", c=c, items=items, older=older, first=not before, kept=_kept(cfg.conversation_keep_days))
 
 
 @crm_bp.post("/people/<contact_id>/note")
@@ -1183,6 +1185,13 @@ def me(user):
     return page("me.html", tab="me", phones=passkeys.phones(db, user["id"]), this=g.get("crm_phone"))
 
 
+KEEP_CHOICES = {365: "1 year", 1095: "3 years", 1825: "5 years", 3650: "10 years"}
+
+
+def _kept(days: int) -> str:
+    return KEEP_CHOICES.get(days, f"{days} days")
+
+
 IDLE_CHOICES = {1: "1 hour", 4: "4 hours", 12: "12 hours", 24: "1 day", 72: "3 days", 168: "1 week", 720: "30 days"}
 
 
@@ -1205,7 +1214,8 @@ def settings_page(user):
         flash("Saved.")
         return redirect(url_for("crm.settings_page"))
     idles = dict(sorted({**{cfg.crm_idle_h: f"{cfg.crm_idle_h} hours"}, **IDLE_CHOICES}.items()))
-    return page("settings.html", tab="me", s=cfg, idles=idles.items(),
+    keeps = sorted({**{cfg.conversation_keep_days: _kept(cfg.conversation_keep_days)}, **KEEP_CHOICES}.items())
+    return page("settings.html", tab="me", s=cfg, idles=idles.items(), keeps=keeps,
                 hours=[(h, f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}") for h in range(24)])
 
 

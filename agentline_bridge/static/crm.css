@@ -84,4 +84,4 @@ input[type=date]{width:100%;min-height:50px;padding:12px 14px;font:inherit;color
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;border-top:1px solid var(--line);padding-top:6px}.pair div+div{border-top:0}.pair dd{font-weight:600;font-size:19px;font-variant-numeric:tabular-nums}
 .amt{font-variant-numeric:tabular-nums;white-space:nowrap}.amt.in{color:var(--main)}.gone{opacity:.65}.gone .amt{text-decoration:line-through}
 .cash{display:flex;align-items:center;gap:8px;font-size:28px;font-weight:600}.cash input[type=text]{font-size:28px;font-weight:600;min-height:62px}.fill{margin:0 0 4px}
-.hist p+p{margin-top:12px}.bar a{min-width:0}
+.hist p+p{margin-top:12px}.b.wide+.b.wide{margin-top:10px}.bar a{min-width:0}

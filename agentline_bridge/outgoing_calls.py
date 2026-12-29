@@ -711,6 +711,9 @@ def handle_end(db: Database, cfg: Config, etype: str, env: dict) -> str | None:
         return "outgoing_duplicate"
     row = get(db, t["outgoing_call_id"])
     contact = C.get(db, row["contact_id"], include_archived=True) if row["contact_id"] else None
+    if etype == "call.completed" and row["kind"] == "person" and src.get("test") is not True:
+        from .clients import keep_call
+        keep_call(db, {**src, "call_id": t["call_id"], "direction": "outbound", "to_number": row["to_number"]})
     spent = db.one("SELECT SUM(cost_cents) s FROM outgoing_call_tries WHERE outgoing_call_id=?", (row["id"],))["s"] or 0
     db.execute("UPDATE outgoing_calls SET cost_cents=?, result=?, result_detail=?, updated_at=? WHERE id=?",
                (int(spent), result, (reason or "")[:255] or None, now, row["id"]))

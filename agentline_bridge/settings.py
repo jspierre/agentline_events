@@ -425,9 +425,10 @@ SETTINGS: list[Setting] = [
             min=1, max=1000),
     Setting("verification_cache_s", "int", "Remember verified callback URLs for", advanced=True, min=0, max=90 * 86400, unit="seconds"),
     Setting("secret_rotation_overlap_s", "int", "Old signing secret stays valid for", advanced=True, min=0, max=7 * 86400, unit="seconds"),
-    Setting("event_retention_days", "int", "Keep message text and call transcripts for", min=1, max=3650, unit="days",
-            help="Events sent to {assistant} (texts and call transcripts), texts sent, emails, held messages, finished outgoing calls (with {assistant}'s notes for them) and "
-                 "AgentLine webhook records older than this are deleted daily. Contacts and the audit log are kept. "
+    Setting("event_retention_days", "int", "Keep technical records for", min=1, max=3650, unit="days",
+            help="Deliveries to {assistant}, emails, system texts, held messages, questions during calls and AgentLine webhook "
+                 "records older than this are deleted daily. Texts and call transcripts are kept longer: the CRM's own setting, "
+                 "under More > Settings (3 years unless changed). Contacts and the audit log are kept. "
                  "Daily backups hold copies for as long as backups are kept, and AgentLine keeps its own history."),
     Setting("store_raw_webhooks", "bool", "Keep raw AgentLine webhook bodies", advanced=True,
             help="Useful for troubleshooting; they contain message text."),
@@ -441,6 +442,8 @@ SETTINGS: list[Setting] = [
     Setting("crm_google_voice", "choice", "Call and Text buttons open Google Voice",
             choices={"off": "No, use the phone's own apps", "business": "For business contacts", "everyone": "For everyone"},
             help="For the CRM buttons you tap yourself. Google Voice must be signed in on that phone."),
+    Setting("conversation_keep_days", "int", "Keep the words of texts and calls for", min=30, max=3650, unit="days",
+            help="Texts, call transcripts and what {assistant}'s calls were about."),
     Setting("assistant_money", "choice", "{assistant} may see and record clients' money",
             choices={"off": "No", "read": "It may look", "write": "It may look and add"},
             help="Amounts due, payments and balances. While it may, its texts that mention money wait for approval."),
@@ -529,7 +532,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
 
 # Changed in the CRM itself (More > Settings), where they are used, not on the dashboard (John, 2026-12-28).
 # crm_enabled stays on the dashboard: a closed CRM can't open itself.
-IN_CRM = {"crm_google_voice", "follow_up_reminders", "follow_up_reminder_hour", "crm_idle_h", "assistant_money"}
+IN_CRM = {"crm_google_voice", "follow_up_reminders", "follow_up_reminder_hour", "crm_idle_h", "assistant_money", "conversation_keep_days"}
 
 
 def _apply_layout() -> None:

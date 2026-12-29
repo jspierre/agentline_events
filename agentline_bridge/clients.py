@@ -2,8 +2,9 @@
 merging two entries for one person.
 
 Activity keeps one line per call, text and appointment for good ("Called, no answer"). The words themselves (texts,
-transcripts, what a call was about) stay where they were and go when the owner's retention setting says so; the list
-shows them only while they are there.
+transcripts, what a call was about) go after the time the owner chose (conversation_keep_days, 3 years at first); the
+list shows them only while they are there. crm_calls holds each call whole, whoever the call was routed to; the copy
+made for the assistant (events) is cut after some length and doesn't exist for calls that only the owner is told about.
 
 The assistant may add notes and follow-ups, marked as its own. It can't change or delete notes, or merge people.
 """
@@ -64,10 +65,10 @@ def note(db: Database, note_id) -> dict | None:
     return {**dict(r), "pinned": bool(r["pinned"])} if r else None
 
 
-def notes(db: Database, contact_id: str, limit: int = 200) -> list[dict]:
+def notes(db: Database, contact_id: str, limit: int = 200, before: int = 1 << 40) -> list[dict]:
     return [{**dict(r), "pinned": bool(r["pinned"])} for r in db.query(
-        "SELECT * FROM crm_notes WHERE contact_id=? AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?",
-        (contact_id, limit))]
+        "SELECT * FROM crm_notes WHERE contact_id=? AND deleted_at IS NULL AND created_at<? ORDER BY created_at DESC, id DESC "
+        "LIMIT ?", (contact_id, before, limit))]
 
 
 def edit_note(db: Database, note_id, body) -> None:
@@ -236,6 +237,23 @@ def _number(cfg, raw) -> str | None:
         return None
 
 
+def keep_call(db: Database, src: dict) -> None:
+    """Save a finished call for the CRM. Never gets in the way of handling the call itself."""
+    from .agentline import _first, _transcript as turns_of
+    try:
+        call, out = src.get("call_id") or src.get("id"), str(src.get("direction") or "").lower() == "outbound"
+        if not call or src.get("test") is True or db.one("SELECT 1 FROM crm_calls WHERE call_id=?", (str(call)[:80],)):
+            return
+        number = _first(src, "to_number", "to") if out else _first(src, "from_number", "from", "caller")
+        secs, summary = src.get("duration_seconds"), src.get("summary")
+        db.execute("INSERT INTO crm_calls(call_id, direction, number, at, seconds, summary, transcript_json) VALUES (?,?,?,?,?,?,?)",
+                   (str(call)[:80], "outbound" if out else "inbound", str(number)[:40] if number else None, int(time.time()),
+                    int(secs) if isinstance(secs, (int, float)) else None, summary if isinstance(summary, str) else None,
+                    json.dumps(turns_of(src.get("transcript"), 5000, 1_000_000), ensure_ascii=False)))
+    except Exception as e:                             # a retry that came at the same moment, or something odd in the data
+        log.warning("call not saved for the CRM (%s)", type(e).__name__)
+
+
 def sync(db: Database, cfg: Config, since: int = 0) -> int:
     """Copy what happened since then into crm_activity. Safe to run again over the same time."""
     have = {r["akey"]: dict(r) for r in db.query("SELECT akey, ref, outcome, seconds FROM crm_activity WHERE at>?",
@@ -292,6 +310,8 @@ def sync(db: Database, cfg: Config, since: int = 0) -> int:
             t = db.one("SELECT outgoing_call_id FROM outgoing_call_tries WHERE call_id=?", (call,))
             if t and f"oc:{t['outgoing_call_id']}" in have:
                 put(f"oc:{t['outgoing_call_id']}", "call_out", 0, seconds=secs, ref=r["event_id"])
+    for r in db.query("SELECT call_id, number, at, seconds FROM crm_calls WHERE at>? AND direction='inbound'", (since,)):
+        put(f"call:{r['call_id']}"[:191], "call_in", r["at"], number=_number(cfg, r["number"]), seconds=r["seconds"])
     for r in db.query("SELECT id, contact_id, to_number, sent_at FROM sms_outbox WHERE kind='dante' AND status='sent' AND "
                       "sent_at>? AND (part IS NULL OR part=1)", (since,)):
         put(f"sms:{r['id']}", "text_out", r["sent_at"], number=r["to_number"], contact_id=r["contact_id"])
@@ -309,23 +329,39 @@ def sync(db: Database, cfg: Config, since: int = 0) -> int:
 KINDS = {"call_in": "call", "call_out": "call", "text_in": "text", "text_out": "text", "booking": "date"}
 
 
-def _transcript(db: Database, cfg: Config, name: str, event_id) -> tuple[str | None, list[dict]]:
-    r = db.one("SELECT data_json FROM events WHERE event_id=?", (event_id,)) if event_id else None
-    d = json.loads(r["data_json"]) if r else {}
+def _record(db: Database, key: str) -> dict | None:
+    """The whole call behind an activity line (its akey), as crm_calls has it."""
+    if key.startswith("call:"):
+        r = db.one("SELECT * FROM crm_calls WHERE call_id=?", (key[5:],))
+    else:
+        r = db.one("SELECT k.* FROM crm_calls k JOIN outgoing_call_tries t ON t.call_id=k.call_id WHERE t.outgoing_call_id=? "
+                   "ORDER BY t.try_no DESC", (int(key[3:]),))
+    return {"summary": r["summary"], "transcript": json.loads(r["transcript_json"])} if r else None
+
+
+def _transcript(db: Database, cfg: Config, name: str, event_id, record: dict | None) -> tuple[str | None, list[dict]]:
+    r = db.one("SELECT data_json FROM events WHERE event_id=?", (event_id,)) if event_id and not record else None
+    d = record or (json.loads(r["data_json"]) if r else {})
     turns = [{"who": cfg.voice_name if t.get("role") in ("agent", "assistant") else name, "text": t.get("text") or ""}
              for t in d.get("transcript") or [] if isinstance(t, dict)]
     return d.get("summary") if isinstance(d.get("summary"), str) else None, turns
 
 
-def activity(db: Database, cfg: Config, c: dict, limit: int = 30, words: bool = True, money: bool = True) -> list[dict]:
+def activity(db: Database, cfg: Config, c: dict, limit: int = 30, words: bool = True, money: bool = True,
+             assistant: bool = False, before: int | None = None) -> list[dict]:
     """Everything with this person, newest first: calls, texts, appointments, notes, finished follow-ups.
     words=False leaves out what was said (someone whose texts the assistant may not read); money=False leaves out what
-    they owe and paid."""
+    they owe and paid. assistant=True leaves out calls the assistant wasn't given (sent to the owner only, or held as
+    suspicious). before: only what happened before that time."""
+    before = before or 1 << 40
     numbers = [p["value"] for p in c["phones"]]
     either = f" OR (contact_id IS NULL AND number IN ({','.join('?' * len(numbers))}))" if numbers else ""
     out = []
-    for r in db.query(f"SELECT * FROM crm_activity WHERE contact_id=?{either} ORDER BY at DESC, id DESC LIMIT ?",
-                      (c["id"], *numbers, limit)):
+    for r in db.query(f"SELECT * FROM crm_activity WHERE (contact_id=?{either}) AND at<? ORDER BY at DESC, id DESC LIMIT ?",
+                      (c["id"], *numbers, before, limit)):
+        record = _record(db, r["akey"]) if r["kind"] in ("call_in", "call_out") else None
+        if assistant and record and not r["ref"]:
+            continue
         a = {"type": KINDS[r["kind"]], "kind": r["kind"], "at": r["at"], "outcome": r["outcome"], "text": None, "turns": [],
              "seconds": r["seconds"], "title": r["title"]}
         if words:
@@ -343,19 +379,31 @@ def activity(db: Database, cfg: Config, c: dict, limit: int = 30, words: bool = 
                 if r["kind"] == "call_out":
                     oc = db.one("SELECT purpose FROM outgoing_calls WHERE id=?", (int(r["akey"][3:]),))
                     a["title"] = oc["purpose"] if oc else None
-                a["text"], a["turns"] = _transcript(db, cfg, C.call_name(c) or "Them", r["ref"])
+                a["text"], a["turns"] = _transcript(db, cfg, C.call_name(c) or "Them", r["ref"], record)
         out.append(a)
     out += [{"type": "note", "kind": "note", "at": n["created_at"], "text": n["body"], "id": n["id"], "by": n["created_by"],
-             "pinned": n["pinned"]} for n in notes(db, c["id"], limit)]
+             "pinned": n["pinned"]} for n in notes(db, c["id"], limit, before)]
     out += [{"type": "done", "kind": "done", "at": f["done_at"], "text": f["what"], "id": f["id"], "by": f["done_by"]}
             for f in db.query("SELECT * FROM crm_followups WHERE contact_id=? AND done_at IS NOT NULL AND removed_at IS "
-                              "NULL ORDER BY done_at DESC LIMIT ?", (c["id"], limit))]
+                              "NULL AND done_at<? ORDER BY done_at DESC LIMIT ?", (c["id"], before, limit))]
     if money:
         out += [{"type": "money", "kind": m["kind"], "at": m["created_at"], "text": None, "title": m["what"], "id": m["id"],
                  "by": m["created_by"], "cents": m["cents"], "day": m["day"]}
-                for m in db.query("SELECT * FROM crm_money WHERE contact_id=? AND voided_at IS NULL ORDER BY created_at DESC LIMIT ?",
-                                  (c["id"], limit))]
+                for m in db.query("SELECT * FROM crm_money WHERE contact_id=? AND voided_at IS NULL AND created_at<? ORDER BY created_at DESC LIMIT ?",
+                                  (c["id"], before, limit))]
     return sorted(out, key=lambda a: -a["at"])[:limit]
+
+
+def activity_page(db: Database, cfg: Config, c: dict, before: int | None = None, size: int = 100) -> tuple[list[dict], int | None]:
+    """(one page, where the next one starts or None). Things of the same second are never split over two pages."""
+    items = activity(db, cfg, c, size + 1, before=before)
+    if len(items) <= size:
+        return items, None
+    cut = items[size]["at"]
+    page = [a for a in items if a["at"] > cut]
+    if not page:                                       # more than a page in one second
+        return activity(db, cfg, c, 5000, before=before), None
+    return page, cut + 1
 
 
 # --- merging ------------------------------------------------------------------------------------------------------

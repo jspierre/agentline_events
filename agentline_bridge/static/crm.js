@@ -134,7 +134,7 @@
       e.preventDefault();
       const [title, ...rest] = f.dataset.confirm.split("? "), b = $("button", f);
       ask(title + (rest.length ? "?" : ""), rest.join("? "), "Cancel", b.textContent, "bad").then(yes => {
-        if (yes) { f.dataset.sure = "1"; f.requestSubmit(); }
+        if (yes) { f.dataset.sure = "1"; f.requestSubmit(); } else f.reset();   // a choice goes back to what it was
       });
       return;
     }

@@ -322,6 +322,9 @@ def handle_webhook(db: Database, cfg: Config, headers: dict, raw: bytes, remote:
             return 200, {"ok": True}
     if etype.startswith("call."):
         to_dante, emailed = route_call(db, cfg, env, etype, eid, data)
+        if etype == "call.completed":          # the CRM's own record: whole, and whoever is told about the call
+            from .clients import keep_call
+            keep_call(db, {**env, **payload})
         if not to_dante:
             dup = emailed is False
             outcome = "duplicate" if dup else ("emailed" if emailed else "routed_email")

@@ -50,6 +50,7 @@ class Config:
     follow_up_reminders: bool = True           # one notice in the morning with what is due (clients.py)
     follow_up_reminder_hour: int = 8
     crm_google_voice: str = "off"              # Call and Text buttons open Google Voice: off | business | everyone
+    conversation_keep_days: int = 1095         # words of texts and calls, for the CRM; technical records: event_retention_days
     assistant_money: str = "off"               # may the assistant see clients' money: off | read | write (money.py)
     crm_idle_h: int = 12                       # hours unused before it asks for the fingerprint again
     login_max_failures: int = 5

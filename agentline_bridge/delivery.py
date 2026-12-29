@@ -179,6 +179,9 @@ class DeliveryWorker:
         now = int(time.time())
         self._last_cleanup = time.time()
         cutoff = now - self.cfg.event_retention_days * 86400
+        # What was said to people is the CRM's record and has its own, longer time (John, 2026-12-28).
+        talk = now - self.cfg.conversation_keep_days * 86400
+        said = "('sms.received','call.completed')"
         with self.db.transaction() as c:
             exp = c.execute("UPDATE subscriptions SET status='expired' WHERE status='active' "
                             "AND expires_at IS NOT NULL AND expires_at<=?", (now,)).rowcount
@@ -189,23 +192,27 @@ class DeliveryWorker:
                       "WHERE prev_secret_until IS NOT NULL AND prev_secret_until<=?", (now,))
             c.execute("DELETE FROM verifications WHERE verified_at<?", (now - self.cfg.verification_cache_s,))
             old = [r[0] for r in c.execute(
-                "SELECT event_id FROM events WHERE received_at<? AND event_id NOT IN "
-                "(SELECT event_id FROM deliveries WHERE status='pending')", (cutoff,)).fetchall()]
+                f"SELECT event_id FROM events WHERE ((received_at<? AND name NOT IN {said}) OR (received_at<? AND name IN "
+                f"{said})) AND event_id NOT IN (SELECT event_id FROM deliveries WHERE status='pending')",
+                (cutoff, talk)).fetchall()]
             for eid in old:
                 c.execute("DELETE FROM deliveries WHERE event_id=?", (eid,))
                 c.execute("DELETE FROM events WHERE event_id=?", (eid,))
+            c.execute("DELETE FROM deliveries WHERE status<>'pending' AND created_at<?", (cutoff,))
+            c.execute("DELETE FROM crm_calls WHERE at<?", (talk,))
             c.execute("DELETE FROM webhook_receipts WHERE received_at<?", (cutoff,))
             c.execute("DELETE FROM call_hangups WHERE received_at<?", (cutoff,))
             c.execute("DELETE FROM call_questions WHERE created_at<?", (cutoff,))
             c.execute("DELETE FROM email_outbox WHERE status<>'pending' AND created_at<?", (cutoff,))
-            c.execute("DELETE FROM sms_outbox WHERE status<>'pending' AND created_at<?", (cutoff,))
+            c.execute("DELETE FROM sms_outbox WHERE status<>'pending' AND ((created_at<? AND kind<>'dante') OR (created_at<? "
+                      "AND kind='dante'))", (cutoff, talk))
             c.execute("DELETE FROM held_messages WHERE (released_at IS NOT NULL OR discarded_at IS NOT NULL) "
                       "AND created_at<?", (cutoff,))
-            # Outgoing calls hold Dante's notes for the call: finished ones follow the same retention.
+            # Outgoing calls hold the assistant's notes for the call: finished ones are kept as long as conversations.
             done = "('done','declined','expired','refused','canceled','failed')"
             c.execute("DELETE FROM outgoing_call_tries WHERE outgoing_call_id IN (SELECT id FROM outgoing_calls "
-                      f"WHERE status IN {done} AND updated_at<?)", (cutoff,))
-            c.execute(f"DELETE FROM outgoing_calls WHERE status IN {done} AND updated_at<?", (cutoff,))
+                      f"WHERE status IN {done} AND updated_at<?)", (talk,))
+            c.execute(f"DELETE FROM outgoing_calls WHERE status IN {done} AND updated_at<?", (talk,))
             c.execute("DELETE FROM oauth_codes WHERE expires_at<?", (now - 3600,))
             c.execute("DELETE FROM oauth_tokens WHERE expires_at<?", (now - 86400,))
             gone = c.execute("DELETE FROM subscriptions WHERE status<>'active' AND refreshed_at<? AND id NOT IN "

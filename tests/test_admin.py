@@ -247,5 +247,5 @@ class Migrations(unittest.TestCase):
         db = Database(cfg.db_url, migrate=False)
         upgrade(db.engine)
         upgrade(db.engine)
-        self.assertEqual(current_revision(db.engine), "0025")
+        self.assertEqual(current_revision(db.engine), "0026")
         db.close()

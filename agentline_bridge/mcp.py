@@ -753,7 +753,7 @@ class McpHandler:
         words = c["status"] == "active" or cfg.history_visible == "everyone"     # as for the history tools
         out = []
         for a in K.activity(db, cfg, c, min(max(int(args.get("limit") or 30), 1), 100), words=words,
-                            money=cfg.assistant_money != "off"):
+                            money=cfg.assistant_money != "off", assistant=True):
             e = {"at": _iso(a["at"]), "what": a["kind"], "outcome": a.get("outcome"), "about": a.get("title"), "text": a.get("text"),
                  "transcript": a.get("turns") or None}
             if a["type"] == "money":

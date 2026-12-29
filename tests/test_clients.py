@@ -192,6 +192,59 @@ class Activity(Base):
         self.assertNotIn("Is it ready?", p)
         self.assertEqual(len(K.activity(self.db, self.cfg, self.al)), 3)
 
+    def test_conversations_are_kept_for_years_and_the_rest_is_not(self):
+        from agentline_bridge.delivery import DeliveryWorker
+        self.fill()
+        K.keep_call(self.db, {"call_id": "k1", "direction": "inbound", "from_number": "+15045550111", "transcript": []})
+        now = int(time.time())
+        self.event("tech", "call.question", question="x")
+        self.db.execute("INSERT INTO sms_outbox(dedup_key, kind, to_number, body, status, next_attempt_at, created_at) VALUES "
+                        "('sys','admin_notice','+15045550100','b','sent',0,?)", (now,))
+        count = lambda t, w="1=1": self.db.one(f"SELECT COUNT(*) n FROM {t} WHERE {w}")["n"]
+        said = "name IN ('sms.received','call.completed')"
+        before = (count("events", said), count("sms_outbox", "kind='dante'"), count("crm_calls"))
+        def age(days):
+            for t, col in (("events", "received_at"), ("sms_outbox", "created_at"), ("crm_calls", "at")):
+                self.db.execute(f"UPDATE {t} SET {col}=?", (now - days * 86400,))
+            DeliveryWorker(self.cfg, self.db, None).cleanup()
+        age(400)
+        self.assertEqual((count("events", said), count("sms_outbox", "kind='dante'"), count("crm_calls")), before)
+        self.assertEqual((count("events"), count("sms_outbox")), before[:2])
+        age(1100)
+        self.assertEqual((count("events"), count("sms_outbox"), count("crm_calls")), (0, 0, 0))
+
+    def test_long_calls_are_kept_whole_and_owner_only_calls_stay_with_the_owner(self):
+        turns = [{"role": "user", "text": f"Line {i} " + "x" * 200} for i in range(300)]
+        K.keep_call(self.db, {"call_id": "long", "direction": "inbound", "from_number": "+15045550111", "duration_seconds": 1800, "transcript": turns})
+        K.keep_call(self.db, {"call_id": "long", "direction": "inbound", "transcript": []})             # a retry
+        K.keep_call(self.db, {"call_id": "test", "test": True})
+        K.keep_call(self.db, {"call_id": "odd", "transcript": 5, "from_number": {}})
+        K.sync(self.db, self.cfg)
+        a = next(x for x in K.activity(self.db, self.cfg, self.al) if x["seconds"] == 1800)
+        self.assertEqual((len(a["turns"]), a["turns"][-1]["text"][:8]), (300, "Line 299"))
+        self.assertNotIn("Line 299", json.dumps(self.tool("get_activity", id=self.al["id"])))   # it wasn't given this call
+        self.event("e_long", "call.completed", callId="long", direction="inbound", transcript=turns[:2], **{"from": "+15045550111"})
+        K.sync(self.db, self.cfg)
+        self.assertIn("Line 299", json.dumps(self.tool("get_activity", id=self.al["id"])))
+        self.assertEqual(self.db.one("SELECT COUNT(*) n FROM crm_activity WHERE akey='call:long'")["n"], 1)
+
+    def test_older_activity_is_a_page_away(self):
+        now = int(time.time())
+        for i in range(250):                                    # five in every second
+            self.db.execute("INSERT INTO crm_notes(contact_id, body, pinned, created_at, created_by, updated_at) VALUES (?,?,?,?,?,?)",
+                            (self.al["id"], f"note {i}", False, now - i // 5, ME, now))
+        seen, before = [], None
+        for _ in range(5):
+            items, before = K.activity_page(self.db, self.cfg, self.al, before)
+            seen += [x["text"] for x in items]
+            if not before:
+                break
+        self.assertEqual((len(seen), len(set(seen))), (250, 250))
+        p = self.page(self.al, "/activity")
+        self.assertIn("Show older", p)
+        self.assertIn("kept for 3 years", p)
+        self.assertIn("Back to the newest", self.page(self.al, f"/activity?before={now - 30}"))
+
     def test_number_that_gets_a_name_later(self):
         self.fill()
         K.sync(self.db, self.cfg)
@@ -255,7 +308,7 @@ class Call(Base):
     def test_settings_are_in_the_crm(self):
         save = lambda name, value, **kw: self.post("/crm/settings", name=name, value=value, **kw)
         for name, value, want in (("crm_google_voice", "business", "business"), ("follow_up_reminder_hour", "7", 7),
-                                  ("crm_idle_h", "168", 168), ("follow_up_reminders", "false", False)):
+                                  ("crm_idle_h", "168", 168), ("conversation_keep_days", "1825", 1825), ("follow_up_reminders", "false", False)):
             self.assertEqual(save(name, value).status_code, 302)
             self.assertEqual(getattr(self.cfg, name), want)
         page = self.text("/crm/settings")

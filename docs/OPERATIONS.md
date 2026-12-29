@@ -491,9 +491,15 @@ Settings > Texts (Sending texts, Quiet hours, Loop protection, Links in texts). 
 
 ## Retention
 
-Settings > Data and security > Data > "Keep message text and call transcripts for" (default 30 days). Older events, texts,
-emails, held messages and webhook records are deleted daily. Contacts and the audit log are kept; backups
-keep copies for `backup_keep_days`; AgentLine keeps its own history.
+Two times since v0.36.0:
+- **Conversations** (texts in and out, call transcripts, the assistant's outgoing calls and their notes): CRM > More >
+  Settings, "Keep the words of texts and calls for" (`conversation_keep_days`, 3 years). Expect about 5 KB per text or
+  call in the database. Making it shorter deletes the older ones for good at the next clean-up (every 10 minutes).
+- **Technical records** (deliveries to the assistant, emails, system texts, held messages, call questions, webhook records):
+  Settings > Data and security > Data, "Keep technical records for" (`event_retention_days`, 30 days).
+
+Contacts, notes, money, the activity list and the audit log are kept; backups keep copies for `backup_keep_days`; AgentLine
+keeps its own history.
 
 ## Call script (G6, v0.14.0)
 
@@ -606,8 +612,8 @@ there applies to calls and texts at once.
 - Wrong sign-ins count toward the same limits and fail2ban jail as the dashboard's.
 - After upgrading, refresh the connector in ChatGPT so the assistant sees `add_contacts` and the new name fields.
 - **Activity (v0.34.0+):** the worker copies one line per call, text and appointment into `crm_activity` every 15 seconds
-  and keeps it. The words stay in the usual tables and go after "Keep message text and call transcripts for"
-  (30 days); the list then shows only that it happened. Notes and follow-ups are kept until the owner deletes them.
+  and keeps it. The words go after the time set in the CRM ("Keep the words of texts and calls for",
+  3 years); the list then shows only that it happened. Notes and follow-ups are kept until the owner deletes them.
 - **No reminder arrived:** it goes out once a day from the hour set in the CRM under More > Settings (8 AM), only when something is due, by the way
   set for approvals. A follow-up added for today after that hour isn't texted; it is on the Today screen.
 - **Merged the wrong two people:** the second one is archived, not deleted. Take its numbers off the first person in the
