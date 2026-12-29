@@ -281,6 +281,10 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
     if kind == "question" and private:  # nothing private on an anonymous call, not even with approval
         raise CallRefused("private_detail", "a quick question carries none of {owner}'s private details: "
                           + "; ".join(private) + ". Leave it out")
+    from . import money
+    if not owner and not (contact and contact["is_owner"]) and money.mentions(db, cfg, purpose + "\n" + brief, voice=True):
+        raise CallRefused("money", "the phone voice is never told what a client owes or paid: leave amounts, balances and "
+                                   "overdue payments out, or let {owner} call")
     now = int(time.time())
     busy = db.one("SELECT id, status FROM outgoing_calls WHERE to_number=? AND (status IN ('held','approved','retry_wait') OR "
                   "(status IN ('dialling','in_call') AND updated_at>?)) ORDER BY id DESC",

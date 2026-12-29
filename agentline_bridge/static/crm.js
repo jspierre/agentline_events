@@ -138,13 +138,18 @@
       });
       return;
     }
-    if (f.method === "post") {
+    if (f.getAttribute("method") === "post") {                             // f.method can be a field with that name
       leaving = true;
       setTimeout(() => $$("button", f).forEach(b => { b.disabled = true; }));   // no double taps
     }
   });
   addEventListener("pageshow", e => { if (e.persisted) leaving = false; if (e.persisted) $$("button:disabled").forEach(b => { b.disabled = false; }); });
   $$("[data-auto]").forEach(r => r.addEventListener("change", () => r.form.requestSubmit()));
+
+  for (const b of $$("[data-fill]")) {                                     // "All of it": the whole balance
+    b.hidden = false;
+    b.onclick = () => { const i = b.form.elements.amount; i.value = b.dataset.fill; i.dispatchEvent(new Event("input", {bubbles: true})); };
+  }
 
   // A short message above the menu that goes away by itself.
   let toastTimer;

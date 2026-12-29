@@ -616,3 +616,9 @@ there applies to calls and texts at once.
   and the website's shows an empty page on a phone (tried 2026-12-28). On a computer Call opens voice.google.com. Google doesn't document the links, so they may stop working one
   day. Set it back to "No" for the phone's own apps.
 - After upgrading to v0.34.0, refresh the connector in ChatGPT again: there are five new tools.
+- **Money (v0.35.0+):** kept in `crm_money`, every change in `crm_money_changes`; both are in the daily backup and are never
+  cleaned up. A wrong entry is voided in the CRM and can be counted again from the "voided" list on that person's Money page.
+- **The assistant can't see money:** CRM > More > Settings, "May ... see clients' money?", then refresh the connector in ChatGPT.
+- **The assistant's texts suddenly wait for approval ("mentions money"):** that comes with letting it see money. It looks for
+  words such as owe, balance, overdue, invoice and payment, and for dollar amounts that match something recorded. Other
+  prices go through.

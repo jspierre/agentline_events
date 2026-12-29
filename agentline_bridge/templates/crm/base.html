@@ -16,6 +16,7 @@
 <a href="{{ url_for('crm.today') }}"{% if tab=='today' %} aria-current="page"{% endif %}>{{ icon('today') }}Today</a>
 <a href="{{ url_for('crm.people') }}"{% if tab=='people' %} aria-current="page"{% endif %}>{{ icon('people') }}People</a>
 <a href="{{ url_for('crm.person_new') }}"{% if tab=='add' %} aria-current="page"{% endif %} class="plus">{{ icon('add') }}Add</a>
+<a href="{{ url_for('crm.money_page') }}"{% if tab=='money' %} aria-current="page"{% endif %}>{{ icon('money') }}Money</a>
 <a href="{{ url_for('crm.me') }}"{% if tab=='me' %} aria-current="page"{% endif %}>{{ icon('me') }}More</a>
 </nav>{% endif %}
 <div id="toast" role="status"></div>

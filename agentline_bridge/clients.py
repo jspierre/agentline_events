@@ -317,9 +317,10 @@ def _transcript(db: Database, cfg: Config, name: str, event_id) -> tuple[str | N
     return d.get("summary") if isinstance(d.get("summary"), str) else None, turns
 
 
-def activity(db: Database, cfg: Config, c: dict, limit: int = 30, words: bool = True) -> list[dict]:
+def activity(db: Database, cfg: Config, c: dict, limit: int = 30, words: bool = True, money: bool = True) -> list[dict]:
     """Everything with this person, newest first: calls, texts, appointments, notes, finished follow-ups.
-    words=False leaves out what was said (someone whose texts the assistant may not read)."""
+    words=False leaves out what was said (someone whose texts the assistant may not read); money=False leaves out what
+    they owe and paid."""
     numbers = [p["value"] for p in c["phones"]]
     either = f" OR (contact_id IS NULL AND number IN ({','.join('?' * len(numbers))}))" if numbers else ""
     out = []
@@ -349,6 +350,11 @@ def activity(db: Database, cfg: Config, c: dict, limit: int = 30, words: bool = 
     out += [{"type": "done", "kind": "done", "at": f["done_at"], "text": f["what"], "id": f["id"], "by": f["done_by"]}
             for f in db.query("SELECT * FROM crm_followups WHERE contact_id=? AND done_at IS NOT NULL AND removed_at IS "
                               "NULL ORDER BY done_at DESC LIMIT ?", (c["id"], limit))]
+    if money:
+        out += [{"type": "money", "kind": m["kind"], "at": m["created_at"], "text": None, "title": m["what"], "id": m["id"],
+                 "by": m["created_by"], "cents": m["cents"], "day": m["day"]}
+                for m in db.query("SELECT * FROM crm_money WHERE contact_id=? AND voided_at IS NULL ORDER BY created_at DESC LIMIT ?",
+                                  (c["id"], limit))]
     return sorted(out, key=lambda a: -a["at"])[:limit]
 
 
@@ -442,7 +448,7 @@ def merged_fields(keep: dict, other: dict) -> tuple[dict, list[str]]:
     return {k: v for k, v in out.items() if v != keep.get(k)}, spill
 
 
-MOVE = ("crm_notes", "crm_followups", "crm_activity", "outgoing_calls", "held_messages", "sms_outbox")
+MOVE = ("crm_money", "crm_notes", "crm_followups", "crm_activity", "outgoing_calls", "held_messages", "sms_outbox")
 
 
 def merge(db: Database, cfg: Config, keep_id: str, other_id: str, actor: str) -> dict:

@@ -609,6 +609,9 @@ def check_answer(db: Database, cfg: Config, row, text: str) -> list[str]:
         allowed = cfg.call_question_private and contact and (contact["may_share_private"] or contact["is_owner"])
         if not allowed:
             why.append("contains {owner}'s private detail: " + ", ".join(held))
+    from . import money
+    if not (contact and contact["is_owner"]) and money.mentions(db, cfg, text, voice=True):
+        why.append("mentions what a client owes or paid, which the phone voice never says; offer that {owner} gets back to them")
     from .scheduling import open_to
     if cfg.trust_hold_outgoing and (not contact or contact["trust_level"] in outgoing.LOW_TRUST) \
             and not (contact and contact["is_owner"]) and not open_to(cfg, contact):

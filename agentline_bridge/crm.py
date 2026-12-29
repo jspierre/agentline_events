@@ -25,7 +25,7 @@ from flask import (Blueprint, abort, after_this_request, current_app, flash, g, 
                    render_template, request, session, url_for)
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from . import __version__, auth, clients, gatekeeper, incoming, outgoing, passkeys, tidy
+from . import __version__, auth, clients, gatekeeper, incoming, money, outgoing, passkeys, tidy
 from . import contacts as C
 from . import outgoing_calls as OC
 
@@ -117,7 +117,7 @@ def when_exact(ts) -> str:
 
 
 for _f, _n in ((tel_link, "tel_link"), (length_of, "length_of"), (when_exact, "when_exact"),
-               (lambda d: clients.due_words(d, _ctx()[0]), "due"), (nice_phone, "nice_phone"), (nice_name, "nice_name"), (when, "when"), (initials, "initials"),
+               (money.dollars, "usd"), (lambda d: clients.due_words(d, _ctx()[0]), "due"), (nice_phone, "nice_phone"), (nice_name, "nice_name"), (when, "when"), (initials, "initials"),
                (one_line, "one_line"), (lambda c: sum(map(ord, c.get("id") or "x")) % 6, "tone"),
                (lambda a: "https://www.google.com/maps/search/?api=1&query=" + quote_plus(one_line(a)), "maps")):
     crm_bp.add_app_template_filter(_f, _n)
@@ -445,7 +445,7 @@ def today(user):
         "ORDER BY COALESCE(last_conversation_at, created_at) DESC LIMIT 6", (False,))]
     todo, t = clients.follow_ups(db), clients.today(cfg).isoformat()
     later = [f for f in todo if f["due"] > t]
-    return page("today.html", tab="today", due=[f for f in todo if f["due"] <= t], later=len(later),
+    return page("today.html", tab="today", money=money.overview(db, cfg), due=[f for f in todo if f["due"] <= t], later=len(later),
                 next_up=later[0] if later else None, dates=clients.coming_dates(db, cfg),
                 doubles=len(clients.possible_duplicates(db)), people=people, texts=w["texts_waiting"], calls=w["calls_waiting"],
                 flagged=flagged, recent=recent, unknown=unknown_callers(db, cfg),
@@ -705,7 +705,7 @@ def person(user, contact_id):
     return page("person.html", tab="people", c=c, reach=reach_of(c), call=C.call_name(c),
                 items=items[:SHOWN], more_items=len(items) > SHOWN, pinned=pinned,
                 follow_ups=clients.follow_ups(db, c["id"]), colleagues=_colleagues(db, c), can_voice=_can_voice(cfg, c),
-                copy_text=google_voice(c),
+                copy_text=google_voice(c), account=money.account(db, cfg, c["id"]),
                 typed=typed if typed and typed.get("id") == c["id"] else None,
                 waiting=_approval_view(db, c["id"])["approval"], address_date=C.format_us_date)
 
@@ -846,6 +846,105 @@ def follow_up_action(user, fid, action):
     flash({"done": "Done.", "undo": "Back on your list.", "remove": "Follow-up deleted."}[action])
     here = {url_for("crm.today"): "crm.today", url_for("crm.follow_up_list"): "crm.follow_up_list"}.get(request.args.get("back"))
     return redirect(url_for(here) if here else url_for("crm.person", contact_id=f["contact_id"]))
+
+
+# --- money (v0.35.0) -----------------------------------------------------------------------------------------
+
+@crm_bp.get("/money")
+@signed_in
+def money_page(user):
+    cfg, db = _ctx()
+    return page("money.html", tab="money", m=money.overview(db, cfg), methods=money.METHODS, years=money.years(db))
+
+
+@crm_bp.get("/money/export")
+@signed_in
+def money_export(user):
+    cfg, db = _ctx()
+    year = request.args.get("year") or None
+    if year and not re.fullmatch(r"20\d\d", year):
+        abort(404)
+    auth.audit(db, user["username"], "crm.money_export", {"year": year or "all"}, _ip())
+    resp = make_response(money.export(db, cfg, year))
+    resp.headers["Content-Type"] = "text/csv; charset=utf-8"
+    resp.headers["Content-Disposition"] = f'attachment; filename="money-{year or "all"}.csv"'
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@crm_bp.get("/people/<contact_id>/money")
+@signed_in
+def account(user, contact_id):
+    cfg, db = _ctx()
+    c = _find(contact_id)
+    if c["merged_into"]:
+        return redirect(url_for("crm.account", contact_id=c["merged_into"]))
+    if c["is_owner"]:
+        abort(404)
+    rows = money.entries(db, c["id"])
+    return page("account.html", tab="money", c=c, a=money.account(db, cfg, c["id"]), rows=[r for r in rows if not r["voided_at"]],
+                voided=[r for r in rows if r["voided_at"]], methods=money.METHODS)
+
+
+@crm_bp.route("/people/<contact_id>/money/<any(due, paid):kind>", methods=["GET", "POST"])
+@signed_in
+def money_new(user, contact_id, kind):
+    c = _find(contact_id)
+    if c["is_owner"] or c["merged_into"]:
+        abort(404)
+    return _money_form(user, c, kind, None)
+
+
+@crm_bp.route("/money/<int:mid>", methods=["GET", "POST"])
+@signed_in
+def money_edit(user, mid):
+    e = money.entry(_ctx()[1], mid)
+    if not e:
+        abort(404)
+    return _money_form(user, _find(e["contact_id"]), e["kind"], e)
+
+
+def _money_form(user, c, kind, e):
+    cfg, db = _ctx()
+    form, error = request.form, None
+    t = clients.today(cfg)
+    if request.method == "POST":
+        fields = {k: form.get(k) for k in ("amount", "what", "day", "invoice", "method")}
+        pick = form.get("when")
+        fields["due"] = {"none": None, "today": t.isoformat(), "month": (t + timedelta(days=30)).isoformat()}.get(pick, form.get("due"))
+        try:
+            if pick == "date" and not form.get("due"):
+                raise C.ContactError("pick the date it's due")
+            if e:
+                money.change(db, cfg, e["id"], fields, "admin:" + user["username"])
+            else:
+                e = money.add(db, cfg, c["id"], kind, fields, "admin:" + user["username"], form.get("once"))
+            auth.audit(db, user["username"], "crm.money", {"id": e["id"], "contact_id": c["id"], "action": "save"}, _ip())
+            flash("Saved.")
+            return redirect(url_for("crm.account", contact_id=c["id"]))
+        except C.ContactError as x:
+            error = _sorry(x)
+    v = {"amount": money.dollars(e["cents"]).lstrip("$"), **{k: e[k] or "" for k in ("what", "day", "due", "invoice", "method")},
+         "when": "date" if e["due"] else "none"} if e else \
+        {"amount": "", "what": "", "day": t.isoformat(), "due": "", "invoice": "", "method": "", "when": "none"}
+    if request.method == "POST":
+        v = {k: form.get(k, "") for k in v}
+    return page("money_entry.html", 400 if error else 200, tab="money", c=c, e=e, kind=kind, v=v, error=error, methods=money.METHODS,
+                a=money.account(db, cfg, c["id"]), once=form.get("once") or secrets.token_hex(16),
+                changes=money.history(db, e) if e else [])
+
+
+@crm_bp.post("/money/<int:mid>/<any(void, unvoid):action>")
+@signed_in
+def money_void(user, mid, action):
+    _, db = _ctx()
+    e = money.entry(db, mid)
+    if not e:
+        abort(404)
+    money.void(db, mid, "admin:" + user["username"], action == "void")
+    auth.audit(db, user["username"], "crm.money", {"id": mid, "contact_id": e["contact_id"], "action": action}, _ip())
+    flash("Voided. It no longer counts." if action == "void" else "It counts again.")
+    return redirect(url_for("crm.account", contact_id=e["contact_id"]))
 
 
 @crm_bp.route("/people/<contact_id>/call", methods=["GET", "POST"])

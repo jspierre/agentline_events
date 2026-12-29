@@ -326,6 +326,13 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   Call and Text can open Google Voice (off, business contacts, everyone): set in the CRM. The CRM's own settings (Google Voice, reminders, fingerprint) are
   in the CRM under More > Settings since v0.34.2; only the CRM on/off switch is on the dashboard. Tools `get_activity`,
   `list_follow_ups`, `add_note`, `add_follow_up`, `update_follow_up`. There is no address checking (John, 2026-12-28).
+- v0.35.0, CRM step 3, money (`money.py`, migration 0025): amounts due, payments and the balance per person; a Money screen
+  (owed, overdue, collected this month and year, who owes most); entries are changed or voided, never deleted, with a
+  history; a spreadsheet file (CSV) per year. Payments cover the oldest amounts first. It is a record: no invoices, no
+  taking payments, no tax, and card or account numbers are refused. The assistant sees none of it unless allowed in the
+  CRM's Settings (`assistant_money`: no / look / look and add; off at first), with the tools `get_money`, `record_money` and
+  `void_money_entry` (its own entries only). While allowed, its texts that mention money wait for approval, and calls and
+  mid-call answers that would tell the phone voice what someone owes are refused.
 - Names (v0.33.0): contacts have title, first and last name, suffix, "a business, not a person", Business / Personal /
   both, what to call them (first name, Mr. Turner, or a nickname) and how the name sounds. The phone voice greets with
   that. Capitals are fixed for text typed all in lower case or all in capitals. Migration 0023 splits existing names;

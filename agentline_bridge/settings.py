@@ -441,6 +441,9 @@ SETTINGS: list[Setting] = [
     Setting("crm_google_voice", "choice", "Call and Text buttons open Google Voice",
             choices={"off": "No, use the phone's own apps", "business": "For business contacts", "everyone": "For everyone"},
             help="For the CRM buttons you tap yourself. Google Voice must be signed in on that phone."),
+    Setting("assistant_money", "choice", "{assistant} may see and record clients' money",
+            choices={"off": "No", "read": "It may look", "write": "It may look and add"},
+            help="Amounts due, payments and balances. While it may, its texts that mention money wait for approval."),
     Setting("crm_idle_h", "int", "Ask for the fingerprint again after", advanced=True, min=1, max=720, unit="hours",
             help="Hours without using the CRM on that phone."),
     Setting("admin_session_idle_s", "int", "Sign out after idle", advanced=True,
@@ -526,7 +529,7 @@ LAYOUT: list[tuple[str, list[tuple[str, list[str]]]]] = [
 
 # Changed in the CRM itself (More > Settings), where they are used, not on the dashboard (John, 2026-12-28).
 # crm_enabled stays on the dashboard: a closed CRM can't open itself.
-IN_CRM = {"crm_google_voice", "follow_up_reminders", "follow_up_reminder_hour", "crm_idle_h"}
+IN_CRM = {"crm_google_voice", "follow_up_reminders", "follow_up_reminder_hour", "crm_idle_h", "assistant_money"}
 
 
 def _apply_layout() -> None:

@@ -753,6 +753,9 @@ def dante_send(db: Database, cfg: Config, *, to: str | None, contact_id: str | N
     why = _private_block(cfg, contact, body)
     if booking_reply:  # open booking: replying to someone who just got in touch isn't held for their trust level
         why = [w for w in why if not w.startswith("goes to a contact with")]
+    from . import money
+    if not contact["is_owner"] and money.mentions(db, cfg, body):
+        why.append("mentions money")
     if why:
         outgoing.hold_text(db, cfg, contact, number, body, why)
         return {"status": "held", "contactId": contact["id"],
