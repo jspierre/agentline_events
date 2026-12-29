@@ -1,0 +1,3 @@
+{% from "crm/_ui.html" import icon with context %}
+{% macro grid(rows) %}<ul class="grid">{% for f in rows if f.mime %}<li><a href="{{ url_for('crm.file_page', fid=f.id) }}"><img src="{{ url_for('crm.file_open', fid=f.id, how='small') }}" alt="{{ f.caption or 'Photo from ' ~ (f.created_at|when) }}" loading="lazy"></a></li>{% endfor %}</ul>
+{% if rows|rejectattr('mime')|list %}<ul class="list">{% for f in rows if not f.mime %}<li><a class="row" href="{{ url_for('crm.file_page', fid=f.id) }}">{{ icon('file') }}<span class="grow"><b>{{ f.caption or f.name }}</b><br><span class="soft">{% if f.caption %}{{ f.name }} · {% endif %}{{ f.created_at|when }}</span></span></a></li>{% endfor %}</ul>{% endif %}{% endmacro %}

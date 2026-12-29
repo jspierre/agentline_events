@@ -1,0 +1,10 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% from "crm/_files.html" import grid with context %}{% block title %}Photos and files{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.job_edit', jid=j.id) if j else url_for('crm.person', contact_id=c.id) }}" aria-label="Back">{{ icon('back') }}</a><h1>{{ j.name if j else c.name|nice_name }}</h1></div>
+{% if not c.archived_at %}<form method="post" action="{{ url_for('crm.file_add', contact_id=c.id) }}" enctype="multipart/form-data" class="up" data-upload="{{ most }}"><input type="hidden" name="token" value="{{ form_token }}">{% if j %}<input type="hidden" name="job" value="{{ j.id }}">{% endif %}
+<div class="acts up-b"><label class="b main">{{ icon('camera') }}<span>Take a photo</span><input type="file" name="files" accept="image/*" capture="environment"></label>
+<label class="b">{{ icon('photo') }}<span>Choose photos</span><input type="file" name="files" accept="image/*" multiple></label>
+<label class="b">{{ icon('file') }}<span>Add a file</span><input type="file" name="files" multiple></label></div>
+<p class="soft up-say" role="status" hidden></p><button class="b wide nojs">Save</button></form>{% endif %}
+{% if rows %}{{ grid(rows) }}{% else %}<section class="card calm"><p>No photos or files yet.</p></section>{% endif %}
+<p class="soft tiny">Only you can see these. {{ assistant }} can’t open them.</p>
+{% if gone %}<details class="more"><summary>{{ gone|length }} removed</summary><p class="soft">These are deleted for good 30 days after you removed them.</p>{{ grid(gone) }}</details>{% endif %}{% endblock %}

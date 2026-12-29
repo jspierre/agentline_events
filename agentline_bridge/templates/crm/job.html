@@ -1,4 +1,4 @@
-{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Job{% endblock %}{% block body %}
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% from "crm/_files.html" import grid with context %}{% block title %}Job{% endblock %}{% block body %}
 <div class="crumb"><a class="ib" href="{{ url_for('crm.person', contact_id=c.id) }}" aria-label="Back to {{ c.name|nice_name }}">{{ icon('back') }}</a><h1>{{ 'Job' if j else 'New job' }}</h1></div>
 {% if error %}<div class="card oops" role="alert"><p>{{ error }}</p></div>{% endif %}
 {% if j and j.removed_at %}<section class="card"><p><b>{{ j.name }}</b></p><p class="soft">This job was removed.</p>{{ post(url_for('crm.job_remove', jid=j.id, action='restore'), 'Bring it back', 'wide') }}</section>
@@ -9,7 +9,8 @@
 <section class="card"><label class="f"><span>Finish by, if there is a date</span><input type="date" name="due" value="{{ v.due }}"></label>
 <label class="f"><span>Notes</span><textarea name="note" rows="3" maxlength="2000" autocapitalize="sentences">{{ v.note }}</textarea></label></section>
 <div class="save"><button class="b main wide">Save</button></div></form>
-{% if j %}{% if j.billed is not none %}<a class="card row link" href="{{ url_for('crm.money_edit', mid=j.money_id) }}">{{ icon('check') }}<span class="grow"><b>{{ j.billed|usd }} is on what they owe</b><br><span class="soft">Added from this job</span></span>{{ icon('go') }}</a>
+{% if j %}{% if files %}<h2 class="sec">Photos and files</h2>{{ grid(files) }}{% endif %}<a class="b wide gap" href="{{ url_for('crm.file_list', contact_id=c.id, job=j.id) }}">{{ icon('photo') }}Add photos or files</a>
+{% if j.billed is not none %}<a class="card row link" href="{{ url_for('crm.money_edit', mid=j.money_id) }}">{{ icon('check') }}<span class="grow"><b>{{ j.billed|usd }} is on what they owe</b><br><span class="soft">Added from this job</span></span>{{ icon('go') }}</a>
 {% else %}<a class="b wide" href="{{ url_for('crm.money_new', contact_id=c.id, kind='due', job=j.id) }}">{{ icon('money') }}Add it to what they owe</a>{% endif %}
 {{ post(url_for('crm.job_remove', jid=j.id, action='remove'), 'Remove this job', 'bad wide', 'Remove this job? It goes away from your lists. Money you recorded stays.') }}
 <h2 class="sec">History</h2><section class="card hist">{% for h in changes %}<p><b>{{ job_words[h.status] }}</b>{% if h.by_whom == 'dante' %} from {{ assistant }}{% endif %} · {{ h.at|when }}</p>{% endfor %}</section>{% endif %}{% endif %}{% endblock %}

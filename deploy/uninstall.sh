@@ -10,7 +10,7 @@
 # Removes: systemd units NAME-web and NAME-worker, fail2ban filter and jail
 # (then reloads fail2ban), the Apache proxy rules (and mod_proxy_http if the
 # install enabled it and nothing else uses it), MySQL database(s) and user,
-# /var/lib/NAME, /etc/NAME, /opt/NAME (the venv) and the system user.
+# /var/lib/NAME, the backup folder (with the CRM's photos and files), /etc/NAME, /opt/NAME (the venv) and the system user.
 # Leaves shared apt packages installed and lists the ones the install added.
 set -euo pipefail
 
@@ -104,7 +104,9 @@ if [[ $BACKUP -eq 1 && ( -d "$STATE_DIR" || -d "$ETC_DIR" ) ]]; then
     fi
     [[ -f "$ENVF" ]] && cp -p "$ENVF" "$TMP/"
     cp -p "$STATE_DIR"/agent-settings-before-*.json "$TMP/" 2>/dev/null || true
-    (umask 077; tar -C "$TMP" -czf "$OUT" .)
+    FILES_IN="$(mget backupdir | head -1)"; FILES_IN="${FILES_IN:-$STATE_DIR/backups}"  # photos and files from the CRM
+    MORE=(); [[ -d "$FILES_IN/files" ]] && MORE=(-C "$FILES_IN" files)
+    (umask 077; tar -C "$TMP" -czf "$OUT" . "${MORE[@]}")
     rm -rf "$TMP"
     echo "backup written: $OUT (contains secrets and message text; mode 0600)"
   fi
@@ -211,10 +213,10 @@ fi
 # 7. Data, configuration and virtualenv
 STORE_DIR="$(mget backupdir)"; STORE_PARENT="$(mget backupparent)"
 if [[ -n "$STORE_DIR" && -d "$STORE_DIR" && "$STORE_DIR" != "$STATE_DIR"/* ]]; then
-  if confirm "Delete the daily backups in $STORE_DIR?"; then
-    rm -rf "$STORE_DIR"; REMOVED+=("daily backups $STORE_DIR")
+  if confirm "Delete $STORE_DIR (daily backups, and the photos and files saved in the CRM)?"; then
+    rm -rf "$STORE_DIR"; REMOVED+=("daily backups, photos and files $STORE_DIR")
     [[ -n "$STORE_PARENT" ]] && rmdir "$STORE_PARENT" 2>/dev/null && REMOVED+=("empty folder $STORE_PARENT")
-  else KEPT+=("daily backups $STORE_DIR"); fi
+  else KEPT+=("daily backups, photos and files $STORE_DIR"); fi
 fi
 if [[ -d "$STATE_DIR" ]]; then
   if confirm "Delete $STATE_DIR (SQLite database if any, saved settings, manifest)?"; then

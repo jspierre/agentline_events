@@ -390,6 +390,8 @@ def activity(db: Database, cfg: Config, c: dict, limit: int = 30, words: bool = 
              "status": r["status"]}
             for r in db.query("SELECT h.*, j.name FROM crm_job_changes h JOIN crm_jobs j ON j.id=h.job_id WHERE j.contact_id=? AND "
                               "j.removed_at IS NULL AND h.at<? ORDER BY h.at DESC, h.id DESC LIMIT ?", (c["id"], before, limit))]
+    from . import files
+    out += files.activity(db, c["id"], before, limit)
     if money:
         out += [{"type": "money", "kind": m["kind"], "at": m["created_at"], "text": None, "title": m["what"], "id": m["id"],
                  "by": m["created_by"], "cents": m["cents"], "day": m["day"]}
@@ -502,7 +504,7 @@ def merged_fields(keep: dict, other: dict) -> tuple[dict, list[str]]:
     return {k: v for k, v in out.items() if v != keep.get(k)}, spill
 
 
-MOVE = ("crm_jobs", "crm_money", "crm_notes", "crm_followups", "crm_activity", "outgoing_calls", "held_messages", "sms_outbox")
+MOVE = ("crm_files", "crm_jobs", "crm_money", "crm_notes", "crm_followups", "crm_activity", "outgoing_calls", "held_messages", "sms_outbox")
 
 
 def merge(db: Database, cfg: Config, keep_id: str, other_id: str, actor: str) -> dict:
@@ -548,13 +550,17 @@ def merge(db: Database, cfg: Config, keep_id: str, other_id: str, actor: str) ->
 class ClientJobs:
     def __init__(self, cfg: Config, db: Database):
         self.cfg, self.db = cfg, db
-        self._synced = self._reminded = 0.0
+        self._synced = self._reminded = self._cleaned = 0.0
 
     def run_once(self) -> None:
         now = time.time()
         if now - self._synced >= SYNC_EVERY_S:
             sync(self.db, self.cfg, int(now - OVERLAP_S) if self._synced else 0)   # everything once, after a start
             self._synced = now
+        if now - self._cleaned >= 3600:
+            self._cleaned = now
+            from . import files
+            files.clean_up(self.db, self.cfg)
         if now - self._reminded >= REMIND_EVERY_S:
             self._reminded = now
             remind(self.db, self.cfg)

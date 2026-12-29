@@ -410,6 +410,28 @@ crm_job_changes = Table(                                     # each status a job
     Index("crm_job_changes_job", "job_id", "at"),
 )
 
+crm_files = Table(                                           # photos and files; the contents are on disk (files.py)
+    "crm_files", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32), nullable=False),
+    Column("job_id", Integer),
+    Column("disk_name", String(48), nullable=False),          # its random name on disk
+    Column("name", String(200), nullable=False),           # what it was called on the phone
+    Column("mime", String(40)),                            # image/...: a photo that can be shown; empty: download only
+    Column("size", Ts, nullable=False),
+    Column("thumb", Boolean, nullable=False),
+    Column("caption", String(200)),
+    Column("once", String(32)),
+    Column("created_at", Ts, nullable=False),
+    Column("created_by", String(80), nullable=False),
+    Column("removed_at", Ts),
+    UniqueConstraint("disk_name", name="crm_files_disk_name"),
+    UniqueConstraint("once", name="crm_files_once"),
+    Index("crm_files_contact", "contact_id", "created_at"),
+    Index("crm_files_job", "job_id"),
+    Index("crm_files_removed", "removed_at"),
+)
+
 crm_fields = Table(                                          # names of the owner's own fields, slots 1 to 5
     "crm_fields", metadata,
     Column("slot", Integer, primary_key=True, autoincrement=False),

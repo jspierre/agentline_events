@@ -21,11 +21,11 @@ from functools import wraps
 from urllib.parse import quote, quote_plus
 from zoneinfo import ZoneInfo
 
-from flask import (Blueprint, abort, after_this_request, current_app, flash, g, jsonify, make_response, redirect,
+from flask import (Blueprint, abort, after_this_request, send_file, current_app, flash, g, jsonify, make_response, redirect,
                    render_template, request, session, url_for)
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from . import __version__, auth, clients, gatekeeper, incoming, jobs, money, outgoing, passkeys, tidy
+from . import __version__, auth, clients, files, gatekeeper, incoming, jobs, money, outgoing, passkeys, tidy
 from . import contacts as C
 from . import outgoing_calls as OC
 
@@ -194,6 +194,8 @@ def _guard():
     if not _ctx()[0].crm_enabled:
         abort(404)
     if request.method == "POST":
+        if request.endpoint == "crm.file_add" and current():      # the only large request, and only from somebody signed in
+            request.max_content_length = files.REQUEST_MOST
         origin = request.headers.get("Origin")
         same = origin == request.host_url.rstrip("/") if origin else \
             request.headers.get("Sec-Fetch-Site") == "same-origin"
@@ -714,6 +716,7 @@ def person(user, contact_id):
                 follow_ups=clients.follow_ups(db, c["id"]), colleagues=_colleagues(db, c), can_voice=_can_voice(cfg, c),
                 copy_text=google_voice(c), account=money.account(db, cfg, c["id"]),
                 asked=asked, jobs=jobs.listed(db, c["id"]), old_jobs=jobs.listed(db, c["id"], True), own_names=C.own_names(db),
+                files=files.listed(db, c["id"], limit=4), file_count=files.count(db, c["id"]),
                 typed=typed if typed and typed.get("id") == c["id"] else None,
                 waiting=_approval_view(db, c["id"])["approval"], address_date=C.format_us_date)
 
@@ -1012,7 +1015,7 @@ def _job_form(user, c, j):
     v = {k: form.get(k, "") for k in keys} if error else \
         {**{k: j[k] or "" for k in ("name", "status", "due", "note")}, "amount": money.dollars(j["cents"]).lstrip("$") if j["cents"] else ""} \
         if j else {**dict.fromkeys(keys, ""), "status": "quoted"}
-    return page("job.html", 400 if error else 200, tab="people", c=c, j=j, v=v, error=error, once=form.get("once") or secrets.token_hex(16),
+    return page("job.html", 400 if error else 200, tab="people", c=c, j=j, v=v, files=files.listed(db, c["id"], j["id"]) if j else [], error=error, once=form.get("once") or secrets.token_hex(16),
                 changes=jobs.history(db, j["id"]) if j else [])
 
 
@@ -1048,6 +1051,100 @@ def job_remove(user, jid, action):
     auth.audit(db, user["username"], "crm.job", {"id": jid, "contact_id": j["contact_id"], "action": action}, _ip())
     flash("Removed." if action == "remove" else "It's back.")
     return redirect(url_for("crm.person", contact_id=j["contact_id"]))
+
+
+# --- photos and files (v0.39.0) -------------------------------------------------------------------------------
+
+@crm_bp.get("/people/<contact_id>/files")
+@signed_in
+def file_list(user, contact_id):
+    _, db = _ctx()
+    c = _find(contact_id)
+    if c["merged_into"]:
+        return redirect(url_for("crm.file_list", contact_id=c["merged_into"]))
+    j = jobs.get(db, request.args.get("job", 0, type=int))
+    j = j if j and j["contact_id"] == c["id"] and not j["removed_at"] else None
+    return page("files.html", tab="people", c=c, j=j, rows=files.listed(db, c["id"], j["id"] if j else None), most=files.MOST,
+                gone=[] if j else files.listed(db, c["id"], removed=True))
+
+
+@crm_bp.post("/people/<contact_id>/files")
+@signed_in
+def file_add(user, contact_id):
+    """The page's script sends one at a time and wants JSON; without it the form sends them together."""
+    cfg, db = _ctx()
+    c, form, quiet = _find(contact_id), request.form, request.form.get("js") == "1"
+    got = [f for f in request.files.getlist("files") if f.filename]
+    saved, error = 0, None if got else "Choose a photo or file first."
+    try:
+        for f in got:
+            files.add(db, cfg, c["id"], f.stream, f.filename, "admin:" + user["username"], job_id=form.get("job", type=int),
+                      thumb=request.files.get("thumb") if quiet else None, once=form.get("once") if quiet else None)
+            saved += 1
+    except C.ContactError as e:
+        error = _sorry(e)
+    except OSError:
+        log.exception("saving an upload failed")
+        error = "The file couldn't be saved. Please try again."
+    if saved:
+        auth.audit(db, user["username"], "crm.file", {"contact_id": c["id"], "action": "add", "count": saved}, _ip())
+    if quiet:
+        return jsonify(ok=not error, error=error), (400 if error else 200)
+    flash(error or "Saved.")
+    return redirect(url_for("crm.file_list", contact_id=c["id"], job=form.get("job") or None))
+
+
+def _file(fid) -> dict:
+    f = files.get(_ctx()[1], fid)
+    if not f:
+        abort(404)
+    return f
+
+
+@crm_bp.route("/files/<int:fid>", methods=["GET", "POST"])
+@signed_in
+def file_page(user, fid):
+    _, db = _ctx()
+    f, error = _file(fid), None
+    if request.method == "POST":
+        try:
+            files.change(db, fid, request.form.get("caption"), request.form.get("job", type=int))
+            flash("Saved.")
+            return redirect(url_for("crm.file_page", fid=fid))
+        except C.ContactError as e:
+            error = _sorry(e)
+    newer, older = files.beside(db, f)
+    return page("file.html", 400 if error else 200, tab="people", f=f, error=error, newer=newer, older=older,
+                jobs=jobs.listed(db, f["contact_id"]) + jobs.listed(db, f["contact_id"], True))
+
+
+@crm_bp.get("/files/<int:fid>/<any(show, small, download):how>")
+@signed_in
+def file_open(user, fid, how):
+    cfg, _ = _ctx()
+    f = _file(fid)
+    if how != "download" and not f["mime"]:
+        abort(404)
+    small = how == "small" and f["thumb"]
+    try:
+        resp = send_file(files.path(cfg, f, small), mimetype="image/jpeg" if small else (f["mime"] if how != "download" else None) or
+                         "application/octet-stream", as_attachment=how == "download", download_name=f["name"], max_age=0)
+    except FileNotFoundError:
+        log.error("crm file %s is missing on disk", fid)
+        abort(404)
+    resp.headers["Cache-Control"] = "no-store"         # nothing of a client stays on the phone
+    return resp
+
+
+@crm_bp.post("/files/<int:fid>/<any(remove, restore):action>")
+@signed_in
+def file_remove(user, fid, action):
+    _, db = _ctx()
+    f = _file(fid)
+    files.remove(db, fid, action == "remove")
+    auth.audit(db, user["username"], "crm.file", {"id": fid, "contact_id": f["contact_id"], "action": action}, _ip())
+    flash("Removed. You can bring it back for 30 days." if action == "remove" else "It's back.")
+    return redirect(url_for("crm.file_list", contact_id=f["contact_id"]))
 
 
 @crm_bp.route("/fields", methods=["GET", "POST"])

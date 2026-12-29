@@ -150,6 +150,8 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
 
     @app.errorhandler(413)
     def too_large(_):
+        if request.path.startswith("/crm/") and cfg.crm_enabled:
+            return jsonify(error="That is too large. One file can be up to 25 MB."), 413
         return jsonify(error="too large"), 413
 
     @app.errorhandler(404)

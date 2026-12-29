@@ -1,0 +1,14 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}{{ 'Photo' if f.mime else 'File' }}{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.file_list', contact_id=f.contact_id) }}" aria-label="Back to all photos and files">{{ icon('back') }}</a><h1>{{ f.who|nice_name }}</h1></div>
+{% if error %}<div class="card oops" role="alert"><p>{{ error }}</p></div>{% endif %}
+{% if f.mime %}<a class="photo" href="{{ url_for('crm.file_open', fid=f.id, how='show') }}"><img src="{{ url_for('crm.file_open', fid=f.id, how='show') }}" alt="{{ f.caption or 'Photo' }}"></a>
+{% if newer or older %}<div class="acts two-b">{% if newer %}<a class="b" href="{{ url_for('crm.file_page', fid=newer) }}">{{ icon('back') }}Newer</a>{% endif %}{% if older %}<a class="b" href="{{ url_for('crm.file_page', fid=older) }}">Older{{ icon('go') }}</a>{% endif %}</div>{% endif %}
+{% else %}<section class="card row">{{ icon('file') }}<span class="grow"><b>{{ f.name }}</b><br><span class="soft">{{ f.size|filesizeformat }}</span></span></section>{% endif %}
+<p class="soft tiny">Added {{ f.created_at|when }}</p>
+{% if f.removed_at %}<section class="card ask"><p>You removed this. It is deleted for good 30 days after that.</p>{{ post(url_for('crm.file_remove', fid=f.id, action='restore'), 'Bring it back', 'main wide') }}</section>
+{% else %}<form method="post" data-guard{% if error %} data-unsaved{% endif %}><input type="hidden" name="token" value="{{ form_token }}"><section class="card">
+<label class="f"><span>What is it?</span><input type="text" name="caption" value="{{ f.caption or '' }}" maxlength="200" autocomplete="off" autocapitalize="sentences" placeholder="Such as: table before sanding"></label>
+{% if jobs %}<label class="f"><span>Part of a job?</span><select name="job"><option value="">No</option>{% for j in jobs %}<option value="{{ j.id }}"{% if f.job_id == j.id %} selected{% endif %}>{{ j.name }}</option>{% endfor %}</select></label>{% endif %}
+<button class="b main wide">Save</button></section></form>
+<a class="b wide" href="{{ url_for('crm.file_open', fid=f.id, how='download') }}" download>Download</a>
+{{ post(url_for('crm.file_remove', fid=f.id, action='remove'), 'Remove', 'bad wide', 'Remove this ' ~ ('photo' if f.mime else 'file') ~ '? You can bring it back for 30 days.') }}{% endif %}{% endblock %}

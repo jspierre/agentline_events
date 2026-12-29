@@ -489,6 +489,17 @@ Settings > Texts (Sending texts, Quiet hours, Loop protection, Links in texts). 
   John's list (subdomains included).
 - The OWNER contact is exempt from all but the shortener rule.
 
+## Photos and files (v0.39.0)
+
+In `<backup folder>/files` (normally `/var/www/<site>/backups/<instance>/files`), under random names, readable only by the service
+user. The table `crm_files` says what each one is. The gateway's daily backup has that table but **not the files**: the
+server's nightly backup of `/var/www` has them. To move or restore a gateway, copy the `files` folder too, owned by the service
+user. The uninstaller puts them in its final backup and asks before deleting them.
+
+One file can be 25 MB, a person can have 1,000, and uploads stop when less than 2 GB of disk is free. The phone makes photos
+smaller (2400 pixels, about 1 MB) and leaves out the place they were taken. A removed file can be brought back for 30 days, then the
+worker deletes it.
+
 ## Retention
 
 Two times since v0.36.0:

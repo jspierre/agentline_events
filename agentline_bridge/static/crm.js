@@ -161,6 +161,63 @@
     b.onclick = () => { const i = b.form.elements.amount; i.value = b.dataset.fill; i.dispatchEvent(new Event("input", {bubbles: true})); };
   }
 
+  // --- photos and files: made smaller here, then sent one at a time ----------------------------------------
+  // Drawing a photo again also leaves out what the camera wrote in it, such as the place it was taken.
+  const drawn = async (bmp, most, quality) => {
+    const k = Math.min(1, most / Math.max(bmp.width, bmp.height)), cv = document.createElement("canvas"), x = cv.getContext("2d");
+    cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
+    x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(bmp, 0, 0, cv.width, cv.height);
+    const b = await new Promise(r => cv.toBlob(r, "image/jpeg", quality));
+    cv.width = cv.height = 0;
+    return b;
+  };
+  const shrink = async f => {
+    if (!/^image\/(?!gif|svg)/.test(f.type)) return {file: f, name: f.name};
+    try {
+      const bmp = await createImageBitmap(f, {imageOrientation: "from-image"});
+      const file = await drawn(bmp, 2400, .85), thumb = await drawn(bmp, 420, .72);
+      bmp.close();
+      if (file && thumb) return {file, thumb, name: f.name.replace(/\.[^.]*$/, "") + ".jpg"};
+    } catch { /* a kind of photo this browser can't read: sent as it is */ }
+    return {file: f, name: f.name};
+  };
+  const up = $("[data-upload]");
+  if (up) {
+    const say = $(".up-say", up), inputs = $$("input[type=file]", up), once = new Map();
+    const words = t => { say.hidden = !t; say.textContent = t; };
+    const sendOne = async f => {
+      const s = await shrink(f), d = new FormData();
+      if (s.file.size > +up.dataset.upload) throw new Error(`${f.name} is larger than 25 MB.`);
+      if (!once.has(f)) once.set(f, toText(crypto.getRandomValues(new Uint8Array(18))));
+      d.set("token", up.elements.token.value); d.set("js", "1"); d.set("once", once.get(f));
+      if (up.elements.job) d.set("job", up.elements.job.value);
+      if (s.thumb) d.set("thumb", s.thumb, "t.jpg");
+      d.set("files", s.file, s.name);
+      let r;
+      for (let go = 0; ; go++) {
+        try { r = await fetch(up.action, {method: "POST", body: d}); break; }
+        catch { if (go) throw new Error("No connection. Please try again."); await new Promise(w => setTimeout(w, 1500)); }
+      }
+      const j = await r.json().catch(() => null);                          // a page instead: signed out
+      if (!j) throw new Error("Please open the CRM again and sign in.");
+      if (!r.ok) throw new Error(j.error || "Something went wrong. Please try again.");
+    };
+    inputs.forEach(i => i.addEventListener("change", async () => {
+      const all = [...i.files]; let n = 0;
+      if (!all.length) return;
+      up.classList.add("busy"); inputs.forEach(x => { x.disabled = true; });
+      try {
+        for (const f of all) { words(all.length > 1 ? `Saving ${n + 1} of ${all.length}…` : "Saving…"); await sendOne(f); n++; }
+        location.reload();
+      } catch (e) {
+        words(`${e.message} ${n ? `${n} of ${all.length} saved.` : ""}`);
+        const rest = document.createElement("button");                     // the ones that are left, without choosing them again
+        rest.type = "button"; rest.className = "b wide"; rest.textContent = n ? "Show what was saved" : "Close";
+        rest.onclick = () => location.reload(); say.after(rest);
+      }
+    }));
+  }
+
   // A short message above the menu that goes away by itself.
   let toastTimer;
   const toast = text => {
