@@ -40,6 +40,9 @@ class Base(CrmBase):
 
 
 class Labels(Base):
+    def test_more_details_open_when_adding(self):
+        self.assertIn('<details class="more" open><summary>More details', self.text("/crm/people/new"))
+
     def test_saved_shown_and_filtered(self):
         bo = self.add("Bo Reed", "+15045550112", stage="lead", tags=["VIP", "Café"])
         r = self.post(f"/crm/people/{self.al['id']}/edit", first_name="Al", last_name="Turner", phone0="5045550111", is_business="1",

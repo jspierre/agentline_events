@@ -336,6 +336,7 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   outgoing calls, private details, appointments, automatic contacts) refuses and says where to allow it, so changing a
   setting needs no connector refresh. Upgrades that add tools still do. While allowed, its texts that mention money wait for approval, and calls and
   mid-call answers that would tell the phone voice what someone owes are refused.
+- v0.39.1: "More details" is open when adding someone in the CRM; it can still be collapsed.
 - v0.39.0: photos and files in the CRM, for a person or one of their jobs. They are in `files/` inside the backup folder (outside
   the web root), not in the gateway's daily backup: see OPERATIONS.md, "Photos and files".
 - v0.38.0: saving a job as Done asks whether to add it to what they owe; changing it from Done asks whether to take it off. The

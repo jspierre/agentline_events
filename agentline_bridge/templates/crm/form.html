@@ -18,7 +18,7 @@
 <label><input type="radio" name="call_style" value="custom"{% if c.call_style == 'custom' %} checked{% endif %}><span data-say="custom">Something else</span></label>
 <div class="sub" data-for="custom">{{ field('nickname', 'Call them', c.nickname, 80, 'Such as a nickname.', 'autocapitalize="words"') }}</div></fieldset></section>
 {% if not cid %}<section class="card">{% include "crm/_reach.html" %}</section>{% endif %}
-<details class="more"{% if error or cid %} open{% endif %}><summary>More details</summary>
+<details class="more" open><summary>More details</summary>
 <section class="card"><h2>Phone and email</h2>
 {% for r in c.phone_rows[1:] %}<label class="f{{ ' spare' if not r.value }}" data-group="phone"><span>Another phone</span><span class="with"><input type="tel" name="phone{{ loop.index }}" value="{{ r.value }}" autocomplete="off" inputmode="tel">{{ pick('phone' ~ loop.index ~ '_label', labels.phone, r.label) }}</span></label>{% endfor %}
 <button type="button" class="b add" data-add="phone" hidden>+ Another phone</button>
