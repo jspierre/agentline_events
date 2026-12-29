@@ -45,6 +45,32 @@ def subscription_id(principal: str, url: str, name: str, args_canonical: str) ->
     return "sub_" + h[:32]
 
 
+def renew_leases(db: Database, sub_id: str | None = None) -> int:
+    """The assistant used the connection (or took a delivery, for one sub_id): its leases start again, each for the
+    length it was granted (John, 2026-12-29: ChatGPT doesn't renew them itself, so they ended without it knowing).
+
+    Only the newest subscription for each event and filter is renewed. ChatGPT often subscribes again at a new
+    address without ending the old one; that one must still lapse, or each event would wake it twice. A lease that
+    has already ended isn't brought back."""
+    now, seen, n = int(time.time()), set(), 0
+    for r in db.query("SELECT id, name, arguments_json, refreshed_at, expires_at FROM subscriptions WHERE status='active' "
+                      "AND expires_at IS NOT NULL AND expires_at>? ORDER BY refreshed_at DESC, created_at DESC", (now,)):
+        # agentId can only be this gateway's own agent, so with or without it is the same subscription.
+        kind = (r["name"], ev.canonical_json({k: v for k, v in json.loads(r["arguments_json"]).items() if k != "agentId"}))
+        if kind in seen:
+            continue
+        seen.add(kind)
+        length = r["expires_at"] - r["refreshed_at"]
+        if (sub_id and r["id"] != sub_id) or now - r["refreshed_at"] < min(3600, length // 10):
+            continue                                     # renewed within the hour: no need to write it again
+        n += db.execute("UPDATE subscriptions SET refreshed_at=?, expires_at=? WHERE id=? AND status='active' "
+                        "AND refreshed_at=? AND expires_at=?",
+                        (now, now + length, r["id"], r["refreshed_at"], r["expires_at"])).rowcount
+    if n:
+        log.info("subscription leases renewed: %d", n)
+    return n
+
+
 class SubscriptionManager:
     def __init__(self, cfg: Config, db: Database, transport: SafeTransport):
         self.cfg, self.db, self.transport = cfg, db, transport

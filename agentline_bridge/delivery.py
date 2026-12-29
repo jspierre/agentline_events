@@ -19,7 +19,7 @@ from .config import Config
 from .db import Database
 from .logutil import url_host
 from .netguard import CallbackRejected, SafeTransport
-from .subscriptions import iso
+from .subscriptions import iso, renew_leases
 
 log = logging.getLogger("bridge")
 
@@ -143,6 +143,10 @@ class DeliveryWorker:
                           "WHERE id=?", (now, sub["id"]))
             log.info("delivered event=%s sub=%s status=%s attempt=%d ms=%d",
                      d["event_id"], sub["id"], status_code, attempts, ms)
+            try:
+                renew_leases(self.db, sub["id"])         # ChatGPT took it, so this connection is alive
+            except Exception:
+                log.exception("renewing a subscription lease failed")
             return "delivered"
         err = err or f"http_{status_code}"
         permanent = status_code in NO_RETRY_STATUSES or attempts >= self.cfg.max_attempts

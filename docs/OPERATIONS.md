@@ -241,6 +241,10 @@ text or call whatever their status or whether they're in the contacts, unless bl
   subscription or an outgoing call has ever existed. Default lease (subscription_default_ttl_s, config and
   bridge.env.example) is now 30 days; both gateways' saved setting set to 2592000. If ChatGPT passes its own
   ttlMs, that still wins (up to subscription_max_ttl_s).
+- v0.39.2 (2026-12-29): ChatGPT doesn't renew its subscriptions before refreshBefore, so a lease now starts again, for the length it
+  was granted, on every request the assistant makes and every delivery it accepts (written at most once an hour). Only the newest
+  subscription per event and filter: ChatGPT often subscribes again at a new address without ending the old one, which must still
+  lapse or it is woken twice. An ended lease isn't revived; the no-subscription alerts still cover that.
 
 ## Outgoing calls (v0.17.0+)
 

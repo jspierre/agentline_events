@@ -15,7 +15,7 @@ from . import events as ev
 from .config import Config
 from .db import Database
 from .scheduling import enabled as scheduling_enabled
-from .subscriptions import RpcError, SubscriptionManager, iso
+from .subscriptions import RpcError, SubscriptionManager, iso, renew_leases
 
 log = logging.getLogger("bridge")
 
@@ -545,6 +545,8 @@ class McpHandler:
             if fn is None:
                 return _err(mid, -32601, f"Method not found: {method}")
             log.info("mcp %s", method)
+            if not method.startswith("events/"):
+                self._touch()
             return {"jsonrpc": "2.0", "id": mid, "result": fn(params)}
         except RpcError as e:
             log.info("mcp %s -> error %s %s", method, e.code, e.message)
@@ -552,6 +554,12 @@ class McpHandler:
         except Exception:
             log.exception("mcp %s failed", method)
             return _err(mid, -32603, "Internal error")
+
+    def _touch(self) -> None:
+        try:
+            renew_leases(self.db)
+        except Exception:                                # never in the way of what was asked
+            log.exception("renewing subscription leases failed")
 
     def initialize(self, params: dict) -> dict:
         requested = params.get("protocolVersion") if isinstance(params, dict) else None
