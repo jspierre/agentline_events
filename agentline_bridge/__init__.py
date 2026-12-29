@@ -1,3 +1,3 @@
 """AgentLine MCP Events bridge: delivers AgentLine events to ChatGPT via MCP Events."""
 
-__version__ = "0.33.2"
+__version__ = "0.34.0"

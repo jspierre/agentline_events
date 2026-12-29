@@ -180,7 +180,7 @@ class DanteTools(Base):
                                                              "method": "tools/list"})["result"]["tools"]}
         self.assertIn("create_contact", names())
         S.put(self.cfg, self.db, "dante_contacts_access", "read", "test")
-        self.assertEqual(names(), {"bridge_status", "send_sms", "answer_call_question", "search_contacts", "get_contact"} | HIST)
+        self.assertEqual(names(), {"bridge_status", "send_sms", "answer_call_question", "search_contacts", "get_contact", "get_activity", "list_follow_ups"} | HIST)
         self.assertIn("error", self.mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
             "name": "create_contact", "arguments": {"name": "x"}}}))
         S.put(self.cfg, self.db, "dante_contacts_access", "off", "test")

@@ -146,6 +146,12 @@
   addEventListener("pageshow", e => { if (e.persisted) leaving = false; if (e.persisted) $$("button:disabled").forEach(b => { b.disabled = false; }); });
   $$("[data-auto]").forEach(r => r.addEventListener("change", () => r.form.requestSubmit()));
 
+  for (const a of $$("[data-open]")) a.addEventListener("click", e => {
+    e.preventDefault();
+    const f = document.getElementById(a.dataset.open);
+    if (f.classList.toggle("open")) $("textarea", f).focus();
+  });
+
   for (const b of $$("[data-add]")) {
     const spare = () => $$(`.spare[data-group=${b.dataset.add}]`);
     spare().forEach(x => { x.hidden = true; });
@@ -184,11 +190,11 @@
   }
 
   // --- search as you type --------------------------------------------------------------------------------
-  const box = $(".search input[type=search]"), results = $("#results");
+  const box = $(".search input[type=search]:not([data-plain])"), results = $("#results");
   if (box) {
     let timer, turn = 0;
     const part = async url => { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "part=1"); return r.ok && !r.redirected ? r.text() : null; };
-    box.addEventListener("input", () => {
+    box.form.addEventListener("input", () => {
       clearTimeout(timer);
       timer = setTimeout(async () => {
         const mine = ++turn, url = "?" + new URLSearchParams(new FormData(box.form));

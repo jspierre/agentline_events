@@ -59,3 +59,20 @@ details>summary{cursor:pointer;min-height:44px;padding:8px 0}
 .pick{margin-bottom:12px}
 dialog{width:min(400px,calc(100vw - 32px));padding:22px 20px 20px;border:1px solid var(--line);border-radius:24px;background:var(--card);color:var(--fg)}dialog::backdrop{background:rgba(0,0,0,.55)}dialog h2{font-size:21px;line-height:1.3}dialog p{color:var(--soft)}dialog p:empty{display:none}dialog .acts{margin-top:18px}dialog .b{flex:1 1 130px;width:auto;padding:10px 12px}
 .js .nojs{display:none}.b.add{margin:0 0 14px}.b.add:last-child{margin-bottom:0}.card>.row{margin-bottom:10px}
+
+/* clients (v0.34.0) */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.tags{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:-4px 0 16px}.tags a{text-decoration:none;padding:7px 14px;border-radius:17px}.pill.plain{background:var(--card);color:var(--soft);border:1px solid var(--line)}
+.quick a{min-width:0;overflow-wrap:normal}
+.todo{display:flex;align-items:center;gap:4px;padding:6px 14px 6px 8px}.todo>a{padding:6px 0}.todo.late .due{color:var(--bad);font-weight:600}
+.b.check{width:48px;height:48px;min-height:0;padding:0;border:0;background:none}.b.check .i{width:28px;height:28px;border:2px solid var(--soft);border-radius:50%;padding:3px;color:transparent}.b.check:active .i,.b.check:focus-visible .i{color:var(--on);background:var(--main);border-color:var(--main)}
+.two-b{margin:0 0 12px;flex-wrap:nowrap}.two-b .b{flex:1}.js .noter:not(.open){display:none}
+.pin{background:var(--warnt);border-color:transparent}.card.warn{background:var(--warnt);color:var(--warn);border-color:transparent}
+.acty{list-style:none;margin:0;padding:0}.acty li{display:flex;gap:12px;padding:12px 0}.acty li+li{border-top:1px solid var(--line)}.acty li:first-child{padding-top:0}.acty p{margin:0 0 4px}.acty+.b{margin-top:8px}
+.dot{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--bg);color:var(--soft)}.dot .i{width:19px;height:19px}.dot.note{background:var(--warnt);color:var(--warn)}.dot.done{background:var(--tint);color:var(--main)}
+.tiny-link,.b.linkish{display:inline-flex;align-items:center;min-height:44px;margin:-6px 0;padding:0 14px 0 0;font-size:15px;font-weight:600;color:var(--main);text-decoration:none;background:none;border:0;width:auto}
+.whens{display:flex;flex-wrap:wrap;gap:10px}.whens legend{width:100%}.whens>label:not(.f){flex:1 1 40%;display:flex;align-items:center;gap:10px;min-height:50px;padding:0 14px;border:1px solid var(--line);border-radius:14px;cursor:pointer}.whens label:has(:checked){background:var(--tint);border-color:var(--main)}
+.sub-date{display:none;width:100%}.whens:has([value=date]:checked) .sub-date{display:block}
+input[type=date]{width:100%;min-height:50px;padding:12px 14px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.stage{margin-top:14px}section:has([name=is_business]:not(:checked)) .stage:has(option[value=""]:checked){display:none}
+.search select{margin-top:10px}

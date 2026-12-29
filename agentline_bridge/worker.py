@@ -48,6 +48,8 @@ def run(cfg: Config) -> None:
     held_calls = HeldCallTimer(cfg, db)
     from .call_questions import CallQuestionTimer
     questions = CallQuestionTimer(cfg, db)
+    from .clients import ClientJobs
+    clients = ClientJobs(cfg, db)
     questions.start()  # own thread: a live caller must never wait behind deliveries or email
 
     def stop(signum, _frame):
@@ -86,7 +88,7 @@ def run(cfg: Config) -> None:
             except Exception:
                 log.exception("introduction refresh failed")
             last_intro = time.time()
-        for job in (backups.run_once, checker.run_once, held_calls.run_once):  # each guards its own errors
+        for job in (backups.run_once, checker.run_once, held_calls.run_once, clients.run_once):  # each guards its own errors
             try:
                 job()
             except Exception:

@@ -47,6 +47,9 @@ class Config:
     admin_session_idle_s: int = 30 * 60
     admin_session_max_s: int = 12 * 3600
     crm_enabled: bool = True                   # the phone-first app at /crm (crm.py)
+    follow_up_reminders: bool = True           # one notice in the morning with what is due (clients.py)
+    follow_up_reminder_hour: int = 8
+    crm_google_voice: str = "off"              # Call and Text buttons open Google Voice: off | business | everyone
     crm_idle_h: int = 12                       # hours unused before it asks for the fingerprint again
     login_max_failures: int = 5
     login_window_s: int = 15 * 60

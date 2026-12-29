@@ -129,7 +129,7 @@ class BridgeUnderTest:
         self.httpd.server_close()
 
 
-_RESET_ORDER = ["crm_passkeys", "crm_links", "contact_grants", "question_call_scripts", "deliveries", "events", "subscriptions", "verifications", "webhook_receipts", "call_hangups",
+_RESET_ORDER = ["crm_notes", "crm_followups", "crm_activity", "crm_not_same", "crm_passkeys", "crm_links", "contact_grants", "question_call_scripts", "deliveries", "events", "subscriptions", "verifications", "webhook_receipts", "call_hangups",
                 "login_attempts", "audit_log", "admin_users", "worker_heartbeat", "email_outbox", "settings",
                 "oauth_codes", "oauth_tokens", "oauth_clients", "contact_changes", "contact_points", "contacts",
                 "approval_requests", "held_messages", "sms_outbox", "alerts", "send_pauses", "call_scripts", "call_questions", "live_calls",

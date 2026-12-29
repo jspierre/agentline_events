@@ -319,6 +319,12 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
 - v0.33.1: in the CRM, the bottom menu and the floating Save button get out of the way while the phone's keyboard is open.
 - v0.33.2: the CRM asks "Leave without saving?" itself, only when something would be lost, also for the phone's back button;
   Block and Remove ask the same way.
+- v0.34.0, CRM step 2 (`clients.py`, migration 0024): where a client stands (Lead to Past client, Supplier, Other), the
+  owner's own labels, how they found the owner, website; dated notes with one pinned; follow-ups with one reminder a
+  morning (text or email, as set for approvals); an activity list of calls, texts and appointments; "listed twice?"
+  with merging, where the stricter permission stays; a button that has the phone voice call someone at once.
+  Setting "Call and Text buttons open Google Voice" (off, business contacts, everyone). Tools `get_activity`,
+  `list_follow_ups`, `add_note`, `add_follow_up`, `update_follow_up`. There is no address checking (John, 2026-12-28).
 - Names (v0.33.0): contacts have title, first and last name, suffix, "a business, not a person", Business / Personal /
   both, what to call them (first name, Mr. Turner, or a nickname) and how the name sounds. The phone voice greets with
   that. Capitals are fixed for text typed all in lower case or all in capitals. Migration 0023 splits existing names;

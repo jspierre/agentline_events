@@ -1,0 +1,9 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}{{ voice }} calls{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.person', contact_id=c.id) }}" aria-label="Back">{{ icon('back') }}</a><h1>{{ voice }} calls {{ call or c.name|nice_name }}</h1></div>
+{% if error %}<div class="card oops" role="alert"><p>{{ error }}</p></div>{% endif %}
+{% if late %}<div class="card warn"><p><b>It's {{ clock }}.</b> That is outside your calling hours. The call is made anyway if you tap “Call now”.</p></div>{% endif %}
+<form method="post" data-guard{% if error %} data-unsaved{% endif %}><input type="hidden" name="token" value="{{ form_token }}"><section class="card">
+<label class="f"><span>What is the call about?</span><input type="text" name="purpose" value="{{ request.form.purpose }}" maxlength="255" autocomplete="off" autocapitalize="sentences" placeholder="Such as: confirm Friday's delivery time"></label>
+<label class="f"><span>Anything {{ voice }} should ask or know</span><textarea name="brief" rows="3" maxlength="2000" autocapitalize="sentences">{{ request.form.brief }}</textarea><small>Optional. {{ voice }} may say this to them.</small></label>
+{% if c.phones|length > 1 %}<label class="f"><span>Number</span><select name="to">{% for p in c.phones %}<option value="{{ p.value }}"{% if request.form.to == p.value %} selected{% endif %}>{{ p.value|nice_phone }}{% if p.label %} ({{ p.label }}){% endif %}</option>{% endfor %}</select></label>{% endif %}</section>
+<div class="save"><button class="b main wide">{{ icon('call') }}Call now</button></div></form>{% endblock %}

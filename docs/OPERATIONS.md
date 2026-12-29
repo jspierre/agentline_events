@@ -604,3 +604,13 @@ there applies to calls and texts at once.
 - **The site address changed:** fingerprints belong to the address they were set up on. Add the phones again.
 - Wrong sign-ins count toward the same limits and fail2ban jail as the dashboard's.
 - After upgrading, refresh the connector in ChatGPT so the assistant sees `add_contacts` and the new name fields.
+- **Activity (v0.34.0+):** the worker copies one line per call, text and appointment into `crm_activity` every 15 seconds
+  and keeps it. The words stay in the usual tables and go after "Keep message text and call transcripts for"
+  (30 days); the list then shows only that it happened. Notes and follow-ups are kept until the owner deletes them.
+- **No reminder arrived:** it goes out once a day from "Send it at" (8 o'clock), only when something is due, by the way
+  set for approvals. A follow-up added for today after that hour isn't texted; it is on the Today screen.
+- **Merged the wrong two people:** the second one is archived, not deleted. Take its numbers off the first person in the
+  CRM, then restore it from the dashboard's archived contacts. Notes and activity stay with the first.
+- **Google Voice buttons:** they use voice.google.com addresses that Google doesn't document, so they may stop working one
+  day. Set the setting back to "No" for the phone's own apps.
+- After upgrading to v0.34.0, refresh the connector in ChatGPT again: there are five new tools.

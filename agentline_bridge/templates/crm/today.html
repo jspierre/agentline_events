@@ -1,4 +1,4 @@
-{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Today{% endblock %}{% block body %}
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% from "crm/_followups.html" import follow with context %}{% block title %}Today{% endblock %}{% block body %}
 <header class="top"><h1>Today</h1><p class="soft">{{ hello }}</p></header>
 {% if welcome %}<section class="card tip" id="install"><h2>You're in</h2><p>Put the CRM on your home screen so it opens like any other app.</p>
 <button class="b main" id="install-go" hidden>Add to home screen</button><p class="soft" id="install-how">In Chrome, tap the three dots at the top right, then “Add to home screen”.</p></section>{% endif %}
@@ -23,8 +23,12 @@
 {% for f in flagged %}<section class="card ask"><h3>Suspicious {{ f.kind }} from {{ f.name|nice_name }}</h3><blockquote class="pre">{{ f.body }}</blockquote>
 <p class="soft">{{ f.flags|join('; ') }}</p><div class="acts">{{ post(url_for('crm.decide', what='flagged', ref=f.id, action='release'), 'Pass on to ' ~ assistant) }}
 {{ post(url_for('crm.decide', what='flagged', ref=f.id, action='discard'), 'Throw away') }}</div></section>{% endfor %}
-{% if not n %}<section class="card calm"><p><b>All clear.</b> Nothing needs your OK.</p></section>{% endif %}
+{% if due %}<h2 class="sec">To do</h2><ul class="list">{% for f in due %}{{ follow(f, True) }}{% endfor %}</ul>{% endif %}
+{% if not n and not due %}<section class="card calm"><p><b>All clear.</b> Nothing needs you right now.</p></section>{% endif %}
+{% if later %}<a class="card row link" href="{{ url_for('crm.follow_up_list') }}"><span class="grow"><b>{{ later }} later follow-up{{ 's' if later != 1 }}</b><br><span class="soft">Next: {{ next_up.due|due }}, {{ next_up.name|nice_name }}</span></span>{{ icon('go') }}</a>{% endif %}
+{% for d in dates %}<a class="card row link" href="{{ url_for('crm.person', contact_id=d.id) }}">{{ icon('cal') }}<span class="grow"><b>{{ d.name|nice_name }}</b><br><span class="soft">{{ d.label|capitalize }}, {{ d.due|due }}</span></span></a>{% endfor %}
 {% if unchecked %}<a class="card row link" href="{{ url_for('crm.names') }}"><span class="grow"><b>Check {{ unchecked }} name{{ 's' if unchecked != 1 }}</b><br><span class="soft">Make sure first and last names are right.</span></span>{{ icon('go') }}</a>{% endif %}
+{% if doubles %}<a class="card row link" href="{{ url_for('crm.duplicates') }}"><span class="grow"><b>Listed twice?</b><br><span class="soft">{{ doubles }} possible double{{ 's' if doubles != 1 }}</span></span>{{ icon('go') }}</a>{% endif %}
 {% if unknown %}<h2 class="sec">Who is this?</h2><ul class="list">{% for u in unknown %}
 <li><a class="row" href="{{ url_for('crm.person_edit', contact_id=u.id) if u.id else url_for('crm.person_new', phone=u.phone) }}"><span class="face q" aria-hidden="true">?</span><span class="grow"><b>{{ u.phone|nice_phone }}</b><br><span class="soft">{{ u.at|when }}</span></span><span class="pill">Add name</span></a></li>{% endfor %}</ul>{% endif %}
 {% if recent %}<h2 class="sec">Recent</h2><ul class="list">{% for c in recent %}{% include "crm/_row.html" %}{% endfor %}</ul>

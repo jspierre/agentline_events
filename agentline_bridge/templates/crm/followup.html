@@ -1,0 +1,6 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% from "crm/_followups.html" import when_fields with context %}{% block title %}Follow-up{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.person', contact_id=c.id) }}" aria-label="Back">{{ icon('back') }}</a><h1>{{ 'Change follow-up' if f else 'New follow-up' }}</h1></div>
+{% if error %}<div class="card oops" role="alert"><p>{{ error }}</p></div>{% endif %}
+<form method="post" data-guard{% if error %} data-unsaved{% endif %}><input type="hidden" name="token" value="{{ form_token }}"><section class="card"><label class="f"><span>What to do for {{ c.name|nice_name }}</span><input type="text" name="what" value="{{ what }}" maxlength="200" autocomplete="off" autocapitalize="sentences" placeholder="Such as: call about the quote"{% if not f and not error %} autofocus{% endif %}></label></section>
+<section class="card">{{ when_fields(when_value, due) }}</section><div class="save"><button class="b main wide">Save</button></div></form>
+{% if f %}{{ post(url_for('crm.follow_up_action', fid=f.id, action='remove'), 'Delete this follow-up', 'bad wide', 'Delete this follow-up?') }}{% endif %}{% endblock %}

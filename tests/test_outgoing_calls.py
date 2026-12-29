@@ -178,6 +178,10 @@ class CallBase(TG.Base):
             p = mock.patch.object(target, fake, self.dial)
             p.start()
             self.addCleanup(p.stop)
+        from agentline_bridge import call_scripts
+        p = mock.patch.object(call_scripts, "agentline_call", lambda *a, **k: None)   # tests never reach AgentLine
+        p.start()
+        self.addCleanup(p.stop)
         self.balance = {"ok": True, "data": {"balance": 20.0, "plan": None, "trial": None}}
         p = mock.patch.object(billing, "account", lambda cfg, refresh=False: self.balance)
         p.start()

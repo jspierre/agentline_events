@@ -16,16 +16,17 @@ import logging
 import re
 import secrets
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
 from flask import (Blueprint, abort, after_this_request, current_app, flash, g, jsonify, make_response, redirect,
                    render_template, request, session, url_for)
+from markupsafe import Markup
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from . import __version__, auth, gatekeeper, incoming, outgoing, passkeys, tidy
+from . import __version__, auth, clients, gatekeeper, incoming, outgoing, passkeys, tidy
 from . import contacts as C
 from . import outgoing_calls as OC
 
@@ -89,7 +90,30 @@ def one_line(a: dict) -> str:
     return ", ".join(p for p in ((a.get("street") or "").replace("\n", ", "), a.get("city"), tail, a.get("country")) if p)
 
 
-for _f, _n in ((nice_phone, "nice_phone"), (nice_name, "nice_name"), (when, "when"), (initials, "initials"),
+def google_voice(c: dict) -> bool:
+    way = _ctx()[0].crm_google_voice
+    return way == "everyone" or (way == "business" and c.get("kind") in ("business", "both"))
+
+
+def tel_link(number: str, c: dict) -> str:
+    return f"https://voice.google.com/u/0/calls?a=nc,{quote_plus(number)}" if google_voice(c) else f"tel:{number}"
+
+
+def sms_link(number: str, c: dict) -> str:
+    return f"https://voice.google.com/u/0/messages?itemId=t.{quote_plus(number)}" if google_voice(c) else f"sms:{number}"
+
+
+def length_of(seconds) -> str:
+    m = round((seconds or 0) / 60)
+    return f"{m} min" if m else "under a minute"
+
+
+def when_exact(ts) -> str:
+    return datetime.fromtimestamp(int(ts), ZoneInfo(_ctx()[0].timezone)).strftime("%a, %b %-d at %-I:%M %p") if ts else ""
+
+
+for _f, _n in ((tel_link, "tel_link"), (sms_link, "sms_link"), (length_of, "length_of"), (when_exact, "when_exact"),
+               (lambda d: clients.due_words(d, _ctx()[0]), "due"), (nice_phone, "nice_phone"), (nice_name, "nice_name"), (when, "when"), (initials, "initials"),
                (one_line, "one_line"), (lambda c: sum(map(ord, c.get("id") or "x")) % 6, "tone"),
                (lambda a: "https://www.google.com/maps/search/?api=1&query=" + quote_plus(one_line(a)), "maps")):
     crm_bp.add_app_template_filter(_f, _n)
@@ -189,7 +213,8 @@ def signed_in(view):
 
 def page(template: str, status: int = 200, **kw):
     return make_response(render_template(f"crm/{template}", user=current(), form_token=form_token(),
-                                         version=__version__, kinds=KIND_LABELS, **kw), status)
+                                         version=__version__, kinds=KIND_LABELS, stages=C.STAGES, sources=C.SOURCES,
+                                         today_iso=clients.today(_ctx()[0]).isoformat(), **kw), status)
 
 
 def _challenge(resp, value: bytes):
@@ -414,7 +439,11 @@ def today(user):
     recent = [C.get(db, r["id"]) for r in db.query(
         "SELECT id FROM contacts WHERE archived_at IS NULL AND is_owner=? AND status<>'drop' AND name NOT LIKE '+%' "
         "ORDER BY COALESCE(last_conversation_at, created_at) DESC LIMIT 6", (False,))]
-    return page("today.html", tab="today", people=people, texts=w["texts_waiting"], calls=w["calls_waiting"],
+    todo, t = clients.follow_ups(db), clients.today(cfg).isoformat()
+    later = [f for f in todo if f["due"] > t]
+    return page("today.html", tab="today", due=[f for f in todo if f["due"] <= t], later=len(later),
+                next_up=later[0] if later else None, dates=clients.coming_dates(db, cfg),
+                doubles=len(clients.possible_duplicates(db)), people=people, texts=w["texts_waiting"], calls=w["calls_waiting"],
                 flagged=flagged, recent=recent, unknown=unknown_callers(db, cfg),
                 reasons={k: cfg.name(v) for k, v in PERSON_WHY.items()},
                 unchecked=db.one(f"SELECT COUNT(*) n FROM contacts WHERE {NOT_CHECKED}", (False, False))["n"],
@@ -470,11 +499,16 @@ def people(user):
     q, kind = request.args.get("q", "")[:100], request.args.get("kind", "")
     kind = kind if kind in ("business", "personal") else ""
     start = max(0, request.args.get("from", 0, type=int) or 0)
-    rows = C.search(db, q, limit=PAGE + 1, offset=start, kind=kind or None)
-    kw = dict(rows=rows[:PAGE], q=q, kind=kind, more=start + PAGE if len(rows) > PAGE else None, start=start)
+    show = request.args.get("show", "")[:60]
+    stage = show[2:] if show[:2] == "s:" and show[2:] in C.STAGES else None
+    tag = show[2:].strip() if show[:2] == "t:" else None
+    show = show if stage or tag else ""
+    rows = C.search(db, q, limit=PAGE + 1, offset=start, kind=kind or None, stage=stage, tag=tag)
+    kw = dict(rows=rows[:PAGE], q=q, kind=kind, show=show, more=start + PAGE if len(rows) > PAGE else None, start=start)
     if request.args.get("part"):
         return page("_people.html", **kw)
-    return page("people.html", tab="people", **kw)
+    used = {r["stage"] for r in db.query("SELECT DISTINCT stage FROM contacts WHERE archived_at IS NULL AND stage IS NOT NULL")}
+    return page("people.html", tab="people", used_stages=[s for s in C.STAGES if s in used], all_tags=C.all_tags(db), **kw)
 
 
 def _rows(form, kind):
@@ -498,6 +532,8 @@ def _form_data(form) -> dict:
         style = "first"
     data = {"is_company": company, "organisation": org, "call_style": style, "nickname": get("nickname"),
             "say_as": get("say_as"), "kind": "both" if len(kinds) == 2 else (kinds[0] if kinds else None),
+            "stage": get("stage") or None, "tags": [t for t in get("tags").split(",") if t.strip()],
+            "source": get("source") or None, "source_note": get("source_note"), "website": get("website"),
             "relationship": get("relationship"), "preferred_channel": form.get("preferred_channel") or "any",
             "phones": [r for r in _rows(form, "phone") if r["value"]],
             "emails": [r for r in _rows(form, "email") if r["value"]],
@@ -533,6 +569,7 @@ def _form_view(c: dict | None) -> dict:
     c["email_rows"] = pad(list(c.get("emails") or []))
     c["addr_rows"] = ((c.get("addresses") or []) + [{}])[:C.MAX_ADDRESSES]
     c["date_rows"] = ([{**d, "date": C.format_us_date(d["date"])} for d in c.get("dates") or []] + [{}])[:C.MAX_DATES]
+    c["tags_text"] = ", ".join(c.get("tags") or [])
     c["is_business"], c["is_personal"] = c.get("kind") in ("business", "both"), c.get("kind") in ("personal", "both")
     return c
 
@@ -541,8 +578,8 @@ def _posted(form) -> dict:
     """What was typed, to show again next to an error."""
     c = {k: form.get(k, "") for k in ("first_name", "last_name", "organisation", "title", "suffix", "nickname", "say_as",
                                       "call_style", "relationship", "preferred_channel", "user_notes", "voice_notes",
-                                      "instructions")}
-    c.update(phone_rows=_rows(form, "phone"), email_rows=_rows(form, "email"), keep_typed=not form.get("tidy"),
+                                      "instructions", "stage", "source", "source_note", "website")}
+    c.update(tags_text=form.get("tags", ""), phone_rows=_rows(form, "phone"), email_rows=_rows(form, "email"), keep_typed=not form.get("tidy"),
              is_business=bool(form.get("is_business")), is_personal=bool(form.get("is_personal")),
              addr_rows=[{k: form.get(f"addr{i}_{k}", "") for k in C.ADDRESS_KEYS} for i in range(C.MAX_ADDRESSES)
                         if f"addr{i}_street" in form] or [{}],
@@ -571,7 +608,7 @@ def _default_reach(cfg) -> str:
 
 def _render_form(c, *, cid=None, reach=None, error=None, same=None, status=200, back=None):
     return page("form.html", status, tab="people" if cid else "add", c=c, cid=cid, reach=reach, error=error, same=same,
-                titles=TITLES, labels=C.LABELS, max_dates=C.MAX_DATES, back=back)
+                titles=TITLES, labels=C.LABELS, all_tags=C.all_tags(_ctx()[1]), max_dates=C.MAX_DATES, back=back)
 
 
 TYPED = ("first_name", "last_name", "organisation", "nickname")
@@ -653,12 +690,226 @@ def _find(contact_id) -> dict:
 @signed_in
 def person(user, contact_id):
     from .admin import _approval_view
-    _, db = _ctx()
+    cfg, db = _ctx()
     c = _find(contact_id)
+    if c["merged_into"]:
+        return redirect(url_for("crm.person", contact_id=c["merged_into"]))
     typed = session.get("crm_typed")
+    items = clients.activity(db, cfg, c, SHOWN + 2)
+    pinned = next((n for n in clients.notes(db, c["id"]) if n["pinned"]), None)
+    items = [a for a in items if not (pinned and a["type"] == "note" and a["id"] == pinned["id"])]
     return page("person.html", tab="people", c=c, reach=reach_of(c), call=C.call_name(c),
+                items=items[:SHOWN], more_items=len(items) > SHOWN, pinned=pinned,
+                follow_ups=clients.follow_ups(db, c["id"]), colleagues=_colleagues(db, c), can_voice=_can_voice(cfg, c),
+                gv=Markup(' target="_blank" rel="noopener noreferrer"') if google_voice(c) else "",
                 typed=typed if typed and typed.get("id") == c["id"] else None,
                 waiting=_approval_view(db, c["id"])["approval"], address_date=C.format_us_date)
+
+
+SHOWN = 6                          # notes and activity on a person's page; the rest is one tap away
+
+
+def _colleagues(db, c: dict) -> list[dict]:
+    """People with the same company."""
+    name = c["name"] if c["is_company"] else c["organisation"]
+    return [dict(r) for r in db.query(
+        "SELECT id, name FROM contacts WHERE archived_at IS NULL AND id<>? AND (LOWER(organisation)=? OR (is_company=? AND "
+        "LOWER(name)=?)) ORDER BY name LIMIT 12", (c["id"], name.lower(), True, name.lower()))] if name else []
+
+
+def _can_voice(cfg, c: dict) -> bool:
+    return bool(cfg.outgoing_calls_enabled and c["phones"] and not c["archived_at"] and c["status"] == "active")
+
+
+def _sorry(e) -> str:
+    """An error made for the assistant or a form, as a sentence for the owner."""
+    msg = _ctx()[0].name(str(e))
+    return msg[:1].upper() + msg[1:] + ("" if msg.endswith((".", "!")) else ".")
+
+
+@crm_bp.get("/people/<contact_id>/activity")
+@signed_in
+def activity(user, contact_id):
+    cfg, db = _ctx()
+    c = _find(contact_id)
+    return page("activity.html", tab="people", c=c, items=clients.activity(db, cfg, c, 300), keep_days=cfg.event_retention_days)
+
+
+@crm_bp.post("/people/<contact_id>/note")
+@signed_in
+def note_new(user, contact_id):
+    _, db = _ctx()
+    c = _find(contact_id)
+    try:
+        clients.add_note(db, c["id"], request.form.get("body"), "admin:" + user["username"])
+        flash("Note saved.")
+    except C.ContactError as e:
+        flash(_sorry(e))
+    return redirect(url_for("crm.person", contact_id=c["id"]))
+
+
+def _note(note_id) -> dict:
+    n = clients.note(_ctx()[1], note_id)
+    if not n:
+        abort(404)
+    return n
+
+
+@crm_bp.route("/notes/<int:note_id>", methods=["GET", "POST"])
+@signed_in
+def note_edit(user, note_id):
+    _, db = _ctx()
+    n, error = _note(note_id), None
+    if request.method == "POST":
+        try:
+            clients.edit_note(db, note_id, request.form.get("body"))
+            if bool(request.form.get("pinned")) != n["pinned"]:
+                clients.pin_note(db, n, not n["pinned"])
+            flash("Saved.")
+            return redirect(url_for("crm.person", contact_id=n["contact_id"]))
+        except C.ContactError as e:
+            error, n = _sorry(e), {**n, "body": request.form.get("body", ""), "pinned": bool(request.form.get("pinned"))}
+    return page("note.html", 400 if error else 200, tab="people", n=n, who=_find(n["contact_id"])["name"], error=error)
+
+
+@crm_bp.post("/notes/<int:note_id>/delete")
+@signed_in
+def note_delete(user, note_id):
+    _, db = _ctx()
+    n = _note(note_id)
+    clients.delete_note(db, note_id)
+    auth.audit(db, user["username"], "crm.note.delete", {"id": note_id}, _ip())
+    flash("Note deleted.")
+    return redirect(url_for("crm.person", contact_id=n["contact_id"]))
+
+
+def _due(form, cfg) -> str:
+    t = clients.today(cfg)
+    days = {"today": 0, "tomorrow": 1, "week": 7}.get(form.get("when"))
+    return form.get("due", "") if days is None else (t + timedelta(days=days)).isoformat()
+
+
+@crm_bp.get("/follow-ups")
+@signed_in
+def follow_up_list(user):
+    return page("followups.html", tab="today", rows=clients.follow_ups(_ctx()[1]))
+
+
+@crm_bp.route("/people/<contact_id>/follow-up", methods=["GET", "POST"])
+@signed_in
+def follow_up_new(user, contact_id):
+    return _follow_up_form(_find(contact_id), None, "admin:" + user["username"])
+
+
+@crm_bp.route("/follow-ups/<int:fid>", methods=["GET", "POST"])
+@signed_in
+def follow_up_edit(user, fid):
+    f = clients.follow_up(_ctx()[1], fid)
+    if not f:
+        abort(404)
+    return _follow_up_form(_find(f["contact_id"]), f, "admin:" + user["username"])
+
+
+def _follow_up_form(c, f, actor):
+    cfg, db = _ctx()
+    form, error = request.form, None
+    if request.method == "POST":
+        try:
+            if f:
+                clients.change_follow_up(db, cfg, f["id"], what=form.get("what", ""), due=_due(form, cfg))
+            else:
+                clients.add_follow_up(db, cfg, c["id"], form.get("what"), _due(form, cfg), actor)
+            flash("Saved.")
+            return redirect(url_for("crm.person", contact_id=c["id"]))
+        except C.ContactError as e:
+            error = _sorry(e)
+    return page("followup.html", 400 if error else 200, tab="people", c=c, f=f, error=error,
+                what=form.get("what", f["what"] if f else ""), due=form.get("due", f["due"] if f else ""),
+                when_value=form.get("when", "date" if f else "tomorrow"))
+
+
+@crm_bp.post("/follow-ups/<int:fid>/<action>")
+@signed_in
+def follow_up_action(user, fid, action):
+    _, db = _ctx()
+    f = clients.follow_up(db, fid)
+    if not f or action not in ("done", "undo", "remove"):
+        abort(404)
+    if action == "remove":
+        clients.remove_follow_up(db, fid)
+    else:
+        clients.finish(db, fid, "admin:" + user["username"], action == "done")
+    flash({"done": "Done.", "undo": "Back on your list.", "remove": "Follow-up deleted."}[action])
+    here = {url_for("crm.today"): "crm.today", url_for("crm.follow_up_list"): "crm.follow_up_list"}.get(request.args.get("back"))
+    return redirect(url_for(here) if here else url_for("crm.person", contact_id=f["contact_id"]))
+
+
+@crm_bp.route("/people/<contact_id>/call", methods=["GET", "POST"])
+@signed_in
+def call(user, contact_id):
+    """The owner has the phone voice call someone. Their tap is the approval."""
+    cfg, db = _ctx()
+    c, error = _find(contact_id), None
+    if not _can_voice(cfg, c):
+        flash(f"{cfg.voice_name} can't call this person.")
+        return redirect(url_for("crm.person", contact_id=c["id"]))
+    if request.method == "POST":
+        f = request.form
+        try:
+            got = OC.place_call(db, cfg, contact_id=c["id"], to=f.get("to") or None, purpose=f.get("purpose"),
+                                brief=f.get("brief"), owner="admin:" + user["username"])
+            if got["status"] == "dialling":
+                flash(f"{cfg.voice_name} is calling {C.call_name(c) or nice_name(c['name'])} now.")
+                return redirect(url_for("crm.person", contact_id=c["id"]))
+            error = _sorry("The call didn't go through: " + got["detail"])
+        except OC.CallRefused as e:
+            error = {"already_requested": "A call to this number is already waiting or in progress.",
+                     "private_detail": "That contains one of your private details that may never go to this person. Leave it out."
+                     }.get(e.code) or ("Say what the call is about." if not (f.get("purpose") or "").strip() else _sorry(e))
+    return page("call.html", 400 if error else 200, tab="people", c=c, call=C.call_name(c), error=error,
+                late=not OC.in_calling_hours(cfg, c), clock=clients.local_now(cfg).strftime("%-I:%M %p"))
+
+
+@crm_bp.get("/duplicates")
+@signed_in
+def duplicates(user):
+    return page("duplicates.html", tab="today", pairs=clients.possible_duplicates(_ctx()[1]))
+
+
+@crm_bp.route("/people/<contact_id>/same", methods=["GET", "POST"])
+@signed_in
+def same(user, contact_id):
+    from .admin import _sync_voice_notes
+    cfg, db = _ctx()
+    c, oid = _find(contact_id), request.args.get("other")
+    other = C.get(db, oid) if oid else None
+    if c["archived_at"] or (oid and (not other or other["id"] == c["id"])):
+        abort(404)
+    if request.method == "POST" and other:
+        try:
+            kept = clients.merge(db, cfg, c["id"], other["id"], "admin:" + user["username"])
+        except C.ContactError as e:
+            flash(_sorry(e))
+            return redirect(url_for("crm.person", contact_id=c["id"]))
+        auth.audit(db, user["username"], "crm.person.merge", {"contact_id": c["id"], "other": other["id"]}, _ip())
+        _sync_voice_notes(db, cfg, kept, c)
+        flash("Now one person.")
+        return redirect(url_for("crm.person", contact_id=c["id"]))
+    q = request.args.get("q", "")[:100]
+    rows = [] if other else [p for p in C.search(db, q or c["last_name"] or "", limit=30) if p["id"] != c["id"]]
+    return page("same.html", tab="people", c=c, other=other, q=q, rows=rows,
+                number_only=bool(other) and tidy.looks_like_number(c["name"]))
+
+
+@crm_bp.post("/people/<contact_id>/not-same")
+@signed_in
+def not_same(user, contact_id):
+    _, db = _ctx()
+    c, other = _find(contact_id), C.get(db, request.args.get("other", ""))
+    if other:
+        clients.not_same(db, c["id"], other["id"])
+        flash("Kept as two people.")
+    return redirect(url_for("crm.duplicates"))
 
 
 @crm_bp.route("/people/<contact_id>/edit", methods=["GET", "POST"])

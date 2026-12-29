@@ -1,0 +1,6 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Note{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.person', contact_id=n.contact_id) }}" aria-label="Back">{{ icon('back') }}</a><h1>Change note</h1></div>
+{% if error %}<div class="card oops" role="alert"><p>{{ error }}</p></div>{% endif %}
+<form method="post" data-guard{% if error %} data-unsaved{% endif %}><input type="hidden" name="token" value="{{ form_token }}"><section class="card"><label class="f"><span>{{ who|nice_name }}, {{ n.created_at|when }}</span><textarea name="body" rows="5" maxlength="4000" autocapitalize="sentences">{{ n.body }}</textarea></label>
+<label class="tick"><input type="checkbox" name="pinned"{% if n.pinned %} checked{% endif %}><span>Keep at the top<small>Shown first on this person's page</small></span></label></section><div class="save"><button class="b main wide">Save</button></div></form>
+{{ post(url_for('crm.note_delete', note_id=n.id), 'Delete this note', 'bad wide', 'Delete this note?') }}{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Same person{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.person', contact_id=c.id) }}" aria-label="Back">{{ icon('back') }}</a><h1>Same person twice?</h1></div>
+{% if other %}{% macro card(p) %}<div class="row">{{ face(p) }}<span class="grow"><b>{{ p.name|nice_name }}</b>{% for x in [p.organisation if p.organisation != p.name] + p.phones|map(attribute='value')|map('nice_phone')|list + p.emails|map(attribute='value')|list if x %}<br><span class="soft">{{ x }}</span>{% endfor %}</span></div>{% endmacro %}
+<section class="card">{{ card(c) }}<h2>and</h2>{{ card(other) }}</section>
+<p>They become one person, <b>{{ (other if number_only else c).name|nice_name }}</b>, with the numbers, notes, follow-ups and activity of both. If only one of them may be called or texted, the stricter choice stays.</p>
+{{ post(url_for('crm.same', contact_id=c.id, other=other.id), 'Yes, make them one', 'main wide', 'Make them one person? This can’t be undone here.') }}<p></p>
+{{ post(url_for('crm.not_same', contact_id=c.id, other=other.id), 'No, two different people', 'wide') }}
+{% else %}<p>Pick the other entry for <b>{{ c.name|nice_name }}</b>.</p><form class="search" method="get" role="search">{{ icon('find') }}<input type="search" name="q" value="{{ q }}" placeholder="Name, company or number" aria-label="Search" autocomplete="off" data-plain></form>
+{% if rows %}<ul class="list">{% for p in rows %}<li><a class="row" href="{{ url_for('crm.same', contact_id=c.id, other=p.id) }}">{{ face(p) }}<span class="grow"><b>{{ p.name|nice_name }}</b>{% if p.phones %}<br><span class="soft">{{ p.phones[0].value|nice_phone }}</span>{% endif %}</span></a></li>{% endfor %}</ul>{% else %}<p class="soft">Nobody found.</p>{% endif %}{% endif %}{% endblock %}

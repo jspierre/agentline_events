@@ -275,6 +275,12 @@ contacts = Table(
     Column("updated_at", Ts, nullable=False),
     Column("updated_by", String(80), nullable=False),
     Column("archived_at", Ts),
+    # Clients (v0.34.0)
+    Column("stage", String(10)),                           # lead | quoted | active | past | supplier | other
+    Column("source", String(10)),                          # how they found the owner: referral | website | repeat | other
+    Column("source_note", String(120)),                    # who referred them
+    Column("website", String(200)),
+    Column("merged_into", String(32)),                     # archived because it was the same person as this one
     Index("contacts_name", "name"),
 )
 
@@ -290,13 +296,66 @@ contact_points = Table(
     Index("contact_points_contact", "contact_id"),
 )
 
+crm_notes = Table(                                           # dated notes about a person (clients.py)
+    "crm_notes", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32), nullable=False),
+    Column("body", Text, nullable=False),
+    Column("pinned", Boolean, nullable=False, server_default="0"),
+    Column("created_at", Ts, nullable=False),
+    Column("created_by", String(80), nullable=False),
+    Column("updated_at", Ts, nullable=False),
+    Column("deleted_at", Ts),
+    Index("crm_notes_contact", "contact_id", "created_at"),
+)
+
+crm_followups = Table(
+    "crm_followups", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("contact_id", String(32), nullable=False),
+    Column("what", String(200), nullable=False),
+    Column("due", String(10), nullable=False),             # YYYY-MM-DD, in the owner's time zone
+    Column("created_at", Ts, nullable=False),
+    Column("created_by", String(80), nullable=False),
+    Column("reminded_at", Ts),
+    Column("done_at", Ts),
+    Column("done_by", String(80)),
+    Column("removed_at", Ts),
+    Index("crm_followups_contact", "contact_id"),
+    Index("crm_followups_due", "done_at", "due"),
+)
+
+crm_activity = Table(                                        # one line per call, text and appointment, without the words
+    "crm_activity", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("akey", String(191), nullable=False),           # where it came from: ev:, call:, oc:, sms:, appt:
+    Column("contact_id", String(32)),
+    Column("number", String(20)),
+    Column("kind", String(12), nullable=False),            # call_in | call_out | text_in | text_out | booking
+    Column("at", Ts, nullable=False),
+    Column("outcome", String(16)),
+    Column("seconds", Ts),                                 # length of a call; for a booking, when it starts
+    Column("ref", String(64)),                             # the event with the words, while it lasts
+    Column("title", String(120)),                          # bookings only
+    UniqueConstraint("akey", name="crm_activity_key"),
+    Index("crm_activity_contact", "contact_id", "at"),
+    Index("crm_activity_number", "number", "at"),
+    Index("crm_activity_at", "at"),
+)
+
+crm_not_same = Table(                                        # pairs the owner said are different people
+    "crm_not_same", metadata,
+    Column("a", String(32), primary_key=True),
+    Column("b", String(32), primary_key=True),
+)
+
 contact_changes = Table(
     "contact_changes", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("contact_id", String(32), nullable=False),
     Column("at", Ts, nullable=False),
     Column("actor", String(80), nullable=False),          # "dante" or "admin:<username>"
-    Column("action", String(16), nullable=False),         # create | update | note | archive | restore
+    Column("action", String(16), nullable=False),         # create | update | note | merge | archive | restore
     Column("changes_json", BigText, nullable=False),      # {field: [before, after]}
     Index("contact_changes_contact", "contact_id", "at"),
 )

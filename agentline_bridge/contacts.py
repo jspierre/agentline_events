@@ -34,9 +34,12 @@ INTRODUCTION_LABELS = {"full": "Full", "short": "Short", "none": "None", "never"
 PERMISSION_FIELDS = ("may_text", "may_call", "may_share_private", "trust_level")
 JOHN_ONLY_FIELDS = ("user_notes", "instructions", "status", "voice_notes", "introduction_needed", "keep_typed", "name_checked")
 KINDS = ("business", "personal", "both")
+STAGES = {"lead": "Lead", "quoted": "Quoted", "active": "Active client", "past": "Past client", "supplier": "Supplier",
+          "other": "Other"}
+SOURCES = {"referral": "Referral", "website": "Website", "repeat": "Repeat customer", "other": "Other"}
 CALL_STYLES = ("first", "title", "custom")     # what the phone voice and texts call them: Al, Mr. Turner, the nickname
 NAME_PARTS = ("title", "first_name", "last_name", "suffix")
-TEXT_LIMITS = {"name": 120, "title": 20, "first_name": 60, "last_name": 80, "suffix": 20, "say_as": 80, "nickname": 80, "organisation": 120, "relationship": 80,
+TEXT_LIMITS = {"name": 120, "title": 20, "first_name": 60, "last_name": 80, "suffix": 20, "say_as": 80, "nickname": 80, "organisation": 120, "relationship": 80, "source_note": 120,
                "user_notes": 20000, "agent_notes": 20000, "instructions": 5000,
                "voice_notes": 400}
 MAX_POINTS, MAX_TAGS, MAX_ADDRESSES, MAX_DATES = 4, 20, 5, 10  # 4 phones and 4 emails (John, 2026-12-17)
@@ -48,7 +51,7 @@ LABELS = {
     "phone": ("mobile", "home", "work", "fax", "other"),
     "email": ("home", "work", "secondary", "other"),
     "address": ("home", "work", "deliveries", "other"),
-    "date": ("birthday", "anniversary", "spouse birthday", "other"),
+    "date": ("birthday", "anniversary", "spouse birthday", "client since", "other"),
 }
 _LABEL_ALIASES = {
     "phone": {"cell": "mobile", "cellphone": "mobile", "cell phone": "mobile", "iphone": "mobile", "mobile phone": "mobile",
@@ -89,7 +92,7 @@ DATE_RE = re.compile(r"^(?:(\d{4})-|--)(\d{2})-(\d{2})$")
 FIELDS = ("name", "title", "first_name", "last_name", "suffix", "is_company", "kind", "call_style", "say_as",
           "keep_typed", "name_checked", "nickname", "organisation", "relationship", "preferred_channel", "tags", "phones", "emails",
           "addresses", "dates", "user_notes", "agent_notes", "instructions", "status", "voice_notes",
-          "introduction_needed") + PERMISSION_FIELDS
+          "introduction_needed", "stage", "source", "source_note", "website") + PERMISSION_FIELDS
 
 
 class ContactError(ValueError):
@@ -254,6 +257,17 @@ def format_us_date(stored: str) -> str:
     return f"{m.group(2)}-{m.group(3)}-{m.group(1)}" if m.group(1) else f"{m.group(2)}-{m.group(3)}"
 
 
+def _website(value) -> str | None:
+    v = _clean_text(value, "website", 200)
+    if not v:
+        return None
+    if not re.match(r"https?://", v, re.I):
+        v = "https://" + v
+    if len(v) > 200 or not re.fullmatch(r"https?://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:\d+)?([/?#][^\s<>\"']*)?", v, re.I):
+        raise ContactError(f"{value!r} is not a website address")
+    return v
+
+
 def _bool(value, field):
     if isinstance(value, bool):
         return value
@@ -287,8 +301,10 @@ def clean_fields(data: dict, country_code: str = "1") -> dict:
             if v not in TRUST:
                 raise ContactError(f"trust_level must be one of {', '.join(TRUST)}")
             out[f] = v
-        elif f in ("kind", "call_style"):
-            allowed = KINDS if f == "kind" else CALL_STYLES
+        elif f == "website":
+            out[f] = _website(v)
+        elif f in ("kind", "call_style", "stage", "source"):
+            allowed = {"kind": KINDS, "call_style": CALL_STYLES, "stage": STAGES, "source": SOURCES}[f]
             if v not in (None, "") and v not in allowed:
                 raise ContactError(f"{f} must be one of {', '.join(allowed)}")
             out[f] = v or None
@@ -413,6 +429,8 @@ def _row_to_dict(row, points) -> dict:
         "last_conversation_at": row["last_conversation_at"],
         "created_at": row["created_at"], "created_by": row["created_by"],
         "updated_at": row["updated_at"], "updated_by": row["updated_by"], "archived_at": row["archived_at"],
+        "stage": row["stage"], "source": row["source"], "source_note": row["source_note"], "website": row["website"],
+        "merged_into": row["merged_into"],
     }
 
 
@@ -431,7 +449,7 @@ def _like(s: str) -> str:
 
 
 def search(db, query: str = "", limit: int = 20, include_archived: bool = False, offset: int = 0,
-           kind: str | None = None) -> list[dict]:
+           kind: str | None = None, stage: str | None = None, tag: str | None = None) -> list[dict]:
     """Match name, nickname, organisation, relationship, tags, phone digits or email. Empty query lists all."""
     q = (query or "").strip()[:100]
     where, params = [], []
@@ -440,6 +458,12 @@ def search(db, query: str = "", limit: int = 20, include_archived: bool = False,
     if kind:                                           # business or personal; "both" is in either list
         where.append("c.kind IN (?, 'both')")
         params.append(kind)
+    if stage:
+        where.append("c.stage=?")
+        params.append(stage)
+    if tag:                                            # exactly this label
+        where.append("LOWER(c.tags_json) LIKE ? ESCAPE '!'")
+        params.append(_like(json.dumps(tag.strip()).lower()))
     if q:
         like = _like(q.lower())
         alts = ["LOWER(c.name) LIKE ? ESCAPE '!'", "LOWER(c.nickname) LIKE ? ESCAPE '!'",
@@ -472,6 +496,15 @@ def find_by_phone(db, phone: str, country_code: str = "1") -> list[dict]:
         "SELECT DISTINCT p.contact_id FROM contact_points p JOIN contacts c ON c.id=p.contact_id "
         "WHERE p.kind='phone' AND p.value=? AND c.archived_at IS NULL", (e164,))]
     return [c for c in (get(db, i) for i in ids) if c]
+
+
+def all_tags(db) -> list[str]:
+    """Every label in use, once each, alphabetically."""
+    found = {}
+    for r in db.query("SELECT tags_json FROM contacts WHERE archived_at IS NULL AND tags_json<>'[]'"):
+        for t in json.loads(r["tags_json"]):
+            found.setdefault(t.lower(), t)
+    return sorted(found.values(), key=str.lower)
 
 
 def history(db, contact_id: str, limit: int = 100) -> list[dict]:
@@ -517,7 +550,7 @@ def _write_points(c, contact_id, kind, items):
 COLUMN_FIELDS = ("name", "title", "first_name", "last_name", "suffix", "is_company", "kind", "call_style", "say_as",
                  "keep_typed", "name_checked", "nickname", "organisation", "relationship", "preferred_channel", "user_notes",
                  "agent_notes", "instructions", "voice_notes", "may_text", "may_call", "may_share_private", "trust_level", "status",
-                 "introduction_needed")
+                 "introduction_needed", "stage", "source", "source_note", "website")
 JSON_FIELDS = {"tags": "tags_json", "addresses": "addresses_json", "dates": "dates_json"}
 
 
@@ -723,6 +756,10 @@ def set_archived(db, contact_id: str, archived: bool, actor: str) -> bool:
     if archived and (get(db, contact_id) or {}).get("is_owner"):
         raise ContactError("choose another owner contact (or none) before archiving this one")
     with db.transaction() as c:
+        if not archived:                               # the number may be somebody else's by now
+            _phone_taken(c, [dict(r) for r in c.execute("SELECT value FROM contact_points WHERE contact_id=? AND kind='phone'",
+                                                        (contact_id[:32],)).fetchall()], exclude_id=contact_id[:32])
+            c.execute("UPDATE contacts SET merged_into=NULL WHERE id=?", (contact_id[:32],))
         n = c.execute("UPDATE contacts SET archived_at=?, updated_at=?, updated_by=? WHERE id=? AND archived_at IS "
                       + ("NULL" if archived else "NOT NULL"),
                       (now if archived else None, now, actor, contact_id[:32])).rowcount
@@ -734,7 +771,7 @@ def set_archived(db, contact_id: str, archived: bool, actor: str) -> bool:
 
 def for_dante(contact: dict) -> dict:
     """What a tool returns: everything Dante may read, with display-formatted numbers added."""
-    out = {k: v for k, v in contact.items() if k not in ("archived_at", "introduction_manual", "name_checked", "keep_typed")}
+    out = {k: v for k, v in contact.items() if k not in ("archived_at", "introduction_manual", "name_checked", "keep_typed", "merged_into")}
     out["call_them"] = call_name(contact) or None
     out["phones"] = [dict(p, display=format_phone(p["value"])) for p in contact["phones"]]
     out["last_conversation_at"] = (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(contact["last_conversation_at"]))
@@ -751,7 +788,7 @@ def for_dante(contact: dict) -> dict:
 
 def summary(contact: dict) -> dict:
     return {"id": contact["id"], "name": contact["name"], "callThem": call_name(contact) or None,
-            "kind": contact["kind"], "isOwner": contact["is_owner"], "status": contact["status"],
+            "kind": contact["kind"], "stage": contact["stage"], "isOwner": contact["is_owner"], "status": contact["status"],
             "introductionNeeded": contact["introduction_needed"],
             "nickname": contact["nickname"],
             "relationship": contact["relationship"], "organisation": contact["organisation"],

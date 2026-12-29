@@ -1,0 +1,5 @@
+{% from "crm/_ui.html" import icon, post with context %}
+{% macro follow(f, names=False) %}<li class="todo{{ ' late' if f.due < today_iso }}">{% call post(url_for('crm.follow_up_action', fid=f.id, action='done', back=request.path), '', 'check') %}<span class="sr">Mark as done: {{ f.what }}</span>{% endcall %}
+<a class="grow" href="{{ url_for('crm.follow_up_edit', fid=f.id) }}"><b>{{ f.what }}</b><br><span class="soft">{% if names %}{{ f.name|nice_name }} · {% endif %}<span class="due">{{ f.due|due }}</span>{% if f.created_by == 'dante' %} · from {{ assistant }}{% endif %}</span></a></li>{% endmacro %}
+{% macro when_fields(value='tomorrow', due='') %}<fieldset class="whens"><legend>When</legend>{% for v, l in [('today','Today'),('tomorrow','Tomorrow'),('week','In a week'),('date','Pick a date')] %}<label><input type="radio" name="when" value="{{ v }}"{% if v == value %} checked{% endif %}><span>{{ l }}</span></label>{% endfor %}
+<label class="f sub-date"><span>Date</span><input type="date" name="due" value="{{ due }}" min="{{ today_iso }}"></label></fieldset>{% endmacro %}

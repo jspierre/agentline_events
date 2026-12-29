@@ -235,7 +235,9 @@ def _owner_named(cfg: Config, text: str) -> bool:
 
 
 def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=None, brief=None, language=None,
-               name=None, question=None) -> dict:
+               name=None, question=None, owner: str | None = None) -> dict:
+    """owner: the owner asked for it in the CRM ("admin:<name>"). That is the approval, so it is placed at once;
+    opted-out and blocked people and never-share details are refused as always."""
     if not cfg.outgoing_calls_enabled:
         raise CallRefused("disabled", "{owner} hasn't switched outgoing calls on")
     if not (cfg.agentline_api_key and cfg.agentline_agent_id):
@@ -288,7 +290,7 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
                                                f"(outgoingCallId {busy['id']}); don't ask again")
 
     from . import auto_contacts
-    if kind == "person" and auto_contacts.enabled(cfg):
+    if kind == "person" and not owner and auto_contacts.enabled(cfg):
         contact, why_not = auto_contacts.allow(db, cfg, contact, number=number, name=name)
         if not why_not:                        # the trust level may have changed
             private = outgoing.check(cfg, contact, purpose + "\n" + brief)
@@ -309,8 +311,10 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
         reasons.append("daily_limit")
     if spent_last_day_cents(db, now) + estimate_cents(cfg, kind) > int(round(cfg.call_out_daily_cap * 100)):
         reasons.append("spending_cap")
-    if _balance_low(cfg) is not None:
+    if not owner and _balance_low(cfg) is not None:
         reasons.append("low_balance")
+    if owner:
+        reasons = []
 
     with db.transaction() as c:
         c.execute("INSERT INTO outgoing_calls(contact_id, to_number, contact_name, purpose, brief, language, status, "
@@ -320,6 +324,10 @@ def place_call(db: Database, cfg: Config, *, contact_id=None, to=None, purpose=N
         oc_id = c.execute("SELECT MAX(id) m FROM outgoing_calls WHERE to_number=? AND created_at=?",
                           (number, now)).fetchone()["m"]
     from .auth import audit
+    if owner:
+        db.execute("UPDATE outgoing_calls SET decided_at=?, decided_by=? WHERE id=?", (now, owner[:80], oc_id))
+        audit(db, owner.replace("admin:", ""), "outgoing_call.place", {"id": oc_id, "contact_id": contact["id"] if contact else None})
+        return _dial(db, cfg, get(db, oc_id), contact, mode="john")
     audit(db, "dante", "outgoing_call.request", {"id": oc_id, "contact_id": contact["id"] if contact else None,
                                                  "held": reasons, "kind": kind})
     row = get(db, oc_id)
@@ -572,7 +580,7 @@ def _dial(db: Database, cfg: Config, row: dict, contact: dict, mode: str) -> dic
         log.info("outgoing call %s dialled to=%s call=%s", row["id"], mask_phone(row["to_number"]), call_id)
         detail = f"{cfg.voice_name} is calling {who} now."
         if mode == "john":
-            _event(db, cfg, get(db, row["id"]), "approved", "{owner} approved it. " + detail, call_id=call_id)
+            _event(db, cfg, get(db, row["id"]), "approved", ("{owner} approved it. " if row["code"] else "{owner} asked for this call in the CRM. ") + detail, call_id=call_id)
         _set_fact(db, cfg, get(db, row["id"]), contact)
         return {"status": "dialling", "outgoingCallId": row["id"], "callId": call_id,
                 "contactId": contact["id"] if contact else None, "kind": row.get("kind") or "person",
@@ -588,8 +596,9 @@ def _dial(db: Database, cfg: Config, row: dict, contact: dict, mode: str) -> dic
               f"AgentLine didn't place it ({err or status})")
     if mode != "dante":
         _event(db, cfg, get(db, row["id"]), "failed",
-               (f"{{owner}} approved it, but {reason}." if mode == "john" else f"The next try couldn't be placed: {reason}."))
-        _tell_john(db, cfg, row, f"the call to {who} couldn't be placed: {reason}.")
+               (f"{{owner}} {'approved' if row['code'] else 'asked for'} it, but {reason}." if mode == "john" else f"The next try couldn't be placed: {reason}."))
+        if row["code"] or mode != "john":              # else the owner is looking at the CRM, which says so
+            _tell_john(db, cfg, row, f"the call to {who} couldn't be placed: {reason}.")
         return {"status": "failed", "outgoingCallId": row["id"], "detail": reason}
     raise CallRefused("call_failed", reason)
 

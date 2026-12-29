@@ -1,0 +1,4 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% block title %}Activity{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.person', contact_id=c.id) }}" aria-label="Back">{{ icon('back') }}</a><h1>{{ c.name|nice_name }}</h1></div>
+<section class="card">{% if items %}{% include "crm/_activity.html" %}{% else %}<p class="soft">Nothing yet.</p>{% endif %}</section>
+<p class="soft tiny">The words of texts and calls are kept for {{ keep_days }} days. After that only the date stays. Notes stay.</p>{% endblock %}

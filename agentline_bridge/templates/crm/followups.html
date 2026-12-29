@@ -1,0 +1,3 @@
+{% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% from "crm/_followups.html" import follow with context %}{% block title %}Follow-ups{% endblock %}{% block body %}
+<div class="crumb"><a class="ib" href="{{ url_for('crm.today') }}" aria-label="Back">{{ icon('back') }}</a><h1>Follow-ups</h1></div>
+{% if rows %}<ul class="list">{% for f in rows %}{{ follow(f, True) }}{% endfor %}</ul>{% else %}<section class="card calm"><p>Nothing to follow up. Open a person and tap “Follow-up” to add one.</p></section>{% endif %}{% endblock %}
