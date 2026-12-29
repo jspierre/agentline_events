@@ -18,7 +18,7 @@ import secrets
 import time
 from datetime import datetime, timedelta
 from functools import wraps
-from urllib.parse import quote_plus
+from urllib.parse import quote, quote_plus
 from zoneinfo import ZoneInfo
 
 from flask import (Blueprint, abort, after_this_request, current_app, flash, g, jsonify, make_response, redirect,
@@ -1104,6 +1104,35 @@ def settings_page(user):
     idles = dict(sorted({**{cfg.crm_idle_h: f"{cfg.crm_idle_h} hours"}, **IDLE_CHOICES}.items()))
     return page("settings.html", tab="me", s=cfg, idles=idles.items(),
                 hours=[(h, f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}") for h in range(24)])
+
+
+VOICE_APP = "com.google.android.apps.googlevoice"
+
+
+@crm_bp.get("/voice-test")
+@signed_in
+def voice_test(user):
+    """Temporary (v0.34.3): Google doesn't say which links its Android app accepts, so the owner tries them once.
+    Chrome opens the fallback address, this page again, when the app doesn't accept a link."""
+    cfg, _ = _ctx()
+    try:
+        number = C.normalize_phone(cfg.agentline_number or "", cfg.default_country_code)
+    except C.ContactError:
+        abort(404)
+
+    def link(name, data, scheme, action):
+        back = quote(url_for("crm.voice_test", refused=name, _external=True), safe="")
+        return f"intent:{data}#Intent;scheme={scheme};action=android.intent.action.{action};package={VOICE_APP};" \
+               f"S.browser_fallback_url={back};end"
+    web = "//voice.google.com/u/0/"
+    tests = {"Call": (("Call 1", number, "tel", "DIAL"), ("Call 2", number, "tel", "VIEW"),
+                      ("Call 3", f"{web}calls?a=nc,{quote_plus(number)}", "https", "VIEW")),
+             "Text": (("Text 1", number, "smsto", "SENDTO"), ("Text 2", number, "sms", "SENDTO"), ("Text 3", number, "sms", "VIEW"),
+                      ("Text 4", f"{web}messages?itemId=t.{quote_plus(number)}", "https", "VIEW"))}
+    names = {t[0] for ts in tests.values() for t in ts}
+    refused = request.args.get("refused")
+    return page("voicetest.html", tab="me", number=number, refused=refused if refused in names else None,
+                groups=[(k, [(t[0], link(*t)) for t in ts]) for k, ts in tests.items()])
 
 
 @crm_bp.post("/phones/<int:passkey_id>/remove")

@@ -272,6 +272,15 @@ class Call(Base):
         self.assertFalse(placed & S.IN_CRM)
         self.assertIn("crm_enabled", placed)
 
+    def test_voice_test_page(self):
+        p = self.text("/crm/voice-test?refused=Call 1")
+        n = self.cfg.agentline_number
+        self.assertIn(f"intent:{n}#Intent;scheme=smsto;action=android.intent.action.SENDTO;package=com.google.android.apps.googlevoice;", p)
+        self.assertIn("S.browser_fallback_url=http%3A%2F%2Flocalhost%2Fcrm%2Fvoice-test%3Frefused%3DCall%25202;end", p.replace("Call%2B2", "Call%25202"))
+        self.assertIn("Call 1:", p)
+        self.assertNotIn("<i>", self.c.get("/crm/voice-test?refused=<i>").get_data(as_text=True))
+        self.assertEqual(self.browser().get("/crm/voice-test").status_code, 302)
+
     def test_google_voice(self):
         pal = self.add("Pat Pal", "+15045550131", kind="personal")
         gv = "https://voice.google.com/u/0/"
