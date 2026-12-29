@@ -5,10 +5,12 @@ from agentline_bridge import clients as K, contacts as C, jobs as J, money as M,
 from tests.test_clients import ME, Base
 
 
-class Jobs(Base):
+class JobBase(Base):
     def job(self, name="Walnut table", who=None, **kw):
         return J.add(self.db, self.cfg, (who or self.al)["id"], {"name": name, **kw}, ME)
 
+
+class Jobs(JobBase):
     def test_screens(self):
         u = f"/crm/people/{self.al['id']}/job"
         form = dict(name="Walnut table", amount="1,200", status="quoted", due=self.day(-1), note="Matte\nfinish", once="b" * 32)
@@ -78,6 +80,72 @@ class Jobs(Base):
         K.merge(self.db, self.cfg, self.al["id"], bo["id"], ME)
         self.assertEqual(len(J.listed(self.db, self.al["id"])), 1)
         self.assertEqual(self.get(self.al)["own"], {"1": "1234", "2": "Walnut"})
+
+
+class DoneAndOwed(JobBase):
+    def save(self, j, status, **kw):
+        r = self.post(f"/crm/jobs/{j['id']}", name=j["name"], amount=kw.pop("amount", "1200"), status=status, **kw)
+        self.assertEqual(r.status_code, 302)
+        return self.text(r.location)
+
+    def owes(self):
+        return M.account(self.db, self.cfg, self.al["id"])["balance"]
+
+    def test_asked_until_added_then_never(self):
+        j, add, off = self.job(amount="1200"), "Add $1,200 to what they owe?", "Take $1,200 off what they owe?"
+        self.assertNotIn("data-ask-now", self.save(j, "in_progress"))
+        for _ in range(2):                             # "Not now" changes nothing, and the next save asks again
+            self.assertIn(add, self.save(j, "done"))
+            self.assertEqual(self.owes(), 0)
+        for _ in range(2):                             # tapped twice, added once
+            self.post(f"/crm/jobs/{j['id']}/owed")
+        self.assertEqual(self.owes(), 120000)
+        self.assertNotIn("data-ask-now", self.save(j, "done"))
+        self.assertNotIn("data-ask-now", self.page(self.al, f"?ask={j['id']}"))
+        p = self.text(f"/crm/jobs/{j['id']}")
+        self.assertIn("$1,200 is on what they owe", p); self.assertNotIn("Add it to what they owe", p)
+        u = f"/crm/people/{self.al['id']}/money/due?job={j['id']}"
+        self.assertEqual(self.c.get(u).status_code, 302)
+        self.post(u, amount="1200", what="Walnut table", when="none", day=self.day(), once="z" * 32)
+        self.assertEqual(self.owes(), 120000)
+        self.assertIn(off, self.save(j, "in_progress"))             # not done after all: "Leave it"
+        self.assertEqual(self.owes(), 120000)
+        self.assertNotIn("data-ask-now", self.save(j, "agreed"))     # asked only when it stops being done
+        self.assertNotIn("data-ask-now", self.save(j, "done"))       # still added
+        self.assertIn(off, self.save(j, "quoted"))
+        for _ in range(2):
+            self.post(f"/crm/jobs/{j['id']}/notowed")
+        self.assertEqual(self.owes(), 0)
+        self.assertIn(add, self.save(j, "done"))                     # and round again, with a new entry
+        self.post(f"/crm/jobs/{j['id']}/owed")
+        self.assertEqual(self.owes(), 120000)
+        self.assertEqual(len(M.entries(self.db, self.al["id"])), 2)
+
+    def test_added_by_hand_or_voided_in_money(self):
+        j = self.job(amount="1200")
+        self.post(f"/crm/people/{self.al['id']}/money/due?job={j['id']}", amount="1300", what="Table and delivery", when="none", day=self.day(), once="y" * 32)
+        self.assertNotIn("data-ask-now", self.save(j, "done"))
+        self.assertIn("Take $1,300 off", self.save(j, "agreed"))
+        M.void(self.db, J.get(self.db, j["id"])["money_id"], ME)
+        self.assertIn("Add $1,200", self.save(j, "done"))
+
+    def test_no_value_nothing_to_ask(self):
+        j = self.job()
+        p = self.save(j, "done", amount="")
+        self.assertNotIn("data-ask-now", p); self.assertIn("Add what it", p)
+        self.post(f"/crm/jobs/{j['id']}/owed")
+        self.assertEqual(self.owes(), 0)
+        other = self.add("Bo Reed")
+        self.assertNotIn("data-ask-now", self.page(other, f"?ask={self.job(amount='5', status='done')['id']}"))
+
+    def test_assistant_asks_and_links(self):
+        S.put(self.cfg, self.db, "assistant_money", "write", "t")
+        j = self.job(amount="1200")
+        self.assertIn("record_money", self.tool("save_job", job_id=j["id"], status="done")["ask"])
+        self.tool("record_money", contact_id=self.al["id"], type="due", amount=1200, what="walnut table")
+        self.assertEqual(J.get(self.db, j["id"])["billed"], 120000)
+        self.assertNotIn("ask", self.tool("save_job", job_id=j["id"], note="x"))
+        self.assertIn("take it off", self.tool("save_job", job_id=j["id"], status="agreed")["ask"])
 
 
 class OwnFields(Base):

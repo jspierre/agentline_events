@@ -91,6 +91,16 @@
     sheet.showModal();
   });
 
+  // A question the server has after saving: shown as a card without this script, and as the app's own question with it.
+  const now = $("[data-ask-now]");
+  if (now) {
+    now.hidden = true;
+    const u = new URL(location.href);
+    u.searchParams.delete("ask"); history.replaceState(null, "", u);       // not asked again by going back or reloading
+    ask($("h2", now).textContent, $("p", now).textContent, now.dataset.no, $("button", now).textContent, "main")
+      .then(yes => { if (yes) $("form", now).requestSubmit(); });
+  }
+
   // Leaving a form: ask only if something typed or chosen would be lost, whether by a link or the phone's back
   // button. The back button is caught with one extra history entry, added at the first change.
   const guarded = $$("form[data-guard]");

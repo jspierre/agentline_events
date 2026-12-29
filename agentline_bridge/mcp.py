@@ -774,13 +774,25 @@ class McpHandler:
                 raise C.ContactError(_not_allowed("{owner} hasn't let you record clients' money, and that includes what a job is worth",
                                                   "in the CRM, under More > Settings"))
             fields = {k: args[k] for k in ("name", "status", "amount", "due", "note") if k in args}
+            def saved(word, j, was=None):
+                """What the CRM asks {owner} at this point, the assistant should ask too."""
+                out = {"status": word, "job": line(j)}
+                if j["status"] == "done" and j["billed"] is None:
+                    out["ask"] = "The job is done, but its amount is not on what they owe. Ask {owner} whether to add it. " + (
+                        "If yes, use record_money with type due and what set to exactly the job's name: that links them, so it is added "
+                        "only once." if cfg.assistant_money == "write" else "{owner} can add it on the job's page in the CRM.")
+                elif was == "done" and j["status"] != "done" and j["billed"] is not None:
+                    out["ask"] = "The job isn't done any more, but its amount is still on what they owe. Ask {owner} whether to take it off; " \
+                                 "{owner} can void that entry in the CRM, and you can void it if you recorded it."
+                return out
             if args.get("job_id") is not None:
-                return {"status": "saved", "job": line(J.change(db, cfg, args["job_id"], fields, "dante"))}
+                old = J.get(db, args["job_id"])
+                return saved("saved", J.change(db, cfg, args["job_id"], fields, "dante"), old["status"] if old else None)
             same = " ".join(str(args.get("name") or "").split()).lower()
             for j in J.listed(db, str(args.get("contact_id") or "-")):
                 if j["name"].lower() == same:
                     raise C.ContactError(f"there is already an open job with that name (job_id {j['id']}); change that one, or use another name")
-            return {"status": "added", "job": line(J.add(db, cfg, args.get("contact_id"), fields, "dante"))}
+            return saved("added", J.add(db, cfg, args.get("contact_id"), fields, "dante"))
         if name == "add_note":
             n = K.add_note(db, args.get("id"), args.get("note"), "dante")
             return {"noteId": n["id"], "status": "saved"}
@@ -862,6 +874,9 @@ class McpHandler:
                     "detail": "You recorded this a moment ago, so it wasn't added twice. If {owner} confirms there really are two, "
                               "send it with again=true."}
         e = M.add(db, cfg, c["id"], kind, fields, "dante")
+        if kind == "due":
+            from .jobs import link_by_name
+            link_by_name(db, c["id"], e)
         audit(db, "dante", "crm.money", {"id": e["id"], "contact_id": c["id"], "action": "add"})
         return {"status": "recorded", "entry": line(e), "name": c["name"], **balance(c["id"])}
 

@@ -702,6 +702,10 @@ def person(user, contact_id):
     if c["merged_into"]:
         return redirect(url_for("crm.person", contact_id=c["merged_into"]))
     typed = session.get("crm_typed")
+    asked = jobs.get(db, request.args.get("ask", 0, type=int))
+    if asked and (asked["contact_id"] != c["id"] or asked["removed_at"] or
+                  (asked["billed"] is not None if asked["status"] == "done" else asked["billed"] is None)):
+        asked = None                                   # answered already, or an old link
     items = clients.activity(db, cfg, c, SHOWN + 2)
     pinned = next((n for n in clients.notes(db, c["id"]) if n["pinned"]), None)
     items = [a for a in items if not (pinned and a["type"] == "note" and a["id"] == pinned["id"])]
@@ -709,7 +713,7 @@ def person(user, contact_id):
                 items=items[:SHOWN], more_items=len(items) > SHOWN, pinned=pinned,
                 follow_ups=clients.follow_ups(db, c["id"]), colleagues=_colleagues(db, c), can_voice=_can_voice(cfg, c),
                 copy_text=google_voice(c), account=money.account(db, cfg, c["id"]),
-                jobs=jobs.listed(db, c["id"]), old_jobs=jobs.listed(db, c["id"], True), own_names=C.own_names(db),
+                asked=asked, jobs=jobs.listed(db, c["id"]), old_jobs=jobs.listed(db, c["id"], True), own_names=C.own_names(db),
                 typed=typed if typed and typed.get("id") == c["id"] else None,
                 waiting=_approval_view(db, c["id"])["approval"], address_date=C.format_us_date)
 
@@ -912,6 +916,11 @@ def money_edit(user, mid):
 
 def _money_form(user, c, kind, e):
     cfg, db = _ctx()
+    j = jobs.get(db, request.args.get("job", 0, type=int)) if kind == "due" and not e else None
+    j = j if j and j["contact_id"] == c["id"] and not j["removed_at"] else None
+    if j and j["billed"] is not None:                  # from an old page, or tapped twice
+        flash("That job is already on what they owe.")
+        return redirect(url_for("crm.account", contact_id=c["id"]))
     form, error = request.form, None
     t = clients.today(cfg)
     if request.method == "POST":
@@ -925,6 +934,8 @@ def _money_form(user, c, kind, e):
                 money.change(db, cfg, e["id"], fields, "admin:" + user["username"])
             else:
                 e = money.add(db, cfg, c["id"], kind, fields, "admin:" + user["username"], form.get("once"))
+                if j:
+                    jobs.link(db, j["id"], e["id"])
             auth.audit(db, user["username"], "crm.money", {"id": e["id"], "contact_id": c["id"], "action": "save"}, _ip())
             flash("Saved.")
             return redirect(url_for("crm.account", contact_id=c["id"]))
@@ -933,8 +944,7 @@ def _money_form(user, c, kind, e):
     v = {"amount": money.dollars(e["cents"]).lstrip("$"), **{k: e[k] or "" for k in ("what", "day", "due", "invoice", "method")},
          "when": "date" if e["due"] else "none"} if e else \
         {"amount": "", "what": "", "day": t.isoformat(), "due": "", "invoice": "", "method": "", "when": "none"}
-    j = jobs.get(db, request.args.get("job", 0, type=int)) if kind == "due" and not e else None
-    if j and j["contact_id"] == c["id"]:               # from a job's page: its name and value are filled in
+    if j:                                              # from a job's page: its name and value are filled in
         v.update(what=j["name"], amount=money.dollars(j["cents"]).lstrip("$") if j["cents"] else "")
     if request.method == "POST":
         v = {k: form.get(k, "") for k in v}
@@ -990,11 +1000,13 @@ def _job_form(user, c, j):
     form, error, keys = request.form, None, ("name", "amount", "status", "due", "note")
     if request.method == "POST":
         try:
-            fields, actor = {k: form.get(k) for k in keys}, "admin:" + user["username"]
+            fields, actor, was = {k: form.get(k) for k in keys}, "admin:" + user["username"], j["status"] if j else None
             j = jobs.change(db, cfg, j["id"], fields, actor) if j else jobs.add(db, cfg, c["id"], fields, actor, form.get("once"))
             auth.audit(db, user["username"], "crm.job", {"id": j["id"], "contact_id": c["id"], "action": "save"}, _ip())
-            flash("Saved.")
-            return redirect(url_for("crm.person", contact_id=c["id"]))
+            # Asked each time a Done job that wasn't added is saved; and once, when one that was added stops being Done.
+            question = j["billed"] is None and j["cents"] if j["status"] == "done" else j["billed"] and was == "done"
+            flash("Saved." if j["status"] != "done" or j["cents"] or j["billed"] else "Saved. Add what it's worth to put it on what they owe.")
+            return redirect(url_for("crm.person", contact_id=c["id"], ask=j["id"] if question else None))
         except C.ContactError as e:
             error = _sorry(e)
     v = {k: form.get(k, "") for k in keys} if error else \
@@ -1002,6 +1014,27 @@ def _job_form(user, c, j):
         if j else {**dict.fromkeys(keys, ""), "status": "quoted"}
     return page("job.html", 400 if error else 200, tab="people", c=c, j=j, v=v, error=error, once=form.get("once") or secrets.token_hex(16),
                 changes=jobs.history(db, j["id"]) if j else [])
+
+
+@crm_bp.post("/jobs/<int:jid>/<any(owed, notowed):action>")
+@signed_in
+def job_money(user, jid, action):
+    cfg, db = _ctx()
+    j, actor = jobs.get(db, jid), "admin:" + user["username"]
+    if not j:
+        abort(404)
+    try:
+        if action == "owed":
+            j = jobs.bill(db, cfg, jid, actor)
+            flash(f"{money.dollars(j['billed'])} added to what they owe.")
+        else:
+            off = j["billed"]
+            jobs.unbill(db, jid, actor)
+            flash(f"{money.dollars(off)} taken off what they owe." if off is not None else "It was already taken off.")
+        auth.audit(db, user["username"], "crm.job", {"id": jid, "contact_id": j["contact_id"], "action": action}, _ip())
+    except C.ContactError as e:
+        flash(_sorry(e))
+    return redirect(url_for("crm.person", contact_id=j["contact_id"]))
 
 
 @crm_bp.post("/jobs/<int:jid>/<any(remove, restore):action>")

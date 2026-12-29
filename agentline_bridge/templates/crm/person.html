@@ -1,5 +1,8 @@
 {% extends "crm/base.html" %}{% from "crm/_ui.html" import icon, post, face with context %}{% from "crm/_followups.html" import follow with context %}{% from "crm/_jobs.html" import job_row with context %}{% block title %}{{ c.name|nice_name }}{% endblock %}{% block body %}
 <div class="crumb"><a class="ib" href="{{ url_for('crm.people') }}" aria-label="Back to people">{{ icon('back') }}</a><a class="ib text" href="{{ url_for('crm.person_edit', contact_id=c.id) }}">{{ icon('edit') }}Edit</a></div>
+{% if asked %}{% set done = asked.status == 'done' %}<section class="card ask" data-ask-now data-no="{{ 'Not now' if done else 'Leave it' }}"><h2>{{ 'Add ' ~ (asked.cents|usd) ~ ' to what they owe?' if done else 'Take ' ~ (asked.billed|usd) ~ ' off what they owe?' }}</h2>
+<p>{% if done %}{{ asked.name }} is done. If not now, you’re asked again the next time you save this job.{% else %}{{ asked.name }} isn’t done any more, but it is still on what {{ c.name|nice_name }} owes.{% endif %}</p>
+{{ post(url_for('crm.job_money', jid=asked.id, action='owed' if done else 'notowed'), 'Add it' if done else 'Take it off', 'main') }}</section>{% endif %}
 {% if typed %}<section class="card tidied"><p>Tidied up to <b>{{ typed.now|join(', ') or c.name }}</b></p>{{ post(url_for('crm.person_action', contact_id=c.id, action='as-typed'), 'Keep what I typed') }}</section>{% endif %}
 <header class="who">{{ face(c, True) }}<h1>{{ c.name|nice_name }}</h1>
 {% if c.organisation and c.organisation != c.name %}<p>{{ c.organisation }}</p>{% endif %}

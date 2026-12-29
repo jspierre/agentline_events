@@ -395,6 +395,7 @@ crm_jobs = Table(                                            # several projects 
     Column("updated_at", Ts, nullable=False),
     Column("removed_at", Ts),
     UniqueConstraint("once", name="crm_jobs_once"),
+    Column("money_id", Integer),                           # the amount due made from it; it counts while that isn't voided
     Index("crm_jobs_contact", "contact_id", "status"),
     Index("crm_jobs_status", "status", "due"),
 )

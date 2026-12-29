@@ -1,7 +1,8 @@
 """Jobs in the CRM (v0.37.0): several projects for one client, each with a value and a status from Quoted to Done.
 
-A job's value is a note of what it is worth, not a debt: what a client owes is in money.py, and the job page offers to add
-it there. Values are private like the rest of the money: the assistant sees them only as far as assistant_money allows.
+A job's value is a note of what it is worth, not a debt: what a client owes is in money.py. When a job is saved as Done the
+CRM asks whether to add it there, and when a job that was added stops being Done, whether to take it off (John, 2026-12-28).
+money_id is the entry made from the job; it counts as added while that entry isn't voided, so it can't be added twice. Values are private like the rest of the money: the assistant sees them only as far as assistant_money allows.
 """
 from __future__ import annotations
 
@@ -36,7 +37,9 @@ def _clean(cfg: Config, f: dict) -> dict:
 
 
 def get(db: Database, jid) -> dict | None:
-    r = db.one("SELECT j.*, c.name AS who FROM crm_jobs j JOIN contacts c ON c.id=j.contact_id WHERE j.id=?", (jid,))
+    """billed: the amount this job added to what they owe, or None."""
+    r = db.one("SELECT j.*, c.name AS who, m.cents AS billed FROM crm_jobs j JOIN contacts c ON c.id=j.contact_id LEFT JOIN crm_money m "
+               "ON m.id=j.money_id AND m.voided_at IS NULL WHERE j.id=?", (jid,))
     return dict(r) if r else None
 
 
@@ -72,6 +75,37 @@ def change(db: Database, cfg: Config, jid, fields: dict, actor: str) -> dict:
         if f["status"] != j["status"]:
             t.execute("INSERT INTO crm_job_changes(job_id, at, by_whom, status) VALUES (?,?,?,?)", (j["id"], now, actor, f["status"]))
     return get(db, jid)
+
+
+def link(db: Database, jid, money_id) -> None:
+    db.execute("UPDATE crm_jobs SET money_id=? WHERE id=?", (money_id, jid))
+
+
+def bill(db: Database, cfg: Config, jid, actor: str) -> dict:
+    """Add the job's value to what they owe. A second tap finds the same entry; after a void it can be added again."""
+    j = get(db, jid)
+    if not j or j["removed_at"] or not j["cents"]:
+        raise C.ContactError("say what the job is worth first")
+    if j["billed"] is None:
+        e = money.add(db, cfg, j["contact_id"], "due", {"amount": f"{j['cents'] // 100}.{j['cents'] % 100:02d}", "what": j["name"]},
+                      actor, f"job:{j['id']}:{j['money_id'] or 0}")
+        link(db, j["id"], e["id"])
+    return get(db, jid)
+
+
+def unbill(db: Database, jid, actor: str) -> dict:
+    """Take it off what they owe. The entry is voided, so it stays in the history."""
+    j = get(db, jid)
+    if j and j["billed"] is not None:
+        money.void(db, j["money_id"], actor)
+    return get(db, jid)
+
+
+def link_by_name(db: Database, contact_id: str, e: dict) -> None:
+    """The assistant recorded an amount due named after a job that wasn't added yet: that is the job's."""
+    for r in db.query("SELECT id, name FROM crm_jobs WHERE contact_id=? AND removed_at IS NULL ORDER BY id DESC", (contact_id,)):
+        if r["name"].lower() == (e["what"] or "").lower() and get(db, r["id"])["billed"] is None:
+            return link(db, r["id"], e["id"])
 
 
 def remove(db: Database, jid, on: bool = True) -> None:
