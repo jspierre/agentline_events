@@ -1,0 +1,12 @@
+{% extends "crm/base.html" %}{% block title %}AgenticFlowz{% endblock %}{% block body %}
+<img class="logo" src="{{ url_for('crm.static', filename='crm.svg', v=version) }}" alt="" width="88" height="88">
+<h1>Your new app is ready</h1>
+<p class="soft">It’s called AgenticFlowz. Your people, jobs, money and settings are already there.</p>
+{% if link %}<a class="b main wide" href="{{ link }}">Set up the new app</a>
+<p class="soft">It takes a minute: you use your fingerprint, agree to the terms, and add the app to your phone.</p>
+<p class="foot">Already did this? <a href="{{ plain }}">Open AgenticFlowz</a>. You can remove this old app.</p>
+{% elif signed %}<a class="b main wide" href="{{ plain }}">Open AgenticFlowz</a>
+<p class="foot">You can remove this old app from your phone.</p>
+{% else %}<a class="b main wide" href="{{ url_for('crm.signin') }}">Continue</a>
+<p class="foot">Already set it up? <a href="{{ plain }}">Open AgenticFlowz</a></p>{% endif %}
+{% endblock %}

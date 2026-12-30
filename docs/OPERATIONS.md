@@ -245,6 +245,10 @@ text or call whatever their status or whether they're in the contacts, unless bl
   was granted, on every request the assistant makes and every delivery it accepts (written at most once an hour). Only the newest
   subscription per event and filter: ChatGPT often subscribes again at a new address without ending the old one, which must still
   lapse or it is woken twice. An ended lease isn't revived; the no-subscription alerts still cover that.
+- v0.39.3 (2026-12-30): after the owner was moved to AgenticFlowz, `deploy/moved.sh --to https://NEW-SITE` (the one-time link on standard
+  input) puts BRIDGE_MOVED_TO and BRIDGE_MOVED_LINK in bridge.env, stops the worker and restarts the web service. The CRM then shows
+  one page with one button; the link is only shown to somebody signed in here. Webhooks, /mcp and everything else answer 503, as if
+  stopped. The database isn't touched. `--undo` takes both lines out and starts the worker again.
 
 ## Outgoing calls (v0.17.0+)
 

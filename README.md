@@ -336,6 +336,8 @@ sudo -u dante-gateway env BRIDGE_ENV_FILE=/etc/dante-gateway/bridge.env \
   outgoing calls, private details, appointments, automatic contacts) refuses and says where to allow it, so changing a
   setting needs no connector refresh. Upgrades that add tools still do. While allowed, its texts that mention money wait for approval, and calls and
   mid-call answers that would tell the phone voice what someone owes are refused.
+- v0.39.3: for the move to AgenticFlowz: `deploy/moved.sh` lets this address only show the way there, with one button that opens the
+  new site in Chrome and sets up the phone (`--undo` puts everything back). Without it nothing changes.
 - v0.39.2: a subscription's lease starts again whenever the assistant uses the gateway or takes a delivery, so it no longer
   ends while in use. Only the newest one for each event is renewed.
 - v0.39.1: "More details" is open when adding someone in the CRM; it can still be collapsed.

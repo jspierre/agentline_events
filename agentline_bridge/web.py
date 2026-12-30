@@ -125,6 +125,11 @@ def create_app(cfg: Config, db: Database | None = None, transport: SafeTransport
             transport.timeout = cfg.callback_timeout_s
             transport.allowlist = cfg.callback_host_allowlist
 
+    @app.before_request
+    def after_the_move():
+        from . import moved
+        return moved.gate(cfg)
+
     def client_ip() -> str:
         return request.remote_addr or "?"
 

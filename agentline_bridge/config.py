@@ -41,6 +41,8 @@ class Config:
     # SQLAlchemy URL; MySQL in production (mysql+pymysql://user:pw@localhost/db?charset=utf8mb4).
     # Empty = SQLite file at db_path.
     database_url: str = ""
+    moved_to: str = ""                         # the owner moved to this site (moved.py); set by deploy/moved.sh
+    moved_link: str = ""                       # the one-time link that sets up their phone there: a secret
     # Flask session signing key and the key that encrypts TOTP secrets (Fernet, urlsafe base64).
     secret_key: str = ""
     data_key: str = ""
@@ -271,6 +273,8 @@ class Config:
             db_path=db_path,
             backup_dir=g("BACKUP_DIR"),
             database_url=g("DATABASE_URL"),
+            moved_to=g("MOVED_TO").rstrip("/"),
+            moved_link=g("MOVED_LINK"),
             secret_key=g("SECRET_KEY"),
             data_key=g("DATA_KEY"),
             admin_session_idle_s=int(g("ADMIN_SESSION_IDLE_S", str(30 * 60))),
