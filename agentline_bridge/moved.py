@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from flask import jsonify, redirect, request, url_for
+from flask import g, jsonify, redirect, request, url_for
 
 from .config import Config
 
@@ -38,4 +38,5 @@ def gate(cfg: Config):
     link = cfg.moved_link if user and cfg.moved_link else None
     if link and "Android" in request.headers.get("User-Agent", ""):
         link = chrome_link(link)
+    g.crm_user = None                                        # the page stands alone, like the sign-in page: no menu, in the middle
     return crm.page("moved.html", bare=True, link=link, plain=plain, signed=bool(user))
